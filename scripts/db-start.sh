@@ -32,12 +32,29 @@ fi
 # Bootstrap via the local socket as the postgres OS user (initdb used
 # --auth-local=trust, so no password exists yet on a fresh cluster).
 # After this block sets the passwords, TCP password auth works.
+#
+# SECURITY (2026-11-17 rotation hardening): passwords are applied from a
+# 0600 temporary SQL file, never on a psql -c command line, so they never
+# appear in process listings, shell history, or logs. The file is removed
+# on exit, success or failure.
 PSQL="sudo -u postgres $PGBIN/psql -h $PGDATA/sockets -p $PORT -U postgres -d postgres -v ON_ERROR_STOP=1 -q"
-# Set the superuser password (local cluster only) and create the app role.
-$PSQL -c "ALTER ROLE postgres PASSWORD '$SUPER_PW';"
-$PSQL -t -A -c "SELECT 1 FROM pg_roles WHERE rolname='pactscope_app';" | grep -q 1 \
-  || $PSQL -c "CREATE ROLE pactscope_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$APP_PW';"
-$PSQL -c "ALTER ROLE pactscope_app PASSWORD '$APP_PW';"
+esc_sql() { printf '%s' "$1" | sed "s/'/''/g"; }
+# The temp file must live where the postgres OS user can read it: the
+# cluster socket directory (postgres-owned). $ROOT/tmp is root-owned
+# 0700, so psql running as postgres could not read a file there.
+SQL_FILE="$(mktemp "$PGDATA/sockets/db-start-credentials.XXXXXX.sql")"
+chmod 600 "$SQL_FILE"
+chown postgres:postgres "$SQL_FILE"
+trap 'rm -f "$SQL_FILE"' EXIT
+{
+  printf "ALTER ROLE postgres PASSWORD '%s';\n" "$(esc_sql "$SUPER_PW")"
+  if ! $PSQL -t -A -c "SELECT 1 FROM pg_roles WHERE rolname='pactscope_app';" | grep -q 1; then
+    printf "CREATE ROLE pactscope_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '%s';\n" "$(esc_sql "$APP_PW")"
+  else
+    printf "ALTER ROLE pactscope_app PASSWORD '%s';\n" "$(esc_sql "$APP_PW")"
+  fi
+} > "$SQL_FILE"
+$PSQL -f "$SQL_FILE" >/dev/null
 for db in pactscope_dev pactscope_test; do
   if ! $PSQL -t -A -c "SELECT 1 FROM pg_database WHERE datname = '$db';" | grep -q 1; then
     echo "Creating database $db"

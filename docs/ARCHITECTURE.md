@@ -165,7 +165,11 @@ Interfaces are illustrative and should be refined against actual code and tests.
 > The `auth.users` table is a stub holding only id + email. This stub
 > must be replaced by Supabase Auth in Gate 2; it must never be used
 > outside local development. The rules below describe the target
-> architecture, not the M0 implementation.
+> architecture, not the M0 implementation. The full trust-boundary
+> analysis — the `app.current_user_id` setting, the SECURITY DEFINER
+> helper review, the least-privilege role, and the hosted-environment
+> changes required in Gate 2 — is in `docs/SECURITY.md` (added
+> 2026-11-17 during the post-M0 credential rotation).
 
 ### Identity and token flow
 

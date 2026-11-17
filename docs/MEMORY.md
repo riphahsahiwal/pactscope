@@ -133,6 +133,47 @@ The graph contribution must be measured with ablations. Do not assume more compo
   the slug (`synthetic-review-org`). Seed verified idempotent over
   three runs (counts stay 1 org / 1 member / 1 contract).
 
+### 2026-11-17 — local credential rotation + security review (post-M0, founder-ordered)
+
+- **Cause:** during M0 seed debugging, the local superuser DB password
+  appeared once in subagent tool output (never in any file or commit;
+  secret scan found 0 occurrences in git history or working tree).
+- **Action:** rotated both local credentials — cluster superuser
+  (`postgres`) and application role (`pactscope_app`) — with
+  `scripts/rotate-credentials.py` (no-print by design; roles updated
+  first, new logins verified, old logins verified rejected, `.env`
+  replaced atomically, rollback on failure). `.env` remains the only
+  credential store (mode 0600, gitignored).
+- **Hardening in the same pass:** `scripts/db-start.sh` now applies
+  passwords from a 0600 temp SQL file in the cluster socket directory,
+  never on a `psql -c` command line (previously visible in process
+  listings). Migration 003 restricts `EXECUTE` on the SECURITY DEFINER
+  `auth.is_member(uuid)` to `pactscope_app` (was PUBLIC by default);
+  `auth.uid()` deliberately left unrestricted (invoker-rights, returns
+  only the caller's own setting). New regression tests in
+  `backend/tests/integration/test_security_hardening.py` (3 tests).
+- **Verification after rotation:** backend 25/25, frontend 5/5,
+  Playwright 4/4, migration 001→003 upgrade/downgrade/upgrade on a
+  clean scratch DB, live API `/health` ok and unauthenticated
+  `/contracts` 401. PayableFix and CaseThread untouched (git status
+  and running processes verified unchanged).
+- **Findings documented in `docs/SECURITY.md`:** least-privilege role
+  table; `is_member` review (owner postgres, STABLE, empty search_path,
+  no dynamic SQL, boolean-only oracle); `app.current_user_id` trust
+  boundary (server-side only, transaction-local, fail-closed NULL;
+  hosted Gate 2 must use Supabase `auth.uid()` instead); known M0
+  limitation — `CurrentUser.organization_ids` is always empty because
+  the membership load runs before the tenant context is set (no
+  security impact in M0; RLS + repository join enforce authorisation).
+- **Failures during the rotation (both recovered, nothing bypassed):**
+  the first rotation attempt failed because PostgreSQL rejects bound
+  parameters in `ALTER ROLE ... PASSWORD` (fixed with
+  `psycopg.sql.Literal`); the fixed `db-start.sh` first failed because
+  the temp SQL file sat in root-owned `tmp/` where the `postgres` OS
+  user could not read it (moved to the postgres-owned socket
+  directory). In both cases `.env` and the working credentials were
+  left untouched by the script's fail-safes.
+
 ## 8. Technical debt register
 
 | Item | Impact | Owner | Status |
@@ -144,6 +185,7 @@ The graph contribution must be measured with ablations. Do not assume more compo
 | No selected worker/queue | Long-running analysis reliability unresolved | TBD | Open |
 | No verified UI reference tokens/Figma file | UI implementation should not claim exact reference fidelity | TBD | Open |
 | No end-to-end prototype or benchmark evidence | Feasibility and performance unverified | TBD | Open |
+| `CurrentUser.organization_ids` always empty in M0 (membership load runs before tenant context is set) | Per-organisation endpoint guard unused; authorisation rests on RLS + repository join | TBD | Open — fix in Gate 2: load memberships after tenant context is set, with a test that the list is populated |
 
 ## 9. Change log
 
@@ -151,5 +193,6 @@ The graph contribution must be measured with ablations. Do not assume more compo
 |---|---|---|
 | 2026-11-17 | Consolidated two documentation packages; selected Set B's cautious status/security framing and merged Set A's additional technical detail | `docs/MERGE_NOTES.md` |
 | 2026-11-17 | M0 Gate 1 complete: repo, backend + frontend scaffold, local PG 16 cluster, Alembic 001+002, local JWT stub, RLS tested, CI green, synthetic seed, docs, Playwright 4/4 | `~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`; HEAD `fb1e446`; CI run 44015828234 success |
+| 2026-11-17 | Post-M0 security cleanup (founder-ordered, M0 accepted): local DB credentials rotated (`postgres` + `pactscope_app`), `db-start.sh` password handling hardened, migration 003 restricts `auth.is_member` EXECUTE to the app role, `docs/SECURITY.md` added with the `app.current_user_id` trust boundary | `~/workspace/your_files/pactscope-security-cleanup-report-2026-11-17.md`; backend 25/25, frontend 5/5, Playwright 4/4 after rotation; Gate 2 and M1 still not authorised |
 
 Add new dated entries for architecture decisions, failed experiments, dependency changes, model selections, security exceptions, and lessons learned.
