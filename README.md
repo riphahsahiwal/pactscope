@@ -13,22 +13,29 @@ or compliance.
 
 ## Status
 
-**Milestone M0 Gate 1 — scaffold in progress.** See `docs/PLAN.md` for the
-phase status. Nothing in this repository is a deployed service. No real
-client contracts are stored here; development and test data are synthetic
-only.
+**Milestone M0 Gate 1 — complete 2026-11-17.** See `docs/PLAN.md` for
+the phase status and the completion report at
+`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`.
+Nothing in this repository is a deployed service. No real client
+contracts are stored here; development and test data are synthetic
+only. STOP: Gate 2 and M1 need separate founder approval.
 
 ## Stack (M0, verified)
 
-- Backend: Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic (sole
-  migration authority).
-- Frontend: Next.js 15, React 19, TypeScript (strict), Tailwind CSS,
-  shadcn/ui, Lucide.
-- Database: dedicated local PostgreSQL 16 cluster for development and
-  testing (see `docs/SETUP.md`). Hosted Supabase is **not** configured in
-  M0 Gate 1; Gate 2 is deferred and not authorised.
-- Tests: pytest (backend), Vitest + React Testing Library (frontend),
-  Playwright (end-to-end smoke tests).
+- Backend: Python 3.12.3, FastAPI 0.163.1, Pydantic 2.14.3, SQLAlchemy
+  2.1.9, Alembic 1.20.1 (sole migration authority).
+- Frontend: Next.js 15.5.29, React 19.1.0, TypeScript (strict), Tailwind
+  CSS v4, shadcn/ui-style components, Lucide.
+- Database: dedicated local PostgreSQL 16.15 cluster for development and
+  testing (port 5433, pgvector 0.6.0; see `docs/SETUP.md`). Hosted
+  Supabase is **not** configured in M0 Gate 1; Gate 2 is deferred and
+  not authorised.
+- Auth (M0): local-only JWT stub — dev tokens by email, no password in
+  local mode. Hosted auth is Gate 2.
+- Tests: pytest (backend, 22 tests), Vitest + React Testing Library
+  (frontend, 5 tests), Playwright (end-to-end smoke tests).
+- CI: GitHub Actions (advisory — branch protection is unavailable on
+  GitHub Free private repos).
 
 ## Quick start (Linux)
 
@@ -37,7 +44,8 @@ make setup        # backend venv + dependencies, frontend dependencies
 make db-init      # create the separate local PostgreSQL 16 cluster (port 5433)
 make db-migrate   # apply Alembic migrations to the dev database
 make seed         # synthetic seed data (dev only, idempotent)
-make dev          # run the API on :8000 and the web app on :3000
+make dev          # run the API on :8001 and the web app on :3001
+                  # (:8000/:3000 are PayableFix's on this machine)
 make test         # backend + frontend tests
 make lint         # Ruff, mypy, ESLint, TypeScript
 make e2e          # Playwright smoke tests

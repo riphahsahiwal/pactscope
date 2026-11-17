@@ -150,6 +150,6 @@ The graph contribution must be measured with ablations. Do not assume more compo
 | Date | Change | Evidence / source |
 |---|---|---|
 | 2026-11-17 | Consolidated two documentation packages; selected Set B's cautious status/security framing and merged Set A's additional technical detail | `docs/MERGE_NOTES.md` |
-| 2026-11-17 | M0 Gate 1 complete: repo, backend + frontend scaffold, local PG 16 cluster, Alembic 001+002, local JWT stub, RLS tested, CI, synthetic seed, docs | `~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`; HEAD `d468d9a` (plus docs/Makefile commits to follow) |
+| 2026-11-17 | M0 Gate 1 complete: repo, backend + frontend scaffold, local PG 16 cluster, Alembic 001+002, local JWT stub, RLS tested, CI green, synthetic seed, docs, Playwright 4/4 | `~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`; HEAD `fb1e446`; CI run 44015828234 success |
 
 Add new dated entries for architecture decisions, failed experiments, dependency changes, model selections, security exceptions, and lessons learned.
