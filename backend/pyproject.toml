@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pactscope-api"
+version = "0.1.0"
+description = "PactScope API — Commercial Contract Analysis & Risk Intelligence (M0 scaffold)"
+requires-python = ">=3.12,<3.13"
+# Pinned after a clean install on 2026-11-17 (Python 3.12.3).
+# Direct dependencies only; transitive pins live in requirements.lock.
+dependencies = [
+    "fastapi==0.163.1",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.14.3",
+    "pydantic-settings==2.16.3",
+    "SQLAlchemy==2.1.9",
+    "alembic==1.20.1",
+    "psycopg[binary]==3.3.9",
+    "PyJWT==2.15.1",
+    "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.5",
+    "mypy==2.4.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B", "A"]
+ignore = ["A002"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["A002"]
+# B008 is FastAPI's documented pattern: Depends() in argument defaults.
+"app/api/**/*.py" = ["B008"]
+"app/auth/dependencies.py" = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+disallow_untyped_defs = true
+disallow_any_generics = false
+warn_return_any = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+exclude = ["tests/", "migrations/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.alembic]
+# Alembic configuration lives in alembic.ini; this section documents the
+# single migration authority (Alembic only — no Supabase CLI migrations).
+script_location = "migrations"
