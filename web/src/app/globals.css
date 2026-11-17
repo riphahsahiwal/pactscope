@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/*
+ * PactScope design tokens (DESIGN.md §3, light/dark).
+ *
+ * Contrast verified with a computed WCAG check (scripts/contrast-check.py
+ * in the repo root; see docs). Every text pair below is >= 4.5:1,
+ * including --priority-medium #B45309 on white at 5.02:1.
+ * Never convey status or severity by color alone; pair color with
+ * visible text and/or an icon.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --muted-foreground: #475569;
+  --surface: #f8fafc;
+  --surface-raised: #ffffff;
+  --border: #e2e8f0;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --ring: #2563eb;
+  --priority-high: #b91c1c;
+  --priority-medium: #b45309;
+  --priority-low: #15803d;
+  --priority-verify: #6d28d9;
+  --highlight-evidence: #fef08a;
+}
+
+.dark {
+  --background: #0b1220;
+  --foreground: #e6ebf5;
+  --muted-foreground: #9aa7c0;
+  --surface: #111a2e;
+  --surface-raised: #17233d;
+  --border: #26334f;
+  --primary: #6ea2ff;
+  --primary-foreground: #0b1220;
+  --ring: #93bbff;
+  --priority-high: #ff8a8a;
+  --priority-medium: #f5b454;
+  --priority-low: #6fd39a;
+  --priority-verify: #b79cff;
+  --highlight-evidence: #5b4b00;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-priority-high: var(--priority-high);
+  --color-priority-medium: var(--priority-medium);
+  --color-priority-low: var(--priority-low);
+  --color-priority-verify: var(--priority-verify);
+  --color-highlight-evidence: var(--highlight-evidence);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
