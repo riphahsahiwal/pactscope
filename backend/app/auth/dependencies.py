@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.auth.local import TokenError, verify_token
 from app.core.errors import not_found, unauthenticated
 from app.database.session import get_db
+from app.database.tenant import set_tenant_context
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,30 @@ class CurrentUser:
     user_id: UUID
     email: str
     organization_ids: tuple[UUID, ...]
+
+
+def _load_current_user(db: Session, user_id: UUID, email: str) -> CurrentUser:
+    """Load memberships for an already-verified identity.
+
+    The caller has verified the token and confirmed the user exists in
+    ``auth.users``. The verified user context is established FIRST,
+    because the membership query is RLS-protected and only returns rows
+    when ``auth.uid()`` is set (Phase L2 fix — see ``get_current_user``
+    below).
+    """
+    set_tenant_context(db, user_id)
+    member_rows = db.execute(
+        text(
+            "SELECT organization_id FROM organization_members "
+            "WHERE user_id = :uid ORDER BY organization_id"
+        ),
+        {"uid": user_id},
+    ).all()
+    return CurrentUser(
+        user_id=user_id,
+        email=email,
+        organization_ids=tuple(UUID(str(r.organization_id)) for r in member_rows),
+    )
 
 
 def get_current_user(
@@ -52,18 +77,7 @@ def get_current_user(
     ).first()
     if row is None:
         raise unauthenticated()
-    member_rows = db.execute(
-        text(
-            "SELECT organization_id FROM organization_members "
-            "WHERE user_id = :uid ORDER BY organization_id"
-        ),
-        {"uid": user_id},
-    ).all()
-    return CurrentUser(
-        user_id=user_id,
-        email=str(row.email),
-        organization_ids=tuple(UUID(str(r.organization_id)) for r in member_rows),
-    )
+    return _load_current_user(db, user_id, str(row.email))
 
 
 def require_organization_member(organization_id: UUID, user: CurrentUser) -> None:

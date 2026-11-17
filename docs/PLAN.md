@@ -2,10 +2,11 @@
 
 **Baseline date:** 17 November 2026  
 **Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
-(2026-11-17); M1 not started — Gate 2 and M1 need separate founder
-approval.
+(2026-11-17); Phase L2 complete (2026-11-18); M1 not started — Gate 2
+and M1 need separate founder approval.
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
-Phase L1 migration compatibility verified (see §5).
+Phase L1 migration compatibility verified (see §5); Phase L2 identity
+and security hardening verified (see §5).
 No Phase 1+ feature is marked complete.
 
 ## 1. Delivery strategy
@@ -114,9 +115,10 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 
 ## 5. Active task and next steps
 
-**Active phase:** M0 Gate 1 is complete (2026-11-17) and Phase L1
-(migration compatibility verification) is complete (2026-11-17).
-STOP — L2, L3, L4, Gate 2 and M1 need separate founder approval.
+**Active phase:** M0 Gate 1 is complete (2026-11-17), Phase L1
+(migration compatibility verification) is complete (2026-11-17), and
+Phase L2 (identity and security hardening) is complete (2026-11-18).
+STOP — L3, L4, Gate 2 and M1 need separate founder approval.
 Do not begin them.
 
 M0 delivered, with evidence in the completion report
@@ -152,10 +154,32 @@ Phase L1 delivered, with evidence in the Phase L1 report
    the privileges of the querying user; the SECURITY DEFINER helper
    is the mechanism.
 
-Next (only on founder approval): L2 (identity/security hardening),
-then L3, L4; Gate 2 (hosted Supabase project/auth/storage) remains
-deferred under decision P0-E; then M1 (upload-to-page-viewer vertical
-slice).
+Next (only on founder approval): L3 (synthetic data + local backup
+discipline), then L4; Gate 2 (hosted Supabase project/auth/storage)
+remains deferred under decision P0-E; then M1 (upload-to-page-viewer
+vertical slice).
+
+Phase L2 delivered, with evidence in the Phase L2 report
+(`~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`):
+
+1. `organization_ids` fix: the verified user context is set before
+   the membership query (shared `_load_current_user` helper); five
+   regression tests, principal test demonstrated failing before the
+   fix and passing after it. No migration; RLS policies unchanged.
+2. Supabase-compatible JWT verifier (`app/auth/supabase.py`, ES256
+   only, fixed issuer/JWKS URL from settings, 10-minute JWKS cache
+   with one rotation refetch, no HS256 fallback, no secrets in logs),
+   tested against a real local mock JWKS endpoint — 26-test matrix.
+   Not wired into any route; route wiring is a Gate 2 step.
+3. Negative identity battery (17 tests): forged/tampered/expired/
+   unknown-user tokens, cross-tenant 404s without data leak, and
+   transaction-context leakage prevention (commit, rollback, pooled
+   checkout, sequential requests).
+4. Test-harness fix found in L2: the migration fixture had left
+   `DATABASE_URL` on the superuser URL, so the API suite ran the app
+   as `postgres` (RLS bypassed). The fixture now restores the
+   app-role URL; the full suite passes as `pactscope_app`.
+   Backend suite 81/81, frontend 5/5, Playwright 4/4.
 
 ## 6. Initial ingestion milestone acceptance checklist
 

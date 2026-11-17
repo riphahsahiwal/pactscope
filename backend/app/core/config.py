@@ -47,10 +47,15 @@ class Settings(BaseSettings):
     ]
 
     # Hosted Supabase — TBD / Gate 2 (deferred, not authorised in M0).
+    # L2 adds the JWT verifier (app/auth/supabase.py), which reads the
+    # issuer and JWKS URL ONLY from these fixed settings — never from a
+    # token. The verifier is not wired into any route until Gate 2.
+    auth_mode: Literal["local", "supabase"] = "local"
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
     supabase_service_role_key: str | None = None
     supabase_jwks_url: str | None = None
+    supabase_jwt_issuer: str | None = None
     storage_bucket: str = "pactscope-documents"
 
     # Proposed M0 default; pilot limit is TBD (PRD OQ-03).

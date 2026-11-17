@@ -79,6 +79,17 @@ def _apply_migrations():
     cfg.set_main_option("sqlalchemy.url", TEST_SUPER_URL)
     os.environ["DATABASE_URL"] = TEST_SUPER_URL
     command.upgrade(cfg, "head")
+    # RESTORE the app-role URL: the application under test must connect
+    # as the least-privilege ``pactscope_app`` role, exactly as in
+    # production. Before this restore, the fixture left DATABASE_URL on
+    # the superuser URL and the whole API test suite silently ran the
+    # app as ``postgres`` — a superuser bypasses RLS, so the API-level
+    # tests never actually exercised row-level security. (Found in
+    # Phase L2 while proving the membership fix; see the L2 report.)
+    os.environ["DATABASE_URL"] = TEST_APP_URL
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
 
 
 @pytest.fixture()

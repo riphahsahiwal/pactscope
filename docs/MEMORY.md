@@ -165,6 +165,9 @@ The graph contribution must be measured with ablations. Do not assume more compo
   limitation — `CurrentUser.organization_ids` is always empty because
   the membership load runs before the tenant context is set (no
   security impact in M0; RLS + repository join enforce authorisation).
+  **Closed in Phase L2 (2026-11-18):** context is now set before the
+  membership query; five regression tests, principal test shown failing
+  before the fix and passing after it.
 - **Failures during the rotation (both recovered, nothing bypassed):**
   the first rotation attempt failed because PostgreSQL rejects bound
   parameters in `ALTER ROLE ... PASSWORD` (fixed with
@@ -185,7 +188,7 @@ The graph contribution must be measured with ablations. Do not assume more compo
 | No selected worker/queue | Long-running analysis reliability unresolved | TBD | Open |
 | No verified UI reference tokens/Figma file | UI implementation should not claim exact reference fidelity | TBD | Open |
 | No end-to-end prototype or benchmark evidence | Feasibility and performance unverified | TBD | Open |
-| `CurrentUser.organization_ids` always empty in M0 (membership load runs before tenant context is set) | Per-organisation endpoint guard unused; authorisation rests on RLS + repository join | TBD | Open — fix in Gate 2: load memberships after tenant context is set, with a test that the list is populated |
+| `CurrentUser.organization_ids` always empty in M0 (membership load runs before tenant context is set) | Per-organisation endpoint guard unused; authorisation rests on RLS + repository join | TBD | **Closed in Phase L2 (2026-11-18):** context set before the membership query; 5 regression tests, principal test shown failing before and passing after the fix |
 
 ## 9. Change log
 
@@ -195,5 +198,6 @@ The graph contribution must be measured with ablations. Do not assume more compo
 | 2026-11-17 | M0 Gate 1 complete: repo, backend + frontend scaffold, local PG 16 cluster, Alembic 001+002, local JWT stub, RLS tested, CI green, synthetic seed, docs, Playwright 4/4 | `~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`; HEAD `fb1e446`; CI run 44015828234 success |
 | 2026-11-17 | Post-M0 security cleanup (founder-ordered, M0 accepted): local DB credentials rotated (`postgres` + `pactscope_app`), `db-start.sh` password handling hardened, migration 003 restricts `auth.is_member` EXECUTE to the app role, `docs/SECURITY.md` added with the `app.current_user_id` trust boundary | `~/workspace/your_files/pactscope-security-cleanup-report-2026-11-17.md`; backend 25/25, frontend 5/5, Playwright 4/4 after rotation; Gate 2 and M1 still not authorised |
 | 2026-11-17 | Phase L1 complete (founder-authorised; roadmap L1–L5 approved, L1 only): migration 004 moves the RLS membership helper to `private` (`private.is_member`, `private.current_user_id`; safe order create → re-point ten policies → verify via `pg_policy` → only then drop `auth.is_member`); migrations 001–003 carry fail-closed Supabase-managed guards (001 stub-block amendment is a founder-approved exception to "never edit an applied migration"; 002 whole upgrade and 003 statements skipped on managed DBs; all downgrades refuse there); RLS execution context corrected (policies run as the querying user; SECURITY DEFINER is the mechanism); compatibility tests C1/C2/C3 + 3 guard fail-closed cases + ten-policy comparison (8 new tests); hardening test re-pointed to `private.is_member` | `~/workspace/your_files/pactscope-l1-completion-report-2026-11-17.md`; backend 33/33, frontend 5/5, Playwright 4/4; CI migration check (upgrade/downgrade/upgrade) verified locally on a clean DB; Gate 2 deferred (P0-E), M1 and L2–L4 not authorised |
+| 2026-11-18 | Phase L2 complete (founder-authorised, L2 only): `organization_ids` fix (context set before the membership query via shared `_load_current_user`; 5 regression tests, principal test shown failing before the fix and passing after); Supabase-compatible ES256 JWT verifier (`app/auth/supabase.py`, fixed issuer/JWKS URL from settings, 10-min JWKS cache + one rotation refetch, no HS256 fallback, no secrets in logs) tested against a real local mock JWKS endpoint (26-test matrix) — NOT wired into any route; negative identity battery (17 tests: forged/tampered/expired, cross-tenant 404s, context-leakage prevention); test-harness fix — the migration fixture had left `DATABASE_URL` on the superuser URL so the API suite ran the app as `postgres` (RLS bypassed); fixture now restores the app-role URL; new dependency `cryptography==50.0.2` (ES256 support; free, BSD/Apache) pinned in `requirements.lock` + `pyproject.toml` | `~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`; backend 81/81, frontend 5/5, Playwright 4/4; Gate 2 deferred (P0-E), M1 and L3–L4 not authorised |
 
 Add new dated entries for architecture decisions, failed experiments, dependency changes, model selections, security exceptions, and lessons learned.

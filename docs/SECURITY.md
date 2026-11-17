@@ -125,7 +125,11 @@ spoofing.
    and unknown-user tokens are all rejected with 401 (unit-tested).
 3. The `user_id` is then confirmed to exist in `auth.users`, and the
    caller's memberships are read from `organization_members`
-   server-side. The resulting `CurrentUser` is frozen (immutable).
+   server-side. The verified user context is established with
+   `set_tenant_context` FIRST (Phase L2 fix — in M0 the membership
+   query ran before the context was set and always returned no rows;
+   see §5, now closed). The resulting `CurrentUser` is frozen
+   (immutable).
 4. Service code calls `set_tenant_context(db, user.user_id)`, which
    runs `SELECT set_config('app.current_user_id', :uid, true)` — the
    third argument makes the setting **transaction-local**: it lives
@@ -174,6 +178,30 @@ unchanged:
   (migration 004) — the app role cannot call `auth.uid()` directly
   on hosted (42501) — and the JWT signature and claims are verified
   before any database request context is set.
+- The JWT verifier for hosted mode already exists and is tested
+  locally (Phase L2, `backend/app/auth/supabase.py`), but it is NOT
+  wired into any route yet — route wiring is a Gate 2 step. Its
+  rules: issuer and JWKS URL come only from fixed settings
+  (`SUPABASE_JWT_ISSUER` / `SUPABASE_JWKS_URL`), never from a token
+  (`jku`/`x5u` headers are ignored; `kid` only selects among keys
+  already fetched from the trusted URL); algorithm allowlist is
+  exactly `{"ES256"}` — HS256, RS256, and `none` are rejected before
+  any key lookup, and there is NO fallback to the local HS256 secret;
+  signature, issuer, audience (`authenticated`), expiry, and a UUID
+  `sub` are all verified; the JWKS document is cached for 10 minutes
+  and an unknown `kid` triggers exactly one cache-busting refetch
+  (key rotation), after which an unknown key fails; a JWKS fetch
+  failure falls back to a still-fresh cache only, and fails closed
+  with no cache; no token, key material, or claim is ever logged.
+  The verifier was tested against a real local mock JWKS endpoint
+  (26-test matrix, `tests/integration/test_supabase_jwt.py`) —
+  including forged/tampered tokens, wrong issuer/audience, expired
+  tokens, HS256/RS256/`none` rejection, unknown and revoked keys,
+  rotation, unavailable and malformed JWKS, and a no-secrets-in-logs
+  check. What the local matrix does NOT prove: verification against
+  Supabase's real JWKS endpoint, real key rotation, real pooler
+  behaviour, and real Auth-issued tokens — those remain hosted-only
+  (Gate 2 checklist, TBD-15).
 - The application must connect through the Supabase connection
   pooler as a least-privilege role, and the database must never be
   directly reachable from the public internet. RLS policies must be
@@ -188,18 +216,27 @@ unchanged:
   upgrade is skipped there as well — the policies are re-pointed by
   migration 004 in the same `upgrade head` run.
 
-## 5. Known limitation (M0, not a vulnerability)
+## 5. Known limitation (M0, not a vulnerability) — CLOSED in Phase L2
 
-`get_current_user` loads the caller's memberships *before* the tenant
-context is set for the request, so the `organization_members` query
-runs with `auth.uid()` still `NULL` and returns no rows: in M0,
-`CurrentUser.organization_ids` is always empty. Authorisation in M0
-does not depend on it — it rests on RLS plus the repository membership
-join — and `require_organization_member` is unused, so nothing is
-incorrectly permitted. In Gate 2 the membership load must happen
-after the tenant context is established (or be derived from the
-Supabase JWT claims), and this note must be closed with a test that
-`organization_ids` is populated.
+`get_current_user` loaded the caller's memberships *before* the tenant
+context was set for the request, so the `organization_members` query
+ran with `auth.uid()` still `NULL` and returned no rows: in M0,
+`CurrentUser.organization_ids` was always empty. Authorisation in M0
+did not depend on it — it rested on RLS plus the repository membership
+join — and `require_organization_member` was unused, so nothing was
+incorrectly permitted.
+
+**Fixed in Phase L2 (2026-11-18):** `get_current_user` now calls
+`set_tenant_context(db, user_id)` immediately after the `auth.users`
+existence check and before the membership query (one line, plus a
+shared `_load_current_user` helper used by both the local and the
+Supabase dependencies). Five regression tests in
+`tests/integration/test_membership_loading.py` pin the behaviour:
+memberships populated for both seeded members, empty for a known
+non-member, `require_organization_member` passes for a member and
+404s for a non-member. The principal test was demonstrated failing
+before the fix (`organization_ids=()`) and passing after it. No
+migration was needed; the RLS policies are unchanged.
 
 ## 6. Local authentication stub — retention rule
 
@@ -208,3 +245,41 @@ short-lived (60-minute) tokens only for users that exist in the local
 `auth.users` stub, only when `APP_ENV=local` and a secret is set, and
 tokens are never logged. It must be replaced by Supabase Auth in
 Gate 2 (see §4) and must never be used against any hosted database.
+
+## 7. Negative identity battery and context-leakage invariants (Phase L2)
+
+`tests/integration/test_negative_identity.py` (17 tests) is the
+standing battery for "every wrong identity fails closed":
+
+- **Forged/tampered:** wrong-secret, tampered, expired, wrong-issuer,
+  unknown-user, and garbage tokens, plus malformed `Authorization`
+  headers — all 401 with the `UNAUTHENTICATED` envelope.
+- **Cross-tenant:** each user lists only their own contract; the other
+  tenant's contract detail returns 404 with no trace of the other
+  tenant's data in the body; a swapped token gets 404, not data.
+- **Leakage:** sequential requests as different users on one client
+  (one pooled engine) each see only their own data; an unauthenticated
+  request after an authenticated one is still 401; at the database
+  level, the tenant context is gone after COMMIT and after ROLLBACK,
+  and a second session checked out from the application's engine pool
+  sees `auth.uid()` NULL. Without any context the app role reads zero
+  rows from `contracts` and `organization_members` (fail closed).
+
+Two findings from building the battery, both fixed in L2:
+
+1. **The API test suite was silently running the app as superuser.**
+   The test-harness migration fixture set `DATABASE_URL` to the
+   superuser URL and never restored it, so the application's engine
+   connected as `postgres` — and a superuser bypasses RLS. The
+   API-level tenant tests therefore never actually exercised
+   row-level security (the repository join still enforced scoping,
+   which is why they passed). The fixture now restores the app-role
+   URL and clears the settings cache, and the full suite passes with
+   the app connected as `pactscope_app`. Any future test that needs
+   the superuser must use `_super_conn()` explicitly, never the
+   application's engine.
+2. **A test-authoring trap:** on an autocommit connection, a
+   transaction-local `set_config` vanishes before the next statement
+   — the context and the read must share one explicit transaction.
+   (The same property is what makes the context leak-proof; the test
+   now documents it.)

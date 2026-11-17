@@ -179,6 +179,18 @@ Interfaces are illustrative and should be refined against actual code and tests.
 4. API derives the user ID from verified claims.
 5. API checks organization membership and resource ownership before each read/write.
 
+Phase L2 (2026-11-18) implemented step 3 as a standalone module,
+`backend/app/auth/supabase.py`, tested locally against a mock JWKS
+endpoint but NOT wired into any route: ES256-only allowlist, issuer
+and JWKS URL from fixed settings only, 10-minute JWKS cache with a
+single rotation refetch on unknown `kid`, no HS256 fallback, no
+secrets in logs. The local request path still uses the HS256 stub.
+`AUTH_MODE` (`local` | `supabase`) selects the mode at Gate 2; the
+Supabase dependency `get_supabase_current_user` exists for that
+wiring and shares the membership loader `_load_current_user` with the
+local dependency (verified user context is set before the membership
+query — the Phase L2 membership fix).
+
 Never trust client-supplied `user_id`, `organization_id`, or role. Keep service-role keys server-side only. Do not create a second password store or custom token system alongside Supabase Auth unless the architecture is formally changed and documented.
 
 ### Roles and RLS

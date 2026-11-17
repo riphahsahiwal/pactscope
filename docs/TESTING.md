@@ -41,18 +41,26 @@ Pin tools and versions once the scaffold is created. Do not claim tests run unti
 ```text
 backend/tests/
 ├── unit/
-│   ├── test_document_parser.py
-│   ├── test_clause_segmenter.py
-│   ├── test_retrieval.py
-│   ├── test_relationship_engine.py
-│   └── test_evidence_verifier.py
+│   ├── test_auth_local.py          # local HS256 stub (M0)
+│   ├── test_health.py
+│   ├── test_document_parser.py     # M1+
+│   ├── test_clause_segmenter.py     # M1+
+│   ├── test_retrieval.py            # M1+
+│   ├── test_relationship_engine.py  # M1+
+│   └── test_evidence_verifier.py    # M1+
 ├── integration/
-│   ├── test_contract_repository.py
-│   ├── test_storage_access.py
-│   └── test_rls_tenant_isolation.py
+│   ├── test_rls_tenant_isolation.py      # RLS as the app role (M0)
+│   ├── test_security_hardening.py        # is_member grants, least privilege (M0)
+│   ├── test_migration_compatibility.py   # C1/C2/C3 + guards + policy comparison (L1)
+│   ├── test_membership_loading.py        # organization_ids fix, fail-before/pass-after (L2)
+│   ├── test_supabase_jwt.py              # ES256 verifier matrix vs mock JWKS (L2)
+│   ├── test_negative_identity.py         # forged/cross-tenant/leakage battery (L2)
+│   ├── _jwks_mock.py                     # mock JWKS endpoint + ES256 key helpers (L2)
+│   ├── test_contract_repository.py       # M1+
+│   └── test_storage_access.py            # Gate 2+
 └── api/
     ├── test_contract_endpoints.py
-    └── test_analysis_endpoints.py
+    └── test_analysis_endpoints.py        # M1+
 
 frontend/
 ├── components/**/__tests__/
