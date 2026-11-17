@@ -39,9 +39,11 @@ class Settings(BaseSettings):
     # Empty means local dev-token issuance is disabled.
     local_auth_jwt_secret: str = ""
 
+    # PactScope web runs on :3001 (:3000 is PayableFix's web on this
+    # machine, so it is deliberately NOT allowed here).
     cors_origins: list[str] = [
-        "http://127.0.0.1:3000",
-        "http://localhost:3000",
+        "http://127.0.0.1:3001",
+        "http://localhost:3001",
     ]
 
     # Hosted Supabase — TBD / Gate 2 (deferred, not authorised in M0).

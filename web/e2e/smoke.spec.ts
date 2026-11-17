@@ -40,9 +40,11 @@ test("unknown email shows an error and stays on sign-in", async ({
   await page
     .getByRole("button", { name: "Sign in (local development)" })
     .click();
-  await expect(page.getByRole("alert")).toContainText(
-    "No local account matches that email",
-  );
+  // getByRole("alert") also matches Next.js's own route-announcer div,
+  // so target the error text directly.
+  await expect(
+    page.getByText("No local account matches that email"),
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/sign-in/);
 });
 
