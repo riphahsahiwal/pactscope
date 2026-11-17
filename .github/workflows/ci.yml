@@ -1,0 +1,125 @@
+# PactScope CI (M0 Gate 1).
+#
+# Push + PR: backend lint/type/unit tests, frontend lint/type/component
+# tests, migration check on an ephemeral test DB, build checks.
+#
+# No Docker anywhere: PostgreSQL 16 + pgvector are installed with apt on
+# the hosted Ubuntu runner, and the databases are plain local clusters.
+# The passwords below are ephemeral CI-only values created and destroyed
+# with the runner; they are not real credentials.
+#
+# NOTE: branch protection is unavailable on GitHub Free private repos,
+# so this CI is advisory — it reports status but cannot block merges.
+# Do not treat a green badge as a merge gate.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend (lint, typecheck, tests, migrations)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Test-only values; the test suite overwrites APP_ENV/JWT secret.
+      APP_ENV: local
+      LOCAL_AUTH_JWT_SECRET: ci-only-local-dev-secret
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 + pgvector (apt, no Docker)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16 postgresql-16-pgvector
+          # The apt install usually starts the cluster; start is a no-op then.
+          sudo pg_ctlcluster 16 main start 2>/dev/null || true
+          pg_isready -h 127.0.0.1 -p 5432
+          sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+            ALTER USER postgres PASSWORD 'ci-postgres-password';
+            CREATE ROLE pactscope_app LOGIN PASSWORD 'ci-app-password';
+            CREATE DATABASE pactscope_test OWNER postgres;
+            CREATE DATABASE pactscope_migrate OWNER postgres;
+            \c pactscope_test
+            CREATE EXTENSION IF NOT EXISTS vector;
+            \c pactscope_migrate
+            CREATE EXTENSION IF NOT EXISTS vector;
+          SQL
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies (pinned lock file)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      - name: Write test .env (ephemeral CI-only credentials)
+        run: |
+          cat > ../.env <<'EOF'
+          APP_ENV=local
+          DATABASE_URL_TEST=postgresql+psycopg://pactscope_app:ci-app-password@127.0.0.1:5432/pactscope_test
+          DATABASE_URL_SUPERUSER=postgresql+psycopg://postgres:ci-postgres-password@127.0.0.1:5432/postgres
+          LOCAL_AUTH_JWT_SECRET=ci-only-local-dev-secret
+          EOF
+          chmod 600 ../.env
+
+      - name: Ruff (lint + format check)
+        run: |
+          ruff check app/ tests/ migrations/
+          ruff format --check app/ tests/ migrations/
+
+      - name: mypy
+        run: mypy app/
+
+      - name: pytest (unit + RLS isolation + API)
+        run: python -m pytest tests/ -q
+
+      - name: Migration check (upgrade / downgrade / upgrade on a clean DB)
+        run: |
+          export DATABASE_URL="postgresql+psycopg://postgres:ci-postgres-password@127.0.0.1:5432/pactscope_migrate"
+          alembic current
+          alembic upgrade head
+          alembic current
+          alembic downgrade base
+          alembic upgrade head
+          alembic current
+
+  frontend:
+    name: Frontend (lint, typecheck, tests, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Component tests (Vitest)
+        run: npm test
+
+      - name: Production build
+        run: npm run build
