@@ -17,5 +17,5 @@ done
 unset PGPASSWORD
 bash scripts/db-migrate.sh
 bash scripts/db-migrate.sh test
-python3 scripts/seed.py
+backend/.venv/bin/python scripts/seed.py
 echo "PactScope databases reset, migrated, and seeded."

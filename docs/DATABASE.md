@@ -1,0 +1,296 @@
+# Database Design
+
+**Selected direction:** dedicated Supabase PostgreSQL project.  
+**Status:** logical schema proposal only; no migration has been verified as implemented.
+
+## 1. Database principles
+
+- Every customer-owned record is organization-scoped, directly or through a verified parent relationship.
+- Original documents and generated reports are held in private object storage; the database stores opaque object keys and metadata, never public permanent URLs.
+- Model outputs are immutable per analysis run.
+- Human review decisions are stored separately from model-generated findings.
+- Findings and graph relationships must trace to evidence spans in the correct document version.
+- Use UUID primary keys and UTC timestamps.
+- Use migrations for every schema change.
+- Test RLS and backend authorization together; neither is a substitute for the other.
+- Keep confidential document content out of audit metadata and application logs.
+
+## 2. Storage and identity choices
+
+| Concern | Direction | Status |
+|---|---|---|
+| Relational data | Supabase PostgreSQL | Selected direction |
+| Authentication | Supabase Auth (`auth.users`) | Selected direction; configuration TBD |
+| Vector data | pgvector | Proposed; extension availability and model dimension TBD |
+| Full-text search | PostgreSQL FTS (`tsvector` + GIN) | Proposed |
+| Original files/reports | Private Supabase Storage bucket or separate private object storage | Candidate; decide before upload implementation |
+| Temporary files | Ephemeral worker scratch space | Proposed; delete after processing |
+| Graph | Clause relationship rows; NetworkX in memory | Proposed; no separate graph database for MVP |
+| Schema migrations | One chosen workflow: Alembic or Supabase CLI migrations | Must be selected before first migration; do not maintain two histories |
+| User identity | Supabase-managed `auth.users` | Do not create a parallel password table |
+
+## 3. Logical entity relationship diagram
+
+```mermaid
+erDiagram
+  AUTH_USERS ||--o{ ORGANIZATION_MEMBERS : joins
+  ORGANIZATIONS ||--o{ ORGANIZATION_MEMBERS : has
+  ORGANIZATIONS ||--o{ CONTRACTS : owns
+  CONTRACTS ||--o{ DOCUMENT_VERSIONS : versions
+  DOCUMENT_VERSIONS ||--o{ DOCUMENT_PAGES : contains
+  DOCUMENT_VERSIONS ||--o{ CLAUSES : extracts
+  CLAUSES ||--o{ CLAUSE_EMBEDDINGS : embeds
+  DOCUMENT_VERSIONS ||--o{ EVIDENCE_SPANS : contains
+  CONTRACTS ||--o{ ANALYSIS_RUNS : analyzes
+  ANALYSIS_RUNS ||--o{ RISK_FINDINGS : produces
+  RISK_FINDINGS ||--o{ FINDING_EVIDENCE : cites
+  EVIDENCE_SPANS ||--o{ FINDING_EVIDENCE : referenced_by
+  CLAUSES ||--o{ CLAUSE_RELATIONSHIPS : source
+  CLAUSES ||--o{ CLAUSE_RELATIONSHIPS : target
+  ORGANIZATIONS ||--o{ PLAYBOOKS : owns
+  PLAYBOOKS ||--o{ PLAYBOOK_RULES : defines
+  RISK_FINDINGS ||--o{ REVIEW_DECISIONS : reviewed
+  ORGANIZATIONS ||--o{ AUDIT_EVENTS : records
+```
+
+`auth.users` is managed by Supabase Auth. It is referenced by `organization_members` and user/audit fields; do not duplicate its password or token store.
+
+## 4. Proposed tables
+
+Field names are logical proposals. Exact SQL types, enum strategy, deletion behavior, and indexes must be reviewed before migration.
+
+### `organizations`
+
+- `id UUID PK`
+- `name TEXT NOT NULL`
+- `slug TEXT NOT NULL UNIQUE`
+- `settings JSONB NOT NULL DEFAULT '{}'`
+- `created_at`, `updated_at TIMESTAMPTZ NOT NULL`
+
+### `organization_members`
+
+- `id UUID PK`
+- `organization_id UUID FK -> organizations.id NOT NULL`
+- `user_id UUID FK -> auth.users.id NOT NULL`
+- `role TEXT CHECK IN ('owner','admin','reviewer','viewer') NOT NULL`
+- `created_at TIMESTAMPTZ NOT NULL`
+- Unique `(organization_id, user_id)`
+
+### `contracts`
+
+- `id UUID PK`
+- `organization_id UUID FK -> organizations.id NOT NULL`
+- `title TEXT NOT NULL`
+- `contract_type TEXT` — initial values may include `nda`, `service_agreement`, `vendor_supply`, `other`, `unknown`
+- `counterparty_name TEXT NULL` — sensitive; access-controlled
+- `governing_law TEXT NULL` — extracted/user-specified text, not a legal conclusion
+- `status TEXT CHECK` — e.g. `draft`, `uploaded`, `processing`, `ready`, `failed`, `archived`
+- `created_by UUID FK -> auth.users.id`
+- `created_at`, `updated_at TIMESTAMPTZ NOT NULL`
+- Optional `deleted_at TIMESTAMPTZ` only after deletion semantics are approved
+
+### `document_versions`
+
+- `id UUID PK`
+- `contract_id UUID FK -> contracts.id NOT NULL`
+- `version_number INTEGER NOT NULL`
+- `original_filename TEXT` — metadata only; never use as storage path
+- `storage_bucket TEXT NOT NULL`
+- `storage_object_key TEXT NOT NULL`
+- `mime_type TEXT NOT NULL`
+- `file_size_bytes BIGINT CHECK (file_size_bytes > 0)`
+- `sha256 CHAR(64) NOT NULL`
+- `page_count INTEGER NULL`
+- `extraction_status TEXT`
+- `created_by UUID FK -> auth.users.id`
+- `created_at TIMESTAMPTZ NOT NULL`
+- Unique `(contract_id, version_number)` and `(storage_bucket, storage_object_key)`
+
+### `document_pages`
+
+- `id UUID PK`
+- `document_version_id UUID FK -> document_versions.id NOT NULL`
+- `page_number INTEGER CHECK (page_number > 0)`
+- `text_content TEXT`
+- `extraction_quality TEXT` — e.g. `good`, `partial`, `empty`, `needs_ocr`, `failed`
+- `metadata JSONB` — extraction warnings/positions; do not place secrets here
+- Unique `(document_version_id, page_number)`
+
+### `clauses`
+
+- `id UUID PK`
+- `document_version_id UUID FK -> document_versions.id NOT NULL`
+- `parent_clause_id UUID NULL FK -> clauses.id`
+- `clause_number TEXT NULL`
+- `heading TEXT NULL`
+- `clause_type TEXT NULL`
+- `text_content TEXT NOT NULL`
+- `start_page INTEGER`, `end_page INTEGER`
+- `start_char INTEGER NULL`, `end_char INTEGER NULL` — define offset coordinate system and normalization before implementation
+- `ordinal INTEGER NOT NULL`
+- `classification_confidence REAL NULL`
+- `classifier_version TEXT NULL`
+- `created_at TIMESTAMPTZ NOT NULL`
+- Unique `(document_version_id, ordinal)`; validate page/offset ranges
+
+### `clause_embeddings`
+
+- `id UUID PK`
+- `clause_id UUID FK -> clauses.id NOT NULL`
+- `embedding_model TEXT NOT NULL`
+- `embedding_dimension INTEGER NOT NULL`
+- `embedding VECTOR(n)` — `n` fixed to the selected model's dimension in the chosen schema design
+- `created_at TIMESTAMPTZ NOT NULL`
+- Unique `(clause_id, embedding_model)`
+- Choose vector index/operator class after benchmark. Do not mix incompatible dimensions/models in one vector column without an explicit schema strategy.
+
+### `analysis_runs`
+
+- `id UUID PK`
+- `contract_id UUID FK -> contracts.id NOT NULL`
+- `document_version_id UUID FK -> document_versions.id NOT NULL`
+- `status TEXT CHECK IN ('queued','running','completed','failed','cancelled')`
+- `pipeline_version TEXT NOT NULL`
+- `configuration JSONB NOT NULL`
+- `model_manifest JSONB NOT NULL` — model, prompt/template, rule, embedding, and retrieval versions
+- `started_at`, `completed_at TIMESTAMPTZ NULL`
+- `error_code TEXT NULL` — no raw document text or secrets
+- `created_by UUID FK -> auth.users.id`
+- `created_at TIMESTAMPTZ NOT NULL`
+
+### `clause_relationships`
+
+- `id UUID PK`
+- `analysis_run_id UUID FK -> analysis_runs.id NOT NULL`
+- `source_clause_id UUID FK -> clauses.id NOT NULL`
+- `target_clause_id UUID FK -> clauses.id NOT NULL`
+- `relationship_type TEXT NOT NULL` — candidate taxonomy: `references`, `defines`, `modifies`, `overrides`, `exception`, `survival`, `depends_on`, `potential_conflict`, `same_obligation`, `potentially_limits`
+- `directional BOOLEAN NOT NULL DEFAULT false`
+- `rationale TEXT NOT NULL`
+- `confidence REAL NULL` — not a probability unless calibrated
+- `status TEXT CHECK IN ('proposed','accepted','rejected','uncertain')`
+- `created_at TIMESTAMPTZ NOT NULL`
+- Check `source_clause_id <> target_clause_id`; unique `(analysis_run_id, source_clause_id, target_clause_id, relationship_type)`
+
+### `risk_findings`
+
+- `id UUID PK`
+- `analysis_run_id UUID FK -> analysis_runs.id NOT NULL`
+- `contract_id UUID FK -> contracts.id NOT NULL`
+- `primary_clause_id UUID NULL FK -> clauses.id`
+- `risk_category TEXT NOT NULL`
+- `severity TEXT CHECK IN ('informational','low','medium','high','critical','unrated')`
+- `title TEXT NOT NULL`
+- `explanation TEXT NOT NULL`
+- `suggested_review_question TEXT NULL`
+- `confidence REAL NULL` — uncertainty score unless calibration proves probability interpretation
+- `source_method TEXT` — e.g. `rule`, `classifier`, `retrieval`, `model`, `graph`
+- `review_status TEXT CHECK IN ('unreviewed','accepted','rejected','edited','uncertain')`
+- `created_at TIMESTAMPTZ NOT NULL`
+
+### `evidence_spans`
+
+- `id UUID PK`
+- `document_version_id UUID FK -> document_versions.id NOT NULL`
+- `clause_id UUID NULL FK -> clauses.id`
+- `page_number INTEGER NOT NULL`
+- `start_char INTEGER NULL`, `end_char INTEGER NULL`
+- `quoted_text TEXT NOT NULL`
+- `source_kind TEXT` — e.g. `extracted_text`, `reviewer_annotation`
+- `verification_status TEXT CHECK IN ('verified','failed','needs_review')`
+- `created_at TIMESTAMPTZ NOT NULL`
+
+### `finding_evidence`
+
+- `finding_id UUID FK -> risk_findings.id NOT NULL`
+- `evidence_span_id UUID FK -> evidence_spans.id NOT NULL`
+- `evidence_role TEXT NULL`
+- Composite primary key `(finding_id, evidence_span_id)`
+
+### `review_decisions`
+
+- `id UUID PK`
+- `finding_id UUID FK -> risk_findings.id NOT NULL`
+- `reviewer_user_id UUID FK -> auth.users.id NOT NULL`
+- `decision TEXT CHECK IN ('accept','reject','edit','uncertain')`
+- `reviewer_note TEXT NULL`
+- `previous_status TEXT NULL`
+- `created_at TIMESTAMPTZ NOT NULL`
+
+Treat decisions as append-only history. If the product allows editing a prior decision, write a new event rather than deleting the old record.
+
+### `playbooks` and `playbook_rules` (deferred feature)
+
+- `playbooks`: `id`, `organization_id`, `name`, `contract_type`, `version`, `is_active`, timestamps.
+- `playbook_rules`: `id`, `playbook_id`, `rule_key`, `description`, `rule_config JSONB`, `severity_default`, `enabled`.
+- Rules must be versioned; do not silently change the meaning of prior analysis runs.
+
+### `audit_events`
+
+- `id UUID PK`
+- `organization_id UUID NOT NULL`
+- `actor_user_id UUID NULL FK -> auth.users.id`
+- `event_type TEXT NOT NULL`
+- `resource_type TEXT NULL`
+- `resource_id UUID NULL`
+- `metadata JSONB` — allowlisted metadata only; no contract body, excerpts, secrets, tokens, or signed URLs
+- `created_at TIMESTAMPTZ NOT NULL`
+
+## 5. Indexes and integrity constraints
+
+Candidate indexes to confirm with query plans:
+
+- `contracts(organization_id, status, updated_at DESC)`
+- `document_versions(contract_id, version_number DESC)`
+- `document_pages(document_version_id, page_number)`
+- `clauses(document_version_id, ordinal)` and `clauses(document_version_id, clause_type)`
+- GIN index for PostgreSQL full-text search where implemented
+- `risk_findings(analysis_run_id, severity, review_status)`
+- `evidence_spans(document_version_id, page_number)`
+- `clause_relationships(analysis_run_id, source_clause_id, target_clause_id)`
+- Vector index selected after measuring corpus size and retrieval behavior
+
+Use foreign keys and check constraints for valid page/offset ranges, severity/status values, and source/target relationships. Prefer restrictive deletion behavior until retention and cascade semantics are approved.
+
+## 6. Tenant isolation and RLS
+
+- Enable RLS on every table exposed through Supabase client APIs.
+- Policies derive membership from verified `auth.uid()` and `organization_members`.
+- Users must not read or mutate another organization's contracts, versions, pages, clauses, embeddings, findings, graph edges, reports, or storage objects.
+- Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
+- Storage bucket policies must scope objects to authorized organization resources.
+- Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.
+
+## 7. Migrations and schema ownership
+
+Choose exactly one schema migration authority before the first migration:
+
+- **Alembic:** suitable when SQLAlchemy models and the FastAPI backend own schema evolution; or
+- **Supabase CLI migrations:** suitable when database-first SQL migrations are the team's source of truth.
+
+Do not operate both as competing migration histories. Commit migration files. Never manually change a production schema without a corresponding migration. Test clean database creation and forward upgrades in CI. Prefer forward fixes; destructive rollback requires backup and explicit review.
+
+## 8. Concurrency and analysis history
+
+- MVP is online-only; no offline client database/sync is specified.
+- Keep analysis runs immutable; create a new run for changed model/rules/configuration.
+- Prevent accidental duplicate active jobs for the same document version/configuration where appropriate.
+- Use optimistic concurrency for mutable metadata/playbook settings.
+- Preserve conflicting reviewer decisions as separate history entries rather than silently overwriting another reviewer's action.
+
+## 9. Retention, deletion, backups, and privacy
+
+Retention duration, legal hold, account/organization deletion, backup retention, and data residency are **TBD**. Before real client use:
+
+- define retention by data class (original files, extracted text, derived findings, reports, audit events, logs, backups);
+- implement authorized deletion of database rows and object-storage keys;
+- define legal-hold exceptions and document them;
+- account for backups and their expiry;
+- preserve only non-content audit metadata needed to record deletion;
+- verify provider backup/restore capabilities and data region;
+- perform and document a restore drill;
+- obtain appropriate privacy/legal review for intended markets.
+
+## 10. Seed data
+
+Use synthetic organizations, users, and contracts only. Seed taxonomy/risk/relationship definitions only after the initial schema is approved. Never seed actual client contracts, secrets, production identities, or restricted dataset content. Keep seed scripts idempotent and development-only.

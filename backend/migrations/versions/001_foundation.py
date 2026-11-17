@@ -233,7 +233,20 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Reverse migration 001."""
+    """Reverse migration 001.
+
+    NOTE (2026-11-17, CI failure fix): the policy drops below were added
+    after migration 001 had already been applied to the dev/test DBs.
+    Only this downgrade path changed — the upgrade path, the revision
+    id, and every already-applied database are untouched (no re-run of
+    the 001 upgrade is needed). The change was required because the
+    original downgrade dropped tables while RLS policies on other
+    tables still referenced organization_members, so `alembic downgrade
+    base` failed with "cannot drop table organization_members because
+    other objects depend on it" (CI run 44014785023). Policies must go
+    first; dropping a table only removes its own policies, not policies
+    on other tables that reference it.
+    """
     from alembic import op
 
     op.execute(
@@ -242,6 +255,16 @@ def downgrade() -> None:
             document_versions, document_pages, audit_events
             FROM pactscope_app;
         REVOKE SELECT ON auth.users FROM pactscope_app;
+        DROP POLICY IF EXISTS organizations_select ON organizations;
+        DROP POLICY IF EXISTS organization_members_select ON organization_members;
+        DROP POLICY IF EXISTS contracts_select ON contracts;
+        DROP POLICY IF EXISTS contracts_insert ON contracts;
+        DROP POLICY IF EXISTS contracts_update ON contracts;
+        DROP POLICY IF EXISTS contracts_delete ON contracts;
+        DROP POLICY IF EXISTS document_versions_select ON document_versions;
+        DROP POLICY IF EXISTS document_pages_select ON document_pages;
+        DROP POLICY IF EXISTS audit_events_select ON audit_events;
+        DROP POLICY IF EXISTS audit_events_insert ON audit_events;
         DROP TABLE IF EXISTS audit_events;
         DROP TABLE IF EXISTS document_pages;
         DROP TABLE IF EXISTS document_versions;

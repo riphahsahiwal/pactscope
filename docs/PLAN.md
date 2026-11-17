@@ -1,0 +1,165 @@
+# Implementation Plan and Project Status
+
+**Baseline date:** 17 November 2026  
+**Current phase:** M0 Gate 1 complete (2026-11-17); M1 not started — Gate 2
+and M1 need separate founder approval.  
+**Implementation status:** M0 scaffold verified (see §2, Phase 0).
+No Phase 1+ feature is marked complete.
+
+## 1. Delivery strategy
+
+Build a small, testable end-to-end vertical slice before expanding model sophistication. The sequence is:
+
+**secure upload → page-aware extraction → document/source viewer → clause layer → baseline retrieval/risk → evidence gate → dependency graph → reviewer workflow/report → evaluation and hardening.**
+
+Do not build every feature at once. The dependency graph remains the main research contribution, but it depends on reliable extraction, segmentation, and evidence provenance.
+
+## 2. Phases and exit criteria
+
+Dates are intentionally TBD because the delivery deadline and available weekly capacity have not been confirmed.
+
+| Phase | Goal | Exit criteria | Status |
+|---|---|---|---|
+| 0. Decisions and scaffold | Resolve major choices, create private repo, env, CI, Supabase isolation | Clean repo, pinned versions, isolated test services, migrations run in CI | **Done (M0 Gate 1, 2026-11-17)** — private repo `riphahsahiwal/pactscope`, pinned versions, separate local PostgreSQL 16 cluster (port 5433, pgvector 0.6.0), Alembic 001+002, 22 backend tests + 5 frontend tests pass, CI green (run 44014785023 — confirm final status in the M0 completion report). Supabase isolation is replaced in M0 by the local cluster + local JWT stub; hosted Supabase is Gate 2 (deferred). |
+| 1. Ingestion | PDF/DOCX upload, hash, private storage, page extraction | Synthetic test corpus passes; errors/warnings visible; source references retained | Planned |
+| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | Planned |
+| 3. Retrieval and risk | Keyword/vector retrieval, deterministic risk checks, evidence linking | Retrieval metrics and evidence audit available | Planned |
+| 4. Dependency graph | Typed relationships, evidence, reviewer feedback | Graph benchmark and UI navigation; list alternative works | Planned |
+| 5. Review UX | Document viewer, findings, decisions, report export | End-to-end reviewer journey passes | Planned |
+| 6. Hardening | Security, RLS, privacy, performance, backups | Security checklist, negative tests, resource benchmark | Planned |
+| 7. Research evaluation | Baselines, ablations, reproducible reporting | Results documented with limitations and dataset provenance | Planned |
+| 8. Pilot/deployment | Staging, user feedback, retention/legal review, runbooks | Approved pilot; production readiness review | Planned |
+
+## 3. Work breakdown
+
+### Foundation and governance
+
+- [x] Confirm repository name, owner, and default branch. — `riphahsahiwal/pactscope`, private, `main`. (M0)
+- [x] Create a separate private repository; do not fork PayableFix. (M0)
+- [ ] Confirm Supabase region/plan and separate local/test/staging/production projects. — Gate 2, deferred, not authorised.
+- [ ] Decide private object storage provider and retention boundary. — Gate 2 / later.
+- [x] Choose exactly one schema migration authority. — Alembic only. (M0)
+- [x] Scaffold Next.js and FastAPI; pin Python/Node versions. — Next 15.5.29, React 19.1.0, FastAPI 0.163.1, Python 3.12.3, Node 24.22.1. (M0)
+- [x] Add `.env.example`, `.gitignore`, lockfiles, formatter/linter, and CI. (M0)
+- [x] Configure Supabase Auth and initial RLS policies. — Local-only JWT stub + RLS in M0 (auth stub documented in SETUP.md §0.3 / ARCHITECTURE.md §8); Supabase Auth is Gate 2.
+- [x] Create migrations and synthetic seed fixtures. — Alembic 001+002; `scripts/seed.py` idempotent. (M0)
+
+### Ingestion and document viewer
+
+- [ ] Build authorized upload API.
+- [ ] Validate extension, MIME/signature, size, and parser behavior.
+- [ ] Compute SHA-256 and store the original privately.
+- [ ] Extract PDF text page-by-page.
+- [ ] Extract DOCX paragraphs, headings, and tables where supported.
+- [ ] Persist page text, offsets, and extraction warnings.
+- [ ] Build document viewer and source navigation.
+- [ ] Test malformed, encrypted, scanned, and oversized files.
+
+### NLP, taxonomy, and retrieval
+
+- [ ] Define clause taxonomy with a qualified domain reviewer.
+- [ ] Create annotation guide and gold sample.
+- [ ] Audit dataset licenses, access terms, and provenance.
+- [ ] Prepare contract-level train/validation/test splits.
+- [ ] Implement rule/keyword baseline (E1).
+- [ ] Implement TF-IDF baseline where appropriate (E2).
+- [ ] Evaluate embedding model(s) and vector retrieval (E3).
+- [ ] Implement hybrid retrieval (E4) only after baseline metrics exist.
+- [ ] Track model/config/version provenance.
+
+### Risk, evidence, and graph
+
+- [ ] Define initial risk categories and severity rubric.
+- [ ] Implement deterministic checks with tests.
+- [ ] Add optional local LLM behind a feature flag after CPU benchmark.
+- [ ] Implement evidence-span validation and hard report gate.
+- [ ] Define graph relationship taxonomy and annotation rules.
+- [ ] Generate candidate edges with source provenance.
+- [ ] Build React Flow visualization and accessible list alternative.
+- [ ] Add reviewer feedback for findings and edges.
+
+### Review product and evaluation
+
+- [ ] Build separate human decision workflow.
+- [ ] Generate reports with source references and disclaimer.
+- [ ] Add audit event trail.
+- [ ] Add cross-tenant access and storage-policy tests.
+- [ ] Benchmark CPU, RAM, latency, and document-size limits.
+- [ ] Run baseline and ablation experiments E1–E5.
+- [ ] Document results, limitations, and error analysis.
+- [ ] Deploy staging only after security/privacy checks; production requires explicit approval.
+
+## 4. Feature status register
+
+| Feature | Priority | Status | Dependency / note |
+|---|---|---|---|
+| Supabase Auth | MVP foundation | Planned | Dedicated project and token validation |
+| Tenant isolation / RLS | MVP foundation | Planned | Membership model and negative tests |
+| PDF/DOCX upload | MVP | Planned | Storage decision and limits |
+| Page-aware extraction | MVP | Planned | Parser evaluation |
+| Clause segmentation | MVP | Planned | Taxonomy and annotation guide |
+| Clause classification | MVP research | Planned | Dataset/gold labels |
+| Hybrid retrieval | MVP research | Planned | Baselines, embeddings, pgvector |
+| Evidence-backed risk findings | MVP | Planned | Risk rubric and evidence verifier |
+| Clause dependency graph | MVP research core | Planned | Relationship taxonomy and evidence |
+| Human review decisions | MVP | Planned | Auth and immutable output model |
+| Report export | MVP | Planned | Review workflow and disclaimers |
+| OCR | V2 | Deferred | Scanned-document evaluation |
+| Editable playbooks | V2 | Deferred | Approved rule taxonomy/versioning |
+| Contract comparison | V2 | Deferred | Stable version model |
+| Pakistan-specific legal analysis | Later | Deferred | Primary sources and qualified legal review |
+| External LLM APIs | Optional | Disabled by default | Explicit owner/privacy approval |
+
+## 5. Active task and next steps
+
+**Active phase:** M0 Gate 1 is complete (2026-11-17). STOP — Gate 2 and
+M1 need separate founder approval. Do not begin them.
+
+M0 delivered, with evidence in the completion report
+(`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`):
+
+1. Private repo, pinned stack, CI (advisory — branch protection is
+   unavailable on GitHub Free private repos).
+2. Separate local PostgreSQL 16 cluster (port 5433) with pgvector 0.6.0;
+   PayableFix cluster untouched.
+3. Alembic 001 (foundation tables + RLS) and 002 (RLS recursion fix);
+   upgrade/downgrade cycle verified.
+4. Local-only JWT stub; tenant isolation tested at DB and API level.
+5. Next.js sign-in + dashboard shells with DESIGN.md tokens (contrast
+   verified ≥ 4.5:1 for all text pairs).
+6. Idempotent synthetic seed; full local verification gate passed.
+
+Next (only on founder approval): Gate 2 (hosted Supabase project/auth/
+storage), then M1 (upload-to-page-viewer vertical slice).
+
+## 6. Initial ingestion milestone acceptance checklist
+
+- [ ] Backend starts successfully from a clean setup.
+- [ ] User can upload a valid PDF.
+- [ ] User can upload a valid DOCX.
+- [ ] Unsupported and mismatched file types are rejected.
+- [ ] Upload size/resource limits are enforced.
+- [ ] Original files are private and unauthorized access is denied.
+- [ ] SHA-256 is generated and stored.
+- [ ] Page-level text is extracted with page references.
+- [ ] Partial/empty/scanned extraction is clearly marked.
+- [ ] Five synthetic test documents of different structures pass the agreed checks.
+
+## 7. Blockers and risks
+
+| Risk / blocker | Impact | Mitigation |
+|---|---|---|
+| Unapproved provider region/retention | Confidentiality and compliance risk | Resolve before real contract uploads |
+| Dataset license uncertainty | Research and redistribution risk | Verify terms and document provenance |
+| CPU model performance | Slow or unusable analysis | Start with classical ML/small embeddings; benchmark early |
+| Poor PDF extraction | Missing/incorrect evidence | Page quality indicators, parser tests, OCR deferred |
+| Legal taxonomy ambiguity | Unreliable labels/findings | Co-design taxonomy with qualified reviewers |
+| Prompt injection in contracts | Unsafe model behavior | Treat text as untrusted; no model tools/actions |
+| Tenant leakage | Critical confidentiality incident | RLS + API checks + cross-tenant negative tests |
+| Free-tier/provider limits change | Deployment instability | Keep boundaries; verify current limits before reliance |
+| Over-scoped FYP | Delayed or weak delivery | Vertical slices; cut deferred scope before core quality |
+| No legal reviewer available | Weak validation | Identify reviewer early; report limitations transparently |
+
+## 8. Change control
+
+Any change to scope, stack, database, security, or external data flow must be recorded in `MEMORY.md` and, where architectural, in `ARCHITECTURE.md`. Do not mark work complete without a commit, relevant test output, and updated documentation.

@@ -1,0 +1,77 @@
+{
+  "package_name": "Commercial Contract Analysis & Risk Intelligence \u2014 Merged Documentation Pack",
+  "version": "0.2",
+  "baseline_date": "2026-11-17",
+  "source_archives": [
+    "files.zip",
+    "Commercial_Contract_Analysis_Documentation_Pack.zip"
+  ],
+  "merge_policy": "Set B used as cautious architecture/status baseline; useful Set A detail incorporated; material conflicts resolved and documented in docs/MERGE_NOTES.md.",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "size_bytes": 7153,
+      "sha256": "2bec63e0ca04cd0fa39351e99cedb6dfce1eeb3f0483beef9382dc0949d88a0e"
+    },
+    {
+      "path": "README.md",
+      "size_bytes": 5719,
+      "sha256": "29132da8cb023b15d5dc339e774caff6dca1c526ad8c29ce41931bda0e0acfc1"
+    },
+    {
+      "path": "docs/API.md",
+      "size_bytes": 8578,
+      "sha256": "15a75cf532dd4cd7b7d709b583431692dcafdbb1e172e034d1df70392c22c877"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "size_bytes": 15868,
+      "sha256": "2dc7ddc07c0a824189f786e796cc64ab82c3c99acfa2d367a8ab3c248ff46d44"
+    },
+    {
+      "path": "docs/DATABASE.md",
+      "size_bytes": 14024,
+      "sha256": "111c9d51516c6afcd998122d64e8c2fcbc78341ff78a60ecfcb930ed38ade258"
+    },
+    {
+      "path": "docs/DESIGN.md",
+      "size_bytes": 9457,
+      "sha256": "35d708d2a1b077bd7980d0ce4c8a918f2dc1a784bed087acd6a96ef8e582e689"
+    },
+    {
+      "path": "docs/MEMORY.md",
+      "size_bytes": 6809,
+      "sha256": "ef5d21303dfe28b6cf025bae9684b51ea0a6b1a4df137212cac63571ddf5a966"
+    },
+    {
+      "path": "docs/MERGE_NOTES.md",
+      "size_bytes": 3442,
+      "sha256": "848b2c3a8ed951aed1d28ec64166dae40bb8442e44c8d1ccdff006a20177c232"
+    },
+    {
+      "path": "docs/PLAN.md",
+      "size_bytes": 9007,
+      "sha256": "0b9b8a38743674d9ecb756f9f11b44bf932a12548d4fa21a8525e6d67280ac98"
+    },
+    {
+      "path": "docs/PRD.md",
+      "size_bytes": 16681,
+      "sha256": "7924661fd954434db82d3665b83c81acdb67263fb5d32d5b81ef67e5cce696ae"
+    },
+    {
+      "path": "docs/RULES.md",
+      "size_bytes": 8239,
+      "sha256": "a6ca858a626910af2cc2fd20795071b4012b0d0bbaeaaf4f40ddbf953f059112"
+    },
+    {
+      "path": "docs/SETUP.md",
+      "size_bytes": 9105,
+      "sha256": "9cf12b0e83f6296a2166bbd9a8b2de2030338007a0767b8a8b9fef3b5b86b6bc"
+    },
+    {
+      "path": "docs/TESTING.md",
+      "size_bytes": 10007,
+      "sha256": "53b9b310ebec5aae2f72e66b14a9a11efe2795c0e23361abd51310863aa8e9ae"
+    }
+  ]
+}
