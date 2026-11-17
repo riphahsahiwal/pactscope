@@ -19,6 +19,35 @@ Grants: the least-privilege ``pactscope_app`` role gets DML on the
 foundation tables and SELECT on ``auth.users``. It is NOT a table owner,
 so RLS applies to it. Future migrations that add tables must grant to
 ``pactscope_app`` the same way.
+
+AMENDMENT (2026-11-17, Phase L1, founder-approved exception to the
+"never edit an applied migration" rule — Gate 2 readiness report
+Revision 2/3, §4.5): the auth-stub block is now guarded. On a
+Supabase-managed database the stub block is skipped (Supabase owns
+``auth.users`` and ``auth.uid()``; creating them would fail, and
+``GRANT SELECT ON auth.users`` would expose password hashes), and the
+``GRANT USAGE ON SCHEMA auth`` is skipped too (the migration role holds
+that privilege without grant option on hosted, so the grant would
+fail). The amendment is confined to the stub block and the auth grants;
+no other statement in this file changed, and the amendment is a no-op
+for every database where 001 is already applied (Alembic never re-runs
+it there). The guard detects the environment and FAILS CLOSED: an ``auth.uid()``
+whose definition is neither the local stub (reads
+``app.current_user_id``) nor Supabase's, an ``auth`` schema with no
+``auth.uid()``, or a managed ``auth.uid()`` whose definition is the
+local stub all raise instead of proceeding. The local stub is
+identified by its definition, not its owner: migration 001 creates it
+owned by the migration role, so by the time 002/003 run in the same
+chain it already exists owned by ``postgres`` — and that is the local
+state, not an unexpected one.
+The same detection is duplicated (intentionally, so each migration
+stays self-contained) in migrations 002, 003 and 004.
+
+DOWNGRADE (amended 2026-11-17, Phase L1): refuses on a
+Supabase-managed database, because it would drop managed Auth objects
+(``auth.uid()``, ``auth.users``, schema ``auth``). On hosted, recovery
+is by re-running ``upgrade head`` or by deleting the project, never by
+downgrading.
 """
 
 revision = "001_foundation"
@@ -27,7 +56,64 @@ branch_labels = None
 depends_on = None
 
 
-DDL = """
+def _detect_auth_state(bind) -> str:
+    """Detect the state of the ``auth`` schema for this database.
+
+    Returns "local" (no managed Auth present — create the stub) or
+    "managed" (Supabase Auth present — skip the stub). Raises
+    RuntimeError for any unexpected state (fail closed): the migration
+    must never overwrite or replace a function it does not recognise,
+    and must never silently proceed against an unknown schema state.
+    """
+    from sqlalchemy import text
+
+    row = bind.execute(
+        text(
+            "SELECT r.rolname AS owner, pg_get_functiondef(p.oid) AS definition "
+            "FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "JOIN pg_roles r ON r.oid = p.proowner "
+            "WHERE n.nspname = 'auth' AND p.proname = 'uid'"
+        )
+    ).fetchone()
+    if row is None:
+        schema = bind.execute(text("SELECT 1 FROM pg_namespace WHERE nspname = 'auth'")).fetchone()
+        if schema is not None:
+            raise RuntimeError(
+                "001 refused: schema auth exists but auth.uid() does not — "
+                "unexpected state; refusing to guess whether this database "
+                "is local or Supabase-managed."
+            )
+        return "local"
+    owner, definition = row
+    is_local_stub = "app.current_user_id" in (definition or "")
+    if owner == "supabase_auth_admin":
+        if is_local_stub:
+            raise RuntimeError(
+                "001 refused: auth.uid() is owned by supabase_auth_admin but "
+                "its definition is the local stub (reads "
+                "app.current_user_id) — unexpected state; refusing to "
+                "overwrite or trust it."
+            )
+        return "managed"
+    if is_local_stub:
+        # The local stub created by migration 001, owned by the migration
+        # role (postgres in real environments). By the time 002/003 run in
+        # the same chain, the stub already exists -- that is the LOCAL
+        # state, not an unexpected one.
+        return "local"
+    raise RuntimeError(
+        f"001 refused: auth.uid() is owned by '{owner}' and its "
+        "definition is not the local stub — unexpected state; refusing "
+        "to overwrite it or to assume this database is local."
+    )
+
+
+# Runs ONLY on a local (non-managed) database. On Supabase-managed
+# databases this whole block is skipped: Supabase owns auth.users and
+# auth.uid(), and GRANT SELECT on auth.users would expose password
+# hashes.
+LOCAL_AUTH_STUB_DDL = """
 -- Local auth stub (replaced by Supabase Auth in Gate 2).
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users (
@@ -43,6 +129,14 @@ LANGUAGE sql STABLE AS $$
     SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid
 $$;
 
+-- Local-only grants on the stub. GRANT USAGE ON SCHEMA auth would fail
+-- on hosted (the migration role holds USAGE without grant option), and
+-- GRANT SELECT ON auth.users would expose password hashes there.
+GRANT USAGE ON SCHEMA auth TO pactscope_app;
+GRANT SELECT ON auth.users TO pactscope_app;
+"""
+
+CORE_DDL = """
 CREATE TABLE organizations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
@@ -132,6 +226,13 @@ ALTER TABLE document_pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 
 -- Policies. Membership is the only authorisation signal.
+-- NOTE: these 001 policies call auth.uid() DIRECTLY. On a local
+-- database that is the stub; on a managed database it is Supabase's
+-- auth.uid(). They are replaced by migration 002's is_member form in
+-- the same upgrade run, before any application traffic, and by
+-- migration 004's private.is_member form at head. A policy calling
+-- auth.uid() directly would fail for the app role on hosted (42501),
+-- so no future policy may do so — see migration 004.
 CREATE POLICY organizations_select ON organizations FOR SELECT USING (
     EXISTS (
         SELECT 1 FROM organization_members m
@@ -215,8 +316,7 @@ CREATE POLICY audit_events_insert ON audit_events FOR INSERT WITH CHECK (
 );
 
 -- Least-privilege grants for the application role.
-GRANT USAGE ON SCHEMA public, auth TO pactscope_app;
-GRANT SELECT ON auth.users TO pactscope_app;
+GRANT USAGE ON SCHEMA public TO pactscope_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     organizations, organization_members, contracts,
     document_versions, document_pages, audit_events
@@ -226,10 +326,29 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pactscope_app;
 
 
 def upgrade() -> None:
-    """Apply migration 001."""
-    from alembic import op
+    """Apply migration 001.
 
-    op.execute(DDL)
+    The auth-stub block runs only on a local database; on a
+    Supabase-managed database it is skipped (with an assertion that
+    Supabase's auth.uid() is present and is not the local stub).
+    """
+    from alembic import context, op
+
+    if context.is_offline_mode():
+        raise RuntimeError(
+            "001 requires a live database connection (online mode) to "
+            "detect the auth-schema state; refusing to run offline."
+        )
+    bind = op.get_bind()
+    state = _detect_auth_state(bind)
+    if state == "local":
+        op.execute(LOCAL_AUTH_STUB_DDL)
+    else:
+        print(
+            "[pactscope] migration 001: Supabase-managed database detected; "
+            "skipping the local auth stub (auth.users / auth.uid())."
+        )
+    op.execute(CORE_DDL)
 
 
 def downgrade() -> None:
@@ -246,8 +365,26 @@ def downgrade() -> None:
     other objects depend on it" (CI run 44014785023). Policies must go
     first; dropping a table only removes its own policies, not policies
     on other tables that reference it.
+
+    LOCAL-ONLY (2026-11-17, Phase L1): refuses on a Supabase-managed
+    database — the downgrade drops auth.uid(), auth.users and schema
+    auth, which are managed objects there.
     """
-    from alembic import op
+    from alembic import context, op
+
+    if context.is_offline_mode():
+        raise RuntimeError(
+            "001 downgrade requires a live database connection (online "
+            "mode); refusing to run offline."
+        )
+    bind = op.get_bind()
+    if _detect_auth_state(bind) == "managed":
+        raise RuntimeError(
+            "001 downgrade refused: this is a Supabase-managed database. "
+            "The downgrade would drop managed Auth objects (auth.uid(), "
+            "auth.users, schema auth). Recover by re-running "
+            "`alembic upgrade head` or by deleting the project."
+        )
 
     op.execute(
         """

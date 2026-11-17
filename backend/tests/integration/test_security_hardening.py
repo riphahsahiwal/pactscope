@@ -1,8 +1,10 @@
 """Security hardening regression tests (added 2026-11-17, post-M0 cleanup).
 
 Covers the findings of the credential-rotation review:
-- ``auth.is_member`` EXECUTE is restricted to the application role
-  (migration 003).
+- ``private.is_member`` EXECUTE is restricted to the application role
+  (migration 004; previously ``auth.is_member`` under migration 003 —
+  re-pointed when the helper moved to the controlled ``private``
+  schema in Phase L1).
 - The application role is least privilege (no superuser, no create-role,
   no create-db, no BYPASSRLS).
 - The application role cannot create tables (no DDL privilege).
@@ -18,24 +20,46 @@ import pytest
 from tests.conftest import TEST_APP_URL, _super_conn
 
 
-def test_is_member_execute_restricted_to_app_role():  # type: ignore[no-untyped-def]
-    """Only pactscope_app may execute the SECURITY DEFINER helper."""
+def test_private_is_member_execute_restricted_to_app_role():  # type: ignore[no-untyped-def]
+    """Only pactscope_app may execute the SECURITY DEFINER helpers, and
+    the old auth-schema helper is gone (migration 004)."""
     conn = _super_conn()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT has_function_privilege('public', 'auth.is_member(uuid)', 'EXECUTE')"
+                "SELECT has_function_privilege('public', 'private.is_member(uuid)', 'EXECUTE')"
             )
             assert cur.fetchone()[0] is False
             cur.execute(
-                "SELECT has_function_privilege('pactscope_app', 'auth.is_member(uuid)', 'EXECUTE')"
+                "SELECT has_function_privilege("
+                "'pactscope_app', 'private.is_member(uuid)', 'EXECUTE')"
+            )
+            assert cur.fetchone()[0] is True
+            cur.execute(
+                "SELECT has_function_privilege('public', 'private.current_user_id()', 'EXECUTE')"
+            )
+            assert cur.fetchone()[0] is False
+            cur.execute(
+                "SELECT has_function_privilege("
+                "'pactscope_app', 'private.current_user_id()', 'EXECUTE')"
             )
             assert cur.fetchone()[0] is True
             cur.execute(
                 "SELECT prosecdef FROM pg_proc "
-                "WHERE proname = 'is_member' AND pronamespace = 'auth'::regnamespace"
+                "WHERE proname = 'is_member' AND pronamespace = 'private'::regnamespace"
             )
             assert cur.fetchone()[0] is True
+            cur.execute(
+                "SELECT prosecdef FROM pg_proc "
+                "WHERE proname = 'current_user_id' AND pronamespace = 'private'::regnamespace"
+            )
+            assert cur.fetchone()[0] is True
+            # Regression (Phase L1): the old helper must not exist.
+            cur.execute(
+                "SELECT count(*) FROM pg_proc "
+                "WHERE proname = 'is_member' AND pronamespace = 'auth'::regnamespace"
+            )
+            assert cur.fetchone()[0] == 0
     finally:
         conn.close()
 

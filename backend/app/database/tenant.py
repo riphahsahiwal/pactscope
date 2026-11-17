@@ -1,6 +1,7 @@
 """Tenant context for row-level security.
 
-RLS policies read the current user from ``auth.uid()``, which returns
+RLS policies call ``private.is_member()`` (migration 004), which reads
+the current user from ``auth.uid()``. The local ``auth.uid()`` returns
 ``current_setting('app.current_user_id', true)``. The backend sets that
 setting at the start of every authenticated request transaction with
 ``set_tenant_context``. When the setting is absent, ``auth.uid()`` is NULL

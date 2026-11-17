@@ -12,6 +12,18 @@ directly. The function is schema-qualified throughout and pins an
 empty ``search_path`` so it cannot be hijacked.
 
 Migration 001 is NOT edited; this is a forward fix.
+
+GUARD (2026-11-17, Phase L1, founder-approved): on a Supabase-managed
+database the WHOLE upgrade is skipped — not just the function
+creation. ``CREATE POLICY`` validates its expression, so re-pointing
+the ten policies to ``auth.is_member`` (a function that does not exist
+on hosted) would itself error and abort the chain. Migration 004
+re-points the policies to ``private.is_member`` instead. The guard
+uses the same fail-closed detection as migration 001 (an unexpected
+auth-schema state raises instead of proceeding).
+
+DOWNGRADE (amended 2026-11-17, Phase L1): LOCAL-ONLY — refuses on a
+Supabase-managed database.
 """
 
 revision = "002_rls_recursion_fix"
@@ -76,9 +88,73 @@ CREATE POLICY audit_events_insert ON audit_events FOR INSERT
 """
 
 
+def _detect_auth_state(bind) -> str:
+    """Detect the state of the ``auth`` schema for this database.
+
+    Returns "local" or "managed". Raises RuntimeError for any
+    unexpected state (fail closed). Duplicated intentionally from
+    migration 001 so each migration stays self-contained; see 001 for
+    the full state table.
+    """
+    from sqlalchemy import text
+
+    row = bind.execute(
+        text(
+            "SELECT r.rolname AS owner, pg_get_functiondef(p.oid) AS definition "
+            "FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "JOIN pg_roles r ON r.oid = p.proowner "
+            "WHERE n.nspname = 'auth' AND p.proname = 'uid'"
+        )
+    ).fetchone()
+    if row is None:
+        schema = bind.execute(text("SELECT 1 FROM pg_namespace WHERE nspname = 'auth'")).fetchone()
+        if schema is not None:
+            raise RuntimeError(
+                "002 refused: schema auth exists but auth.uid() does not — "
+                "unexpected state; refusing to guess."
+            )
+        return "local"
+    owner, definition = row
+    is_local_stub = "app.current_user_id" in (definition or "")
+    if owner == "supabase_auth_admin":
+        if is_local_stub:
+            raise RuntimeError(
+                "002 refused: auth.uid() is owned by supabase_auth_admin but "
+                "its definition is the local stub — unexpected state."
+            )
+        return "managed"
+    if is_local_stub:
+        # The local stub created by migration 001, owned by the migration
+        # role (postgres in real environments). By the time 002 runs in
+        # the same chain, the stub already exists -- that is the LOCAL
+        # state, not an unexpected one.
+        return "local"
+    raise RuntimeError(
+        f"002 refused: auth.uid() is owned by '{owner}' and its definition "
+        "is not the local stub — unexpected state; refusing to proceed."
+    )
+
+
 def upgrade() -> None:
-    """Apply migration 002."""
-    from alembic import op
+    """Apply migration 002 (skipped in full on a Supabase-managed
+    database; see the module docstring)."""
+    from alembic import context, op
+
+    if context.is_offline_mode():
+        raise RuntimeError(
+            "002 requires a live database connection (online mode) to "
+            "detect the auth-schema state; refusing to run offline."
+        )
+    bind = op.get_bind()
+    if _detect_auth_state(bind) == "managed":
+        print(
+            "[pactscope] migration 002: Supabase-managed database detected; "
+            "skipping the whole upgrade (auth.is_member cannot be created "
+            "in the auth schema, and the policies cannot be re-pointed to "
+            "it). Migration 004 re-points them to private.is_member."
+        )
+        return
 
     op.execute(DDL)
 
@@ -86,8 +162,24 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Reverse migration 002: drop the helper and restore the 001 policies
     (including their recursion flaw — downgrade is for local recovery only;
-    do not run it against data that needs working RLS)."""
-    from alembic import op
+    do not run it against data that needs working RLS).
+
+    LOCAL-ONLY (2026-11-17, Phase L1): refuses on a Supabase-managed
+    database.
+    """
+    from alembic import context, op
+
+    if context.is_offline_mode():
+        raise RuntimeError(
+            "002 downgrade requires a live database connection (online "
+            "mode); refusing to run offline."
+        )
+    bind = op.get_bind()
+    if _detect_auth_state(bind) == "managed":
+        raise RuntimeError(
+            "002 downgrade refused: this is a Supabase-managed database. "
+            "Recover by re-running `alembic upgrade head` instead."
+        )
 
     op.execute(
         """

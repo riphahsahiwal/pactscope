@@ -255,7 +255,11 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
 ## 6. Tenant isolation and RLS
 
 - Enable RLS on every table exposed through Supabase client APIs.
-- Policies derive membership from verified `auth.uid()` and `organization_members`.
+- Policies derive membership from the SECURITY DEFINER
+  `private.is_member()` helper (migration 004), which reads
+  membership via `auth.uid()` and `organization_members`. No policy
+  may call `auth.uid()` directly: on hosted Supabase the app role
+  cannot execute it (42501, no `USAGE` on the `auth` schema).
 - Users must not read or mutate another organization's contracts, versions, pages, clauses, embeddings, findings, graph edges, reports, or storage objects.
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.

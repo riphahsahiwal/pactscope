@@ -95,6 +95,13 @@ make db-migrate DB=test   # migrations on the test DB
 - `psql` does not accept the SQLAlchemy `postgresql+psycopg://` scheme;
   strip `+psycopg` for CLI checks. `psql -h <socket-dir>` defaults to
   port 5432 — always pass `-p 5433` for PactScope.
+- If `scripts/db-start.sh` fails with `pg_ctl: could not access
+  directory ".../.pgdata": Permission denied`, the home directory has
+  lost its traverse permission for other users (`/home/hatch` reverts
+  to `drwxrws---`). The cluster runs as the `postgres` OS user and
+  cannot reach the data directory without it. Fix: `chmod o+x
+  /home/hatch` (traverse only — adds no read permission), then restart
+  the cluster. Observed twice on 2026-11-17.
 
 ## 1. Prerequisites
 

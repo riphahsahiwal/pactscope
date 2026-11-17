@@ -1,9 +1,11 @@
 # Implementation Plan and Project Status
 
 **Baseline date:** 17 November 2026  
-**Current phase:** M0 Gate 1 complete (2026-11-17); M1 not started — Gate 2
-and M1 need separate founder approval.  
-**Implementation status:** M0 scaffold verified (see §2, Phase 0).
+**Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
+(2026-11-17); M1 not started — Gate 2 and M1 need separate founder
+approval.
+**Implementation status:** M0 scaffold verified (see §2, Phase 0);
+Phase L1 migration compatibility verified (see §5).
 No Phase 1+ feature is marked complete.
 
 ## 1. Delivery strategy
@@ -112,8 +114,10 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 
 ## 5. Active task and next steps
 
-**Active phase:** M0 Gate 1 is complete (2026-11-17). STOP — Gate 2 and
-M1 need separate founder approval. Do not begin them.
+**Active phase:** M0 Gate 1 is complete (2026-11-17) and Phase L1
+(migration compatibility verification) is complete (2026-11-17).
+STOP — L2, L3, L4, Gate 2 and M1 need separate founder approval.
+Do not begin them.
 
 M0 delivered, with evidence in the completion report
 (`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`):
@@ -129,8 +133,29 @@ M0 delivered, with evidence in the completion report
    verified ≥ 4.5:1 for all text pairs).
 6. Idempotent synthetic seed; full local verification gate passed.
 
-Next (only on founder approval): Gate 2 (hosted Supabase project/auth/
-storage), then M1 (upload-to-page-viewer vertical slice).
+Phase L1 delivered, with evidence in the Phase L1 report
+(`~/workspace/your_files/pactscope-l1-completion-report-2026-11-17.md`):
+
+1. Migration 004 moves the RLS membership helper to the controlled
+   `private` schema (`private.is_member`, `private.current_user_id`),
+   with the safe order create → re-point all ten policies → verify
+   via `pg_policy` → only then drop `auth.is_member`.
+2. Migrations 001–003 carry fail-closed guards for Supabase-managed
+   databases (001's stub block is a founder-approved documented
+   amendment; 002's whole upgrade and 003's statements are skipped
+   on managed databases; all downgrades refuse there).
+3. Compatibility tests C1 (local), C2 (Supabase-shaped scratch),
+   C3 (local downgrade/upgrade round-trip), three guard fail-closed
+   cases, and a ten-policy before/after comparison — 8 new tests,
+   backend suite 33/33, frontend 5/5, Playwright 4/4.
+4. RLS execution context corrected in the docs: policies run with
+   the privileges of the querying user; the SECURITY DEFINER helper
+   is the mechanism.
+
+Next (only on founder approval): L2 (identity/security hardening),
+then L3, L4; Gate 2 (hosted Supabase project/auth/storage) remains
+deferred under decision P0-E; then M1 (upload-to-page-viewer vertical
+slice).
 
 ## 6. Initial ingestion milestone acceptance checklist
 

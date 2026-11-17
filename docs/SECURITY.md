@@ -56,10 +56,15 @@ Verified 2026-11-17 on both `pactscope_dev` and `pactscope_test`
 
 ## 3. The SECURITY DEFINER membership helper — review
 
-`auth.is_member(org_id)` (migration 002) exists because migration
-001's policies queried `organization_members` from inside a policy on
-`organization_members` itself, which PostgreSQL rejects as infinite
-recursion. Review findings (2026-11-17):
+`private.is_member(org_id)` (migration 004; moved from `auth.is_member`
+in Phase L1) exists because migration 001's policies queried
+`organization_members` from inside a policy on `organization_members`
+itself, which PostgreSQL rejects as infinite recursion. The helper
+lives in the controlled `private` schema because migration 002's
+`auth.is_member` cannot be created on hosted Supabase (writes to the
+`auth` schema are blocked, and a custom role cannot execute
+`auth.uid()` directly there). Review findings (2026-11-17, updated
+Phase L1):
 
 - **Owner:** `postgres` (superuser). **Volatility:** `STABLE`.
   **Search path:** pinned to `''` (`SET search_path = ''`), and every
@@ -73,13 +78,30 @@ recursion. Review findings (2026-11-17):
   but only to answer whether *the caller's own* user id
   (`auth.uid()`) is a member of the given organisation. It returns a
   boolean, never rows.
-- **Execute grant (migration 003):** `REVOKE ALL ... FROM PUBLIC;
-  GRANT EXECUTE ... TO pactscope_app`. Before 003 the default PUBLIC
-  grant applied; the practical exposure was small (the oracle only
-  answers about the caller's own membership, and organisation ids are
-  unguessable UUIDs), but least privilege requires the restriction.
-  RLS policies run as the querying role, which is always the app role
-  in the application and in tests, so policy evaluation is unaffected.
+- **Why the policies work (corrected mechanism, Phase L1):** RLS
+  policy expressions are evaluated with the privileges of the user
+  running the query — the querying role, not the table owner
+  (PostgreSQL documentation, Row Security Policies; migration 003's
+  docstring already stated this). The policies work because they call
+  a `SECURITY DEFINER` function owned by `postgres`: the function body
+  — including the `auth.uid()` call inside it — executes as its owner,
+  who holds `USAGE` on the `auth` schema. The querying role needs only
+  `EXECUTE` on the helper, which is why the grant below is
+  load-bearing for RLS itself, not just hygiene. A policy calling
+  `auth.uid()` directly would fail on hosted with 42501; after
+  migration 004 no policy does (all ten call `private.is_member`).
+- **Execute grant (migration 003, carried to `private` by 004):**
+  `REVOKE ALL ... FROM PUBLIC; GRANT EXECUTE ... TO pactscope_app`.
+  Before 003 the default PUBLIC grant applied; the practical exposure
+  was small (the oracle only answers about the caller's own
+  membership, and organisation ids are unguessable UUIDs), but least
+  privilege requires the restriction. The same grant now applies to
+  `private.is_member` and to the `private.current_user_id()` wrapper.
+- **`private.current_user_id()` (migration 004):** a `SECURITY
+  DEFINER`, `postgres`-owned wrapper returning `auth.uid()` — the
+  identity read-back path for the application role on hosted, where
+  the role cannot call `auth.uid()` directly. Locally it returns the
+  stub's value; on hosted it returns Supabase's verified JWT subject.
 - **`auth.uid()` is deliberately not restricted.** It is
   invoker-rights (not SECURITY DEFINER), returns only the caller's
   own transaction setting, and is invoked implicitly by policies for
@@ -109,7 +131,8 @@ spoofing.
    third argument makes the setting **transaction-local**: it lives
    only for the current request transaction and never leaks between
    requests or pooled connections.
-5. RLS policies read the setting through `auth.uid()`. When the
+5. RLS policies read the setting through `private.is_member()`, which
+   calls `auth.uid()` inside its SECURITY DEFINER body. When the
    setting is absent, `auth.uid()` is `NULL` and every policy returns
    no rows — fail closed (integration-tested).
 6. Repository queries additionally join `organization_members` on the
@@ -146,15 +169,24 @@ unchanged:
   PostgreSQL's `auth.uid()` (which reads `request.jwt.claims`),
   not from a backend-set `app.current_user_id` setting. A setting
   that any database session can write is not a trust boundary once
-  the database is reachable from hosted services.
+  the database is reachable from hosted services. The backend reads
+  the identity back through the `private.current_user_id()` wrapper
+  (migration 004) — the app role cannot call `auth.uid()` directly
+  on hosted (42501) — and the JWT signature and claims are verified
+  before any database request context is set.
 - The application must connect through the Supabase connection
   pooler as a least-privilege role, and the database must never be
   directly reachable from the public internet. RLS policies must be
   re-verified against the Supabase `auth.uid()` implementation
-  before any hosted data is used.
+  before any hosted data is used. No policy may call `auth.uid()`
+  directly; every policy goes through `private.is_member`.
 - The `auth.users` stub table and the local `auth.uid()` function are
   replaced by Supabase Auth's own `auth` schema; migration 001's
   local definitions are a documented deviation, not the hosted design.
+  Migration 001's stub block is guarded: on a Supabase-managed
+  database it is skipped (Phase L1), and migration 002's whole
+  upgrade is skipped there as well — the policies are re-pointed by
+  migration 004 in the same `upgrade head` run.
 
 ## 5. Known limitation (M0, not a vulnerability)
 
