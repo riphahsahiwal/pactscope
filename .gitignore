@@ -1,0 +1,44 @@
+# Secrets and local environment — never commit
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage.xml
+htmlcov/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local PostgreSQL cluster (separate PactScope cluster; data lives here, never in git)
+.pgdata/
+*.log
+
+# Local file storage (synthetic dev files only; never real contracts)
+storage/
+local-storage/
+
+# Test and build output
+test-results/
+playwright-report/
+playwright/.cache/
+tmp/
+.tmp/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
