@@ -470,7 +470,9 @@ report (`~/workspace/your_files/pactscope-m2b-completion-report-2026-11-19.md`):
 5. Regression evidence: backend **305/305** (271 M2-A + 34 new;
    0 skipped with both gate variables set), ruff + mypy clean,
    pip-audit clean, frontend typecheck/lint clean, Vitest **21/21**,
-   production build passes, Playwright FINAL-RUN-PENDING.
+   production build passes, Playwright **13/13** (final run, warm
+   servers, quota window open; earlier cold-start failures + quota
+   429 diagnosed as environment — see report §6).
    **STOP at the M2-B gate** — M3, hosted Gate 2, and deployment
    need explicit founder authorization.
 
