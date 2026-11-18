@@ -68,8 +68,10 @@ All routes are relative to `/api/v1`.
 | POST | `/documents/{document_version_id}/retry-extraction` | Re-run extraction on the same stored bytes — **implemented (M1)** |
 | POST | `/contracts/{contract_id}/analyze` | Start an analysis run — not implemented (M2+) |
 | GET | `/analysis-runs/{run_id}` | Run status/configuration metadata — not implemented (M2+) |
-| GET | `/contracts/{contract_id}/clauses` | List extracted clauses — not implemented (M2+) |
-| GET | `/clauses/{clause_id}` | Clause details and source location — not implemented (M2+) |
+| POST | `/documents/{document_version_id}/segment` | Segment a version into clauses — **implemented (M2-A)**; 409 unless the version is `ready`/`partial`; writes audit event `clauses.segmented` (content-free metadata) |
+| GET | `/documents/{document_version_id}/clauses` | List clauses for a version, paginated, `clause_type` filter — **implemented (M2-A)** |
+| GET | `/contracts/{contract_id}/clauses` | List extracted clauses — not implemented (contract-level clause listing is not part of M2-A; use the version endpoint) |
+| GET | `/clauses/{clause_id}` | Clause details and source location — **implemented (M2-A)** |
 | GET | `/contracts/{contract_id}/findings` | List risk findings — not implemented (M2+) |
 | GET | `/findings/{finding_id}` | Finding and evidence details — not implemented (M2+) |
 | POST | `/findings/{finding_id}/decisions` | Record human review decision — not implemented (M2+) |
@@ -252,7 +254,24 @@ M1 gap (recorded, not hidden): the implemented list endpoints
 (`GET /contracts`, versions, pages) take no server-side `q` /
 `status` / `type` / `limit` parameters yet — the frontend filters
 client-side over the returned list (single-user MVP, small lists).
-Server-side filtering is M2 work.
+Server-side filtering is M2 work. Exception: the M2-A clause list
+(`GET /documents/{id}/clauses`) takes server-side `clause_type`,
+`limit` (default 20), and `offset` (default 0).
+
+## 12a. Clause object (M2-A)
+
+`POST /documents/{id}/segment` returns 200 with the version and its
+persisted clauses; 409 unless the version is `ready`/`partial`.
+`GET /clauses/{id}` returns one clause. Both return 404 for another
+tenant's version/clause, 401 without a token. Clause fields: `id`,
+`document_version_id`, `parent_clause_id`, `clause_number`,
+`heading`, `clause_type`, `text_content`, `start_page`, `end_page`,
+`start_char`, `end_char`, `ordinal`, `classification_confidence`
+(`high`/`medium`/`low` — a deterministic uncertainty label, not a
+probability), `classifier_version` (`m2a-rules-2`), `created_at`.
+`text_content` always equals the version's concatenated page text
+at `[start_char:end_char]` (see `docs/m2/01`). No clause display in
+the frontend yet — viewer integration is a later-stage item.
 
 ## 13. Rate limits and file limits
 

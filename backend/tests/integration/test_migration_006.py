@@ -66,7 +66,7 @@ def test_006_adds_four_write_policies_zero_drift():
         assert len(before) == 10
 
         _alembic(DB, "upgrade", "head")
-        assert _alembic_version(DB) == "006_m1_write_policies"
+        assert _alembic_version(DB) == "007_m2a_clauses"
         after = _policy_snapshot(DB)
         assert {name for _, name in after} == EXPECTED_14
         assert len(after) == 14
@@ -175,7 +175,7 @@ def test_006_upgrade_downgrade_upgrade_round_trip():
         assert len(_policy_snapshot(DB)) == 10
 
         _alembic(DB, "upgrade", "head")
-        assert _alembic_version(DB) == "006_m1_write_policies"
+        assert _alembic_version(DB) == "007_m2a_clauses"
         assert len(_policy_snapshot(DB)) == 14
     finally:
         _drop_db(DB)

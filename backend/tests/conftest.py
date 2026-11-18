@@ -99,7 +99,7 @@ def seeded_db():
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE audit_events, document_pages, document_versions, "
+                "TRUNCATE audit_events, clauses, document_pages, document_versions, "
                 "contracts, organization_members, organizations, auth.users "
                 "RESTART IDENTITY CASCADE"
             )

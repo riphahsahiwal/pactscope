@@ -1,0 +1,671 @@
+{
+  "repetitions": 5,
+  "timeout_s": 60,
+  "rss_ceiling_mb": 512,
+  "fixtures": [
+    {
+      "fixture": "blank-pages.pdf",
+      "size_bytes": 2302,
+      "worker_runs": [
+        {
+          "worker_wall_s": 2.58,
+          "worker_cpu_s": 0.495,
+          "worker_peak_rss_mb": 35.6,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.877,
+          "worker_cpu_s": 0.433,
+          "worker_peak_rss_mb": 35.7,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.426,
+          "worker_cpu_s": 0.426,
+          "worker_peak_rss_mb": 35.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.774,
+          "worker_cpu_s": 0.491,
+          "worker_peak_rss_mb": 35.5,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.17,
+          "worker_cpu_s": 0.518,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 2.365,
+      "p50_wall_s": 2.58,
+      "p95_wall_s": 3.17,
+      "max_wall_s": 3.17,
+      "mean_cpu_s": 0.473,
+      "peak_rss_mb": 35.9,
+      "mean_rss_mb": 35.7,
+      "failures": 0,
+      "pages": 3,
+      "size_class": "<=20 pages",
+      "page_count": 3,
+      "in_process_s": 2.893
+    },
+    {
+      "fixture": "gold-msa.docx",
+      "size_bytes": 38960,
+      "worker_runs": [
+        {
+          "worker_wall_s": 3.447,
+          "worker_cpu_s": 0.643,
+          "worker_peak_rss_mb": 31.3,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.847,
+          "worker_cpu_s": 0.75,
+          "worker_peak_rss_mb": 31.5,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.282,
+          "worker_cpu_s": 0.721,
+          "worker_peak_rss_mb": 31.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.464,
+          "worker_cpu_s": 0.671,
+          "worker_peak_rss_mb": 31.7,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.691,
+          "worker_cpu_s": 0.726,
+          "worker_peak_rss_mb": 31.4,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 3.346,
+      "p50_wall_s": 3.447,
+      "p95_wall_s": 3.691,
+      "max_wall_s": 3.691,
+      "mean_cpu_s": 0.702,
+      "peak_rss_mb": 31.8,
+      "mean_rss_mb": 31.5,
+      "failures": 0,
+      "pages": 1,
+      "size_class": "<=20 pages",
+      "page_count": 1,
+      "in_process_s": 2.897
+    },
+    {
+      "fixture": "gold-nda.pdf",
+      "size_bytes": 4996,
+      "worker_runs": [
+        {
+          "worker_wall_s": 4.623,
+          "worker_cpu_s": 0.555,
+          "worker_peak_rss_mb": 35.6,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.591,
+          "worker_cpu_s": 0.525,
+          "worker_peak_rss_mb": 35.7,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.681,
+          "worker_cpu_s": 0.49,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.252,
+          "worker_cpu_s": 0.604,
+          "worker_peak_rss_mb": 35.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.572,
+          "worker_cpu_s": 0.499,
+          "worker_peak_rss_mb": 35.7,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 3,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 2.744,
+      "p50_wall_s": 2.572,
+      "p95_wall_s": 4.623,
+      "max_wall_s": 4.623,
+      "mean_cpu_s": 0.535,
+      "peak_rss_mb": 35.9,
+      "mean_rss_mb": 35.7,
+      "failures": 0,
+      "pages": 3,
+      "size_class": "<=20 pages",
+      "page_count": 3,
+      "in_process_s": 0.255
+    },
+    {
+      "fixture": "gold-supply.pdf",
+      "size_bytes": 5665,
+      "worker_runs": [
+        {
+          "worker_wall_s": 1.499,
+          "worker_cpu_s": 0.416,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 4,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.787,
+          "worker_cpu_s": 0.463,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 4,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.401,
+          "worker_cpu_s": 0.498,
+          "worker_peak_rss_mb": 36.0,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 4,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.083,
+          "worker_cpu_s": 0.412,
+          "worker_peak_rss_mb": 36.1,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 4,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.278,
+          "worker_cpu_s": 0.494,
+          "worker_peak_rss_mb": 35.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 4,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 1.61,
+      "p50_wall_s": 1.499,
+      "p95_wall_s": 2.278,
+      "max_wall_s": 2.278,
+      "mean_cpu_s": 0.457,
+      "peak_rss_mb": 36.1,
+      "mean_rss_mb": 35.9,
+      "failures": 0,
+      "pages": 4,
+      "size_class": "<=20 pages",
+      "page_count": 4,
+      "in_process_s": 0.21
+    },
+    {
+      "fixture": "scanned.pdf",
+      "size_bytes": 3623,
+      "worker_runs": [
+        {
+          "worker_wall_s": 1.689,
+          "worker_cpu_s": 0.428,
+          "worker_peak_rss_mb": 35.7,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 2,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.166,
+          "worker_cpu_s": 0.442,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 2,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.069,
+          "worker_cpu_s": 0.443,
+          "worker_peak_rss_mb": 35.3,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 2,
+          "error": null
+        },
+        {
+          "worker_wall_s": 3.086,
+          "worker_cpu_s": 0.46,
+          "worker_peak_rss_mb": 35.4,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 2,
+          "error": null
+        },
+        {
+          "worker_wall_s": 4.589,
+          "worker_cpu_s": 0.465,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 2,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 3.12,
+      "p50_wall_s": 3.086,
+      "p95_wall_s": 4.589,
+      "max_wall_s": 4.589,
+      "mean_cpu_s": 0.448,
+      "peak_rss_mb": 35.8,
+      "mean_rss_mb": 35.6,
+      "failures": 0,
+      "pages": 2,
+      "size_class": "<=20 pages",
+      "page_count": 2,
+      "in_process_s": 0.026
+    },
+    {
+      "fixture": "tables.docx",
+      "size_bytes": 36798,
+      "worker_runs": [
+        {
+          "worker_wall_s": 2.152,
+          "worker_cpu_s": 0.404,
+          "worker_peak_rss_mb": 31.5,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.48,
+          "worker_cpu_s": 0.354,
+          "worker_peak_rss_mb": 31.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.596,
+          "worker_cpu_s": 0.386,
+          "worker_peak_rss_mb": 31.5,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.369,
+          "worker_cpu_s": 0.36,
+          "worker_peak_rss_mb": 31.4,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.099,
+          "worker_cpu_s": 0.346,
+          "worker_peak_rss_mb": 31.6,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 1.739,
+      "p50_wall_s": 1.596,
+      "p95_wall_s": 2.369,
+      "max_wall_s": 2.369,
+      "mean_cpu_s": 0.37,
+      "peak_rss_mb": 31.8,
+      "mean_rss_mb": 31.6,
+      "failures": 0,
+      "pages": 1,
+      "size_class": "<=20 pages",
+      "page_count": 1,
+      "in_process_s": 0.299
+    },
+    {
+      "fixture": "unicode.pdf",
+      "size_bytes": 1468,
+      "worker_runs": [
+        {
+          "worker_wall_s": 2.423,
+          "worker_cpu_s": 0.526,
+          "worker_peak_rss_mb": 36.0,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.397,
+          "worker_cpu_s": 0.466,
+          "worker_peak_rss_mb": 35.6,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 1.423,
+          "worker_cpu_s": 0.487,
+          "worker_peak_rss_mb": 35.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.256,
+          "worker_cpu_s": 0.421,
+          "worker_peak_rss_mb": 36.1,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        },
+        {
+          "worker_wall_s": 2.182,
+          "worker_cpu_s": 0.45,
+          "worker_peak_rss_mb": 35.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 1,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 2.136,
+      "p50_wall_s": 2.256,
+      "p95_wall_s": 2.423,
+      "max_wall_s": 2.423,
+      "mean_cpu_s": 0.47,
+      "peak_rss_mb": 36.1,
+      "mean_rss_mb": 35.9,
+      "failures": 0,
+      "pages": 1,
+      "size_class": "<=20 pages",
+      "page_count": 1,
+      "in_process_s": 0.019
+    },
+    {
+      "fixture": "long-msa-100.pdf",
+      "size_bytes": 209616,
+      "worker_runs": [
+        {
+          "worker_wall_s": 6.894,
+          "worker_cpu_s": 2.506,
+          "worker_peak_rss_mb": 38.2,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 100,
+          "error": null
+        },
+        {
+          "worker_wall_s": 7.157,
+          "worker_cpu_s": 2.446,
+          "worker_peak_rss_mb": 38.2,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 100,
+          "error": null
+        },
+        {
+          "worker_wall_s": 11.061,
+          "worker_cpu_s": 2.474,
+          "worker_peak_rss_mb": 38.0,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 100,
+          "error": null
+        },
+        {
+          "worker_wall_s": 14.813,
+          "worker_cpu_s": 2.6,
+          "worker_peak_rss_mb": 37.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 100,
+          "error": null
+        },
+        {
+          "worker_wall_s": 16.437,
+          "worker_cpu_s": 2.641,
+          "worker_peak_rss_mb": 38.1,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 100,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 11.272,
+      "p50_wall_s": 11.061,
+      "p95_wall_s": 16.437,
+      "max_wall_s": 16.437,
+      "mean_cpu_s": 2.533,
+      "peak_rss_mb": 38.2,
+      "mean_rss_mb": 38.1,
+      "failures": 0,
+      "pages": 100,
+      "size_class": "21-100 pages",
+      "page_count": 100,
+      "in_process_s": 6.713
+    },
+    {
+      "fixture": "long-msa-25.pdf",
+      "size_bytes": 52123,
+      "worker_runs": [
+        {
+          "worker_wall_s": 10.588,
+          "worker_cpu_s": 1.16,
+          "worker_peak_rss_mb": 36.3,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 25,
+          "error": null
+        },
+        {
+          "worker_wall_s": 11.299,
+          "worker_cpu_s": 1.109,
+          "worker_peak_rss_mb": 36.1,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 25,
+          "error": null
+        },
+        {
+          "worker_wall_s": 8.291,
+          "worker_cpu_s": 1.072,
+          "worker_peak_rss_mb": 36.5,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 25,
+          "error": null
+        },
+        {
+          "worker_wall_s": 7.263,
+          "worker_cpu_s": 1.0,
+          "worker_peak_rss_mb": 36.0,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 25,
+          "error": null
+        },
+        {
+          "worker_wall_s": 10.419,
+          "worker_cpu_s": 1.188,
+          "worker_peak_rss_mb": 35.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 25,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 9.572,
+      "p50_wall_s": 10.419,
+      "p95_wall_s": 11.299,
+      "max_wall_s": 11.299,
+      "mean_cpu_s": 1.106,
+      "peak_rss_mb": 36.5,
+      "mean_rss_mb": 36.2,
+      "failures": 0,
+      "pages": 25,
+      "size_class": "21-100 pages",
+      "page_count": 25,
+      "in_process_s": 2.689
+    },
+    {
+      "fixture": "long-msa-50.pdf",
+      "size_bytes": 104485,
+      "worker_runs": [
+        {
+          "worker_wall_s": 9.913,
+          "worker_cpu_s": 1.607,
+          "worker_peak_rss_mb": 36.9,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 50,
+          "error": null
+        },
+        {
+          "worker_wall_s": 14.213,
+          "worker_cpu_s": 1.522,
+          "worker_peak_rss_mb": 36.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 50,
+          "error": null
+        },
+        {
+          "worker_wall_s": 9.506,
+          "worker_cpu_s": 1.498,
+          "worker_peak_rss_mb": 36.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 50,
+          "error": null
+        },
+        {
+          "worker_wall_s": 10.269,
+          "worker_cpu_s": 1.533,
+          "worker_peak_rss_mb": 37.0,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 50,
+          "error": null
+        },
+        {
+          "worker_wall_s": 9.569,
+          "worker_cpu_s": 1.504,
+          "worker_peak_rss_mb": 36.8,
+          "worker_exit": 0,
+          "timed_out": false,
+          "pages": 50,
+          "error": null
+        }
+      ],
+      "n": 5,
+      "mean_wall_s": 10.694,
+      "p50_wall_s": 9.913,
+      "p95_wall_s": 14.213,
+      "max_wall_s": 14.213,
+      "mean_cpu_s": 1.533,
+      "peak_rss_mb": 37.0,
+      "mean_rss_mb": 36.9,
+      "failures": 0,
+      "pages": 50,
+      "size_class": "21-100 pages",
+      "page_count": 50,
+      "in_process_s": 6.153
+    }
+  ],
+  "by_size_class": {
+    "21-100 pages": {
+      "n": 15,
+      "fixtures": 3,
+      "mean_wall_s": 10.513,
+      "p50_wall_s": 10.269,
+      "p95_wall_s": 16.437,
+      "max_wall_s": 16.437,
+      "mean_cpu_s": 1.724,
+      "peak_rss_mb": 38.2,
+      "failures": 0
+    },
+    "<=20 pages": {
+      "n": 35,
+      "fixtures": 7,
+      "mean_wall_s": 2.437,
+      "p50_wall_s": 2.369,
+      "p95_wall_s": 4.589,
+      "max_wall_s": 4.623,
+      "mean_cpu_s": 0.493,
+      "peak_rss_mb": 36.1,
+      "failures": 0
+    }
+  }
+}

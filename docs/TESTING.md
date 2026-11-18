@@ -51,7 +51,14 @@ Backend (`backend/tests/`):
 - `integration/test_fixture_accuracy.py` — gold-fixture exact-match, unicode, mixed quality (7 tests).
 - `api/test_document_endpoints.py` — every M1 endpoint, rejections, tenant negatives, rate limits, log-leak (37 tests).
 - `api/test_contract_endpoints.py` — contracts + audit-events endpoint (incl. M1 additions).
-- `integration/test_migration_compatibility.py` — L1 guarded chain (8 tests, head now 006).
+- `integration/test_migration_compatibility.py` — L1 guarded chain (8 tests, head now 007).
+- `integration/test_migration_007.py` — M2-A scratch-DB migration verification: policy set 14 → 17, zero drift, round-trip, member/non-member writes (5 tests).
+- `integration/test_clauses.py` — M2-A clause persistence: span reconstruction, invalid offsets rejected, re-segmentation idempotency, tenant isolation as `pactscope_app` (6 tests).
+- `unit/test_segmentation.py` — M2-A pure segmentation/classification rules (19 tests).
+- `api/test_clause_endpoints.py` — M2-A clause API: auth, cross-tenant 404s, 409 on non-ready versions, list/filter/pagination (5 tests).
+- `api/test_upload_disconnect.py` — M2-A server-observed mid-upload disconnect: no version row, no stored file, no audit events (2 tests).
+- `unit/test_m2a_long_fixtures.py` — M2-A 25/50/100-page fixtures: manifest/hash/limits, extraction vs manifest, clause-rich structure (9 tests).
+- `evaluation/test_segmentation_eval.py` — M2-A deterministic baseline evaluation on dataset `m2a-eval-1` (6 tests: DEV gate, held-out gate gated on `PACTSCOPE_RUN_HELDOUT_EVAL=1`, harness checks).
 
 Frontend (`web/src/`): component tests live beside their components
 (`upload-dropzone.test.tsx`, `upload-progress.test.tsx`,

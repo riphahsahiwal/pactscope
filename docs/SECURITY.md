@@ -215,6 +215,15 @@ unchanged:
   database it is skipped (Phase L1), and migration 002's whole
   upgrade is skipped there as well — the policies are re-pointed by
   migration 004 in the same `upgrade head` run.
+- **M2-A (2026-11-18):** migration 007 adds three `clauses` RLS
+  policies (SELECT/INSERT/DELETE, same `private.is_member` predicate
+  via the version→contract join; no UPDATE policy — re-segmentation
+  deletes + re-inserts in one transaction). Policy set is now
+  seventeen. Segmentation never writes source documents, never
+  fabricates evidence spans (every stored span reconstructs the exact
+  supporting text, asserted in tests), and treats document text as
+  untrusted data, never instructions. No new dependency, no change to
+  the §8 accepted-vulnerability register.
 
 ## 5. Known limitation (M0, not a vulnerability) — CLOSED in Phase L2
 

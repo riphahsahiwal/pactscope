@@ -78,7 +78,7 @@ met.
 | AC-26 | A version stuck in `processing` is reset to `failed` (`STALE_JOB`) on startup. | Unit test for the reset function with a seeded stale row. |
 | AC-27 | A failed upload leaves no stored file and no version row. | Integration test: force a failure after the storage write (stubbed), then assert no file and no row; run the storage sweep in dry-run mode and assert zero orphans. |
 | AC-28 | Two simultaneous uploads to one contract produce versions 1 and 2 in order. | Integration test with two concurrent upload calls (the `FOR UPDATE` rule, document 04 §3). |
-| AC-29 | Upload cancellation (client aborts) leaves no version row and no stored file. | Playwright/API test: abort mid-upload, assert clean state. |
+| AC-29 | Upload cancellation (client aborts mid-body) leaves no version row, no stored file, and no upload audit events. | API test `backend/tests/api/test_upload_disconnect.py`: a live uvicorn server receives a truncated multipart body over a real socket — the server observes `http.disconnect` after a fraction of the declared bytes and FastAPI answers 400 — and the test asserts no version row, no stored file, and no `document.uploaded` / `document.version_created` events. The Playwright test covers the client-side abort-before-send case only (M2-A, 2026-11-18). |
 
 ### 1.6 Evidence and audit integrity
 
@@ -114,7 +114,7 @@ met.
 |---|---|---|
 | AC-41 | Full backend suite, frontend typecheck/lint/component tests, Playwright smoke, and the CI migration check all pass on the final M1 commit. | GitHub Actions run, recorded in the M1 report. |
 | AC-42 | Migration 005 upgrades and downgrades cleanly on a scratch database (local-only downgrade), and the L1 ten-policy comparison shows zero drift. | CI migration job + the policy-comparison test extended to 005. |
-| AC-43 | No M1 test needs network access; no M1 test writes outside PactScope databases. | CI runs with network disabled for unit tests (existing practice); guard tests cover the database rule. |
+| AC-43 | No M1/M2-A test contacts an external host; no M1 test writes outside PactScope databases. | By inspection: tests use only localhost sockets (the M2-A disconnect test's live uvicorn server) and the local test database. CI does NOT disable the network — the "no external host" property is not enforced by CI, and the earlier wording claiming CI runs with the network disabled was false (corrected M2-A, 2026-11-18; `.github/workflows/ci.yml` contains no network restriction). Guard tests cover the database rule. |
 
 ## 2. Test pyramid for M1
 

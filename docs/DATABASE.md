@@ -127,12 +127,12 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `clause_type TEXT NULL`
 - `text_content TEXT NOT NULL`
 - `start_page INTEGER`, `end_page INTEGER`
-- `start_char INTEGER NULL`, `end_char INTEGER NULL` — define offset coordinate system and normalization before implementation
+- `start_char INTEGER NULL`, `end_char INTEGER NULL` — offset coordinate system **defined and implemented in M2-A** (`docs/m2/01`): version-level concatenated text, `document_pages` joined in page order with a single `"\n"` separator; `join_pages()` is the single source of truth; clause `text_content` equals `concatenated[start_char:end_char]` exactly. DOCX: one page row, offsets within the single flowing text; no pagination invented.
 - `ordinal INTEGER NOT NULL`
-- `classification_confidence REAL NULL`
-- `classifier_version TEXT NULL`
+- `classification_confidence TEXT NULL` — CHECK `high`/`medium`/`low` (migration 007, M2-A). **Deviation from this proposal recorded:** the proposal sketched `REAL NULL`; the implemented column is a TEXT label — a deterministic uncertainty score, never a probability (RULES.md §7).
+- `classifier_version TEXT NULL` — e.g. `m2a-rules-2` (M2-A)
 - `created_at TIMESTAMPTZ NOT NULL`
-- Unique `(document_version_id, ordinal)`; validate page/offset ranges
+- Unique `(document_version_id, ordinal)`; CHECKs for page/offset ranges; indexes `(document_version_id, ordinal)` and `(document_version_id, clause_type)`; RLS enabled with SELECT/INSERT/DELETE policies via `private.is_member` (migration 007, M2-A; no UPDATE policy — re-segmentation deletes + re-inserts in one transaction). **Implemented and applied** to the local dev/test databases (2026-11-18, founder-authorized M2-A); verified on a seeded scratch DB first (policy set 14 → 17 with zero drift on the old fourteen, upgrade/downgrade/upgrade round-trip, member/non-member writes).
 
 ### `clause_embeddings`
 
@@ -270,6 +270,12 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
   page UPDATE policy exists: the application never deletes a version
   (retention is a superuser script) and never updates a page row (a
   retry deletes and re-inserts).
+- **Seventeen policies as of M2-A (migration 007, 2026-11-18):** the
+  fourteen above plus `clauses_select`, `clauses_insert`,
+  `clauses_delete` — the clause write paths, all using the same
+  `private.is_member` predicate via the version→contract join. No
+  clause UPDATE policy exists: re-segmentation deletes and re-inserts
+  in one transaction, so UPDATE is never needed.
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.
 - Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.
@@ -291,7 +297,10 @@ policies above) are **implemented and applied** to the local dev/test
 databases (2026-11-18, founder-authorized M1). Both were verified
 against seeded scratch databases first (remap asserted, ten/fourteen
 policy sets compared with zero drift, upgrade/downgrade/upgrade
-round-trips). Alembic is the sole migration authority.
+round-trips). Migration 007 (M2-A: `clauses` table + three RLS
+policies, see §4) is **implemented and applied** the same way
+(2026-11-18, founder-authorized M2-A; scratch-verified first, policy
+set 14 → 17 with zero drift on the old fourteen). Alembic is the sole migration authority.
 
 ## 8. Concurrency and analysis history
 

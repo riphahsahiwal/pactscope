@@ -196,6 +196,69 @@ class DocumentPage(Base):
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSONB)
 
 
+class Clause(Base):
+    """One deterministic clause segment of a document version (M2-A,
+    migration 007, docs/m2/01).
+
+    ``text_content`` is exactly
+    ``concatenated_text[start_char:end_char]`` where the concatenated
+    text is the version's page rows joined in page order with a single
+    ``"\\n"`` separator (``segmentation.join_pages``). ``parent_clause_id``
+    links a nested sub-clause to its parent; top-level clauses have
+    NULL. ``classification_confidence`` is a deterministic uncertainty
+    score, never a probability (RULES.md §7). The migration is the
+    source of truth for the schema; this model is the read/write
+    mapping.
+    """
+
+    __tablename__ = "clauses"
+    __table_args__ = (
+        UniqueConstraint("document_version_id", "ordinal"),
+        CheckConstraint("ordinal >= 0", name="ck_clauses_ordinal"),
+        CheckConstraint("start_page > 0", name="ck_clauses_start_page"),
+        CheckConstraint("end_page >= start_page", name="ck_clauses_end_page"),
+        CheckConstraint("start_char >= 0", name="ck_clauses_start_char"),
+        CheckConstraint("end_char > start_char", name="ck_clauses_end_char"),
+        CheckConstraint(
+            "clause_type IN ('definitions', 'confidentiality', 'term', 'termination', "
+            "'renewal', 'payment', 'delivery', 'warranties', 'liability_cap', "
+            "'indemnity', 'ip', 'governing_law', 'dispute_resolution', 'assignment', "
+            "'force_majeure', 'data_protection', 'non_solicitation', 'notices', "
+            "'entire_agreement', 'survival', 'other')",
+            name="ck_clauses_clause_type",
+        ),
+        CheckConstraint(
+            "classification_confidence IN ('high', 'medium', 'low')",
+            name="ck_clauses_confidence",
+        ),
+        Index("ix_clauses_version_ordinal", "document_version_id", "ordinal"),
+        Index("ix_clauses_version_type", "document_version_id", "clause_type"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id"),
+        nullable=False,
+    )
+    parent_clause_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("clauses.id"),
+    )
+    clause_number: Mapped[str | None] = mapped_column(Text)
+    heading: Mapped[str | None] = mapped_column(Text)
+    clause_type: Mapped[str | None] = mapped_column(Text)
+    text_content: Mapped[str] = mapped_column(Text, nullable=False)
+    start_page: Mapped[int | None] = mapped_column()
+    end_page: Mapped[int | None] = mapped_column()
+    start_char: Mapped[int | None] = mapped_column()
+    end_char: Mapped[int | None] = mapped_column()
+    ordinal: Mapped[int] = mapped_column(nullable=False)
+    classification_confidence: Mapped[str | None] = mapped_column(Text)
+    classifier_version: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+
 class AuditEvent(Base):
     """An append-only audit record. Metadata never holds contract text,
     excerpts, secrets, tokens, or signed URLs."""

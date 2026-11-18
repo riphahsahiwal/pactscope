@@ -306,7 +306,7 @@ def test_c1_local_chain_upgrade_head():
     _create_db(LOCAL_DB)
     try:
         _alembic(LOCAL_DB, "upgrade", "head")
-        assert _alembic_version(LOCAL_DB) == "006_m1_write_policies"  # head is 006 since M1
+        assert _alembic_version(LOCAL_DB) == "007_m2a_clauses"  # head is 007 since M2-A
 
         # Local stub exists (created by 001, not overwritten).
         uid = _function_info(LOCAL_DB, "auth", "uid")
@@ -322,7 +322,9 @@ def test_c1_local_chain_upgrade_head():
 
         # Ten policies call private.is_member; none calls auth.is_member.
         snapshot = _policy_snapshot(LOCAL_DB)
-        assert len(snapshot) == 14  # 14 policies since 006
+        # 14 policies: the snapshot covers the six pre-clause tables,
+        # so 007 adds nothing here.
+        assert len(snapshot) == 14
         for (table, name), policy in snapshot.items():
             expr = policy["using"] + " " + policy["check"]
             assert "private.is_member" in expr, f"{table}.{name} misses private.is_member"
@@ -369,7 +371,7 @@ def test_c2_hosted_shaped_chain_guard_skip_path():
         uid_before = _function_def_hash(HOSTED_DB, "auth", "uid")
 
         _alembic(HOSTED_DB, "upgrade", "head", as_url=migrator_url)
-        assert _alembic_version(HOSTED_DB) == "006_m1_write_policies"  # head is 006 since M1
+        assert _alembic_version(HOSTED_DB) == "007_m2a_clauses"  # head is 007 since M2-A
 
         # Managed auth.uid() survives byte-for-byte; the stub was never
         # created (auth.users keeps its password-hash column).
@@ -401,7 +403,9 @@ def test_c2_hosted_shaped_chain_guard_skip_path():
 
         # Ten policies call private.is_member; none calls auth.is_member.
         snapshot = _policy_snapshot(HOSTED_DB)
-        assert len(snapshot) == 14  # 14 policies since 006
+        # 14 policies: the snapshot covers the six pre-clause tables,
+        # so 007 adds nothing here.
+        assert len(snapshot) == 14
         for (table, name), policy in snapshot.items():
             expr = policy["using"] + " " + policy["check"]
             assert "private.is_member" in expr, f"{table}.{name} misses private.is_member"
@@ -452,7 +456,7 @@ def test_c3_local_downgrade_upgrade_round_trip():
     try:
         _alembic(LOCAL_DB, "upgrade", "head")
         before = _policy_snapshot(LOCAL_DB)
-        assert _alembic_version(LOCAL_DB) == "006_m1_write_policies"  # head is 006 since M1
+        assert _alembic_version(LOCAL_DB) == "007_m2a_clauses"  # head is 007 since M2-A
 
         _alembic(LOCAL_DB, "downgrade", "base")
         assert _alembic_version(LOCAL_DB) is None
@@ -466,7 +470,7 @@ def test_c3_local_downgrade_upgrade_round_trip():
                 assert cur.fetchone()[0] == 0
 
         _alembic(LOCAL_DB, "upgrade", "head")
-        assert _alembic_version(LOCAL_DB) == "006_m1_write_policies"  # head is 006 since M1
+        assert _alembic_version(LOCAL_DB) == "007_m2a_clauses"  # head is 007 since M2-A
         after = _policy_snapshot(LOCAL_DB)
         assert after == before
 
@@ -488,10 +492,12 @@ def test_hosted_shaped_downgrade_is_refused():
             _alembic(HOSTED_DB, "downgrade", "003_restrict_is_member_execute", as_url=migrator_url)
 
         # Still at head, managed objects untouched.
-        assert _alembic_version(HOSTED_DB) == "006_m1_write_policies"  # head is 006 since M1
+        assert _alembic_version(HOSTED_DB) == "007_m2a_clauses"  # head is 007 since M2-A
         assert _function_def_hash(HOSTED_DB, "auth", "uid") == uid_before
         assert _function_info(HOSTED_DB, "auth", "is_member") is None
-        assert len(_policy_snapshot(HOSTED_DB)) == 14  # 14 policies since 006
+        # 14 policies: the snapshot covers the six pre-clause tables,
+        # so 007 adds nothing here.
+        assert len(_policy_snapshot(HOSTED_DB)) == 14
     finally:
         _drop_db(HOSTED_DB)
 

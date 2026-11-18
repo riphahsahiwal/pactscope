@@ -1,15 +1,13 @@
 # Implementation Plan and Project Status
 
-**Baseline date:** 17 November 2026  
-**Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
-(2026-11-17); Phase L2 complete (2026-11-18); Phase L3 complete
-(2026-11-18); Phase L4 (M1 planning, docs only) complete (2026-11-18);
-A2 validation submitted (2026-11-18) — **formally accepted**
-(2026-11-18); A3 (M1 step A3 only) authorized; A3 validation
-submitted (2026-11-18) — JS audit complete with findings submitted
-for founder review, dependency pins held pending his ruling.
-M1 not started — Gate 2 and M1 need separate founder approval.
-Do not continue M1 past A3.
+**Baseline date:** 17 November 2026
+**Current phase:** M0 Gate 1 complete (2026-11-17); Phases L1–L4
+complete (2026-11-17/18); A2 formally accepted (2026-11-18); A3
+complete (2026-11-18); M1 complete (2026-11-18) and formally
+accepted (2026-11-18); **M2-A complete (2026-11-18)** — see the
+M2-A completion report. **STOP at the M2-A gate:** the next M2
+stage (TF-IDF classification), M3, hosted Gate 2, and deployment
+all need separate founder approval. Gate 2 remains deferred (P0-E).
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
 and security hardening verified (see §5); Phase L3 synthetic data and
@@ -32,7 +30,7 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 |---|---|---|---|
 | 0. Decisions and scaffold | Resolve major choices, create private repo, env, CI, Supabase isolation | Clean repo, pinned versions, isolated test services, migrations run in CI | **Done (M0 Gate 1, 2026-11-17)** — private repo `riphahsahiwal/pactscope`, pinned versions, separate local PostgreSQL 16 cluster (port 5433, pgvector 0.6.0), Alembic 001+002, 22 backend tests + 5 frontend tests pass, CI green (run 44014785023 — confirm final status in the M0 completion report). Supabase isolation is replaced in M0 by the local cluster + local JWT stub; hosted Supabase is Gate 2 (deferred). |
 | 1. Ingestion | PDF/DOCX upload, hash, private storage, page extraction | Synthetic test corpus passes; errors/warnings visible; source references retained | **Done (M1, 2026-11-18):** upload → validate → store → subprocess extract → viewer live on local dev; 45/45 acceptance criteria with test evidence; backend 219/219, frontend 21/21, Playwright 13/13; migrations 005 + 006 applied; see the M1 completion report |
-| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | Planned |
+| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | **Done (M2-A, 2026-11-18):** deterministic rules baseline (`m2a-rules-2`), taxonomy v0.2 (provisional), evaluation dataset `m2a-eval-1`; held-out TEST exact F1 1.000, classification accuracy 0.983; see the M2-A completion report. TF-IDF classification is the proposed next stage, NOT implemented. |
 | 3. Retrieval and risk | Keyword/vector retrieval, deterministic risk checks, evidence linking | Retrieval metrics and evidence audit available | Planned |
 | 4. Dependency graph | Typed relationships, evidence, reviewer feedback | Graph benchmark and UI navigation; list alternative works | Planned |
 | 5. Review UX | Document viewer, findings, decisions, report export | End-to-end reviewer journey passes | Planned |
@@ -67,12 +65,12 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 
 ### NLP, taxonomy, and retrieval
 
-- [ ] Define clause taxonomy with a qualified domain reviewer.
-- [ ] Create annotation guide and gold sample.
-- [ ] Audit dataset licenses, access terms, and provenance.
-- [ ] Prepare contract-level train/validation/test splits.
-- [ ] Implement rule/keyword baseline (E1).
-- [ ] Implement TF-IDF baseline where appropriate (E2).
+- [x] Define clause taxonomy with a qualified domain reviewer. — Taxonomy v0.2 drafted (M2-A, `docs/m2/02`); **qualified review still open (D-10)** — the taxonomy is provisional, never described as legally validated.
+- [x] Create annotation guide and gold sample. — Annotation guide in `docs/m2/02`; gold sample is evaluation dataset `m2a-eval-1` (M2-A, `docs/m2/03`).
+- [ ] Audit dataset licenses, access terms, and provenance. — Synthetic dataset only in M2-A; no external dataset used.
+- [x] Prepare contract-level train/validation/test splits. — Contract-level DEV/TEST split in `m2a-eval-1` (M2-A).
+- [x] Implement rule/keyword baseline (E1). — Done in M2-A (`m2a-rules-2`, stdlib only).
+- [ ] Implement TF-IDF baseline where appropriate (E2). — Proposed next stage only; NOT implemented in M2-A.
 - [ ] Evaluate embedding model(s) and vector retrieval (E3).
 - [ ] Implement hybrid retrieval (E4) only after baseline metrics exist.
 - [ ] Track model/config/version provenance.
@@ -107,8 +105,8 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 | Tenant isolation / RLS | MVP foundation | Planned | Membership model and negative tests |
 | PDF/DOCX upload | MVP | Planned | Storage decision and limits |
 | Page-aware extraction | MVP | Planned | Parser evaluation |
-| Clause segmentation | MVP | Planned | Taxonomy and annotation guide |
-| Clause classification | MVP research | Planned | Dataset/gold labels |
+| Clause segmentation | MVP | **Done (M2-A)** | Deterministic rules baseline `m2a-rules-2`; held-out exact F1 1.000 |
+| Clause classification | MVP research | **Done — baseline only (M2-A)** | Keyword rules, accuracy 0.983 held-out; TF-IDF is the proposed next stage |
 | Hybrid retrieval | MVP research | Planned | Baselines, embeddings, pgvector |
 | Evidence-backed risk findings | MVP | Planned | Risk rubric and evidence verifier |
 | Clause dependency graph | MVP research core | Planned | Relationship taxonomy and evidence |
@@ -375,6 +373,60 @@ Phase L2 delivered, with evidence in the Phase L2 report
    as `postgres` (RLS bypassed). The fixture now restores the
    app-role URL; the full suite passes as `pactscope_app`.
    Backend suite 81/81, frontend 5/5, Playwright 4/4.
+
+M1 implementation complete (2026-11-18), with evidence in the M1
+completion report
+(`~/workspace/your_files/pactscope-m1-completion-report-2026-11-18.md`):
+
+1. Authenticate → Upload PDF/DOCX → Validate → Store Privately →
+   Extract Text → Display Document → Navigate Source Pages, local-only,
+   synthetic-only. Migrations 005 (extraction_metadata + CHECKs, seed
+   remap) and 006 (four RLS write policies) verified on seeded scratch
+   DBs first, then applied to dev/test.
+2. New dependency python-multipart 0.0.34 (Apache-2.0, pip-audit clean).
+   Four latent bugs found by the tests and fixed in the same change
+   (ORM `auth.users` metadata, RLS write policies, tenant-context loss
+   across commits, `STORAGE_READ_FAILED` fail-clean).
+3. 45/45 acceptance criteria evidenced; backend 219/219, frontend
+   21/21, Playwright 13/13; CI run 44364994049 success. AC-37 partial
+   (21–100 pp performance unmeasured), AC-29 client-side-only abort
+   coverage, AC-43 docs overstatement — all three carried into M2-A
+   as §1 gaps. **M1 formally accepted 2026-11-18 23:37 PKT** as
+   functionally complete, subject to those items; M2-A authorized the
+   same message.
+
+M2-A complete (2026-11-18), with evidence in the M2-A completion
+report (`~/workspace/your_files/pactscope-m2a-completion-report-2026-11-18.md`):
+
+1. M1 gaps closed first: 25/50/100-page deterministic fixtures +
+   repeated benchmarks (AC-37 **Pass**: 21–100 pp p95 16.437 s,
+   ≤20 pp p95 4.589 s, peak RSS ≤38.2 MB, 0 failures in 50 runs);
+   server-observed mid-upload disconnect test (AC-29 **Pass**);
+   AC-43 docs corrected (AC-43 **Pass**).
+2. Deterministic clause-segmentation baseline (`m2a-rules-2`, stdlib
+   only, no new dependency): headings/numbering/subclauses,
+   hierarchy, unnumbered sections, tables, multiline and multi-page
+   clauses; version-level `"\n"`-joined offset system with exact
+   span reconstruction; migration 007 (`clauses` table, 17 RLS
+   policies); clause API (`POST /documents/{id}/segment`,
+   `GET /documents/{id}/clauses`, `GET /clauses/{id}`).
+3. Provisional taxonomy v0.2 + annotation framework (`docs/m2/02`):
+   definitions, inclusion/exclusion criteria, guidelines, synthetic
+   examples + counterexamples, overlap/nesting/missing/ambiguous
+   rules. Taxonomy stays provisional — D-10 (qualified reviewer)
+   still open.
+4. Evaluation dataset `m2a-eval-1` (8 contracts, 115 clauses,
+   contract-level DEV 57 / TEST 58 split, independently specified
+   expected boundaries); thresholds set before the final run;
+   held-out TEST: segmentation exact F1 **1.000** (58/58),
+   classification accuracy **0.983** (57/58), macro-F1 **0.946**,
+   abstention **1.7%**. One error (`test-service-01-c15`
+   renewal→term). Caveat recorded: DEV and TEST share one synthetic
+   generator, so the headline measures generalization across
+   same-generator contracts, not real-world drafting.
+5. No frontend changes in M2-A; no TF-IDF, M3, embeddings, LLM,
+   report generation, deployment, or hosted resources. **STOP at the
+   M2-A gate** — the next stage needs explicit founder authorization.
 
 ## 6. Initial ingestion milestone acceptance checklist
 
