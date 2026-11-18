@@ -30,6 +30,9 @@ next-env.d.ts
 # Local backups (Phase L3: pg_dump files + manifests; never commit)
 backups/
 
+# Local uploaded-file storage (Phase M1; opaque keys, never commit)
+storage/
+
 
 # Test and build output
 test-results/

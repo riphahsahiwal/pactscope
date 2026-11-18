@@ -31,6 +31,7 @@ from psycopg import Connection
 from app.seed.baseline import DEV_CONTRACT_ID, DEV_ORG_ID, DEV_USER_ID
 from app.seed.corpus import baseline_ids
 from app.seed.guards import ensure_pactscope_database
+from app.services.storage import StorageBackend
 
 RETENTION_DAYS = 30
 
@@ -60,7 +61,11 @@ def _delete_old(conn: Connection, table: str, cutoff: datetime, baseline: set[UU
 
 
 def cleanup_old_temp_records(
-    conn: Connection, *, cutoff_days: int = RETENTION_DAYS, dry_run: bool = True
+    conn: Connection,
+    *,
+    cutoff_days: int = RETENTION_DAYS,
+    dry_run: bool = True,
+    storage: StorageBackend | None = None,
 ) -> dict:
     """Delete temporary synthetic records older than ``cutoff_days``.
 
@@ -69,7 +74,15 @@ def cleanup_old_temp_records(
 
         {"database": ..., "cutoff": ..., "dry_run": ...,
          "deleted": {"audit_events": n, ...},
+         "stored_objects_to_delete": [...],
          "preserved_baseline": {"contracts": n, ...}}
+
+    When ``storage`` is given (M1): the stored objects of the
+    document versions being deleted are collected first. A dry run
+    reports them under ``stored_objects_to_delete`` and deletes
+    nothing; an applied run deletes them from storage after the
+    database transaction commits, so a failed run never orphans a
+    missing file.
 
     Raises GuardError when the connection is not a PactScope database.
     """
@@ -81,9 +94,18 @@ def cleanup_old_temp_records(
         "cutoff": cutoff.isoformat(),
         "dry_run": dry_run,
         "deleted": {},
+        "stored_objects_to_delete": [],
         "preserved_baseline": {},
     }
     try:
+        if storage is not None:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT storage_object_key FROM document_versions "
+                    "WHERE created_at < %s AND id <> ALL(%s)",
+                    (cutoff, list(baseline)),
+                )
+                report["stored_objects_to_delete"] = sorted(str(row[0]) for row in cur.fetchall())
         with conn.cursor() as cur:
             # document_pages has no created_at: age it by its version.
             cur.execute(
@@ -113,6 +135,9 @@ def cleanup_old_temp_records(
             conn.rollback()
         else:
             conn.commit()
+            if storage is not None:
+                for key in report["stored_objects_to_delete"]:
+                    storage.delete(key)
     except Exception:
         conn.rollback()
         raise

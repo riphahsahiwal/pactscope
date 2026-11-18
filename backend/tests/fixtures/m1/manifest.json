@@ -1,0 +1,147 @@
+{
+  "blank-pages.pdf": {
+    "expected": "partial",
+    "expected_qualities": [
+      "good",
+      "empty",
+      "good"
+    ],
+    "kind": "pdf",
+    "page_count": 3,
+    "sha256": "8dfa1badc1045c7962f64e1e91a99cdd02c70f85ef33f5c239d595ec4325dde5",
+    "size_bytes": 2302
+  },
+  "corrupt.docx": {
+    "expected": "422 or failed",
+    "kind": "docx",
+    "sha256": "b909d4fafe27f0218bd811cd80a3f0a2c3c3e3899a6cc4ff1309a9547e10a63f",
+    "size_bytes": 36096
+  },
+  "corrupt.pdf": {
+    "expected": "422 or failed",
+    "kind": "pdf",
+    "sha256": "c6eaadfd56c4b2b35e69fcf787b760f2a9a3d02ae722c00b448ebceeeefa61cf",
+    "size_bytes": 1381
+  },
+  "empty.docx": {
+    "expected": "failed EMPTY_EXTRACTION",
+    "kind": "docx",
+    "page_count": 1,
+    "sha256": "16c4f729bafdc11386d6ec0ca4661adf988ac958aa6c82b91c379dc61b4eeca5",
+    "size_bytes": 36563
+  },
+  "empty.pdf": {
+    "expected": "failed EMPTY_EXTRACTION",
+    "kind": "pdf",
+    "page_count": 2,
+    "sha256": "a9a1924f0997be7583f557845d54ed1b4539fc0c6d0b58d081535fb5d47a8da2",
+    "size_bytes": 1754
+  },
+  "encrypted.pdf": {
+    "deterministic": false,
+    "expected": "422 ENCRYPTED_DOCUMENT",
+    "kind": "pdf",
+    "sha256": "d7f1b201b7330d2d14b0d70933a42e9f92a805468f6bafbd03114a0d227cc658",
+    "size_bytes": 762
+  },
+  "gold-msa.docx": {
+    "expected": "ready",
+    "expected_pages": [
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMASTER SERVICES AGREEMENT \u2014 PAGE 1 OF 5\n\n1. SERVICES\n\n1.1 The Supplier shall provide the freight forwarding and customs\n\nclearance services described in Schedule 1 (the \"Services\") with\n\nreasonable skill and care, in accordance with good industry practice.\n\n1.2 The Supplier shall provide a named account manager and shall give\n\nthe Customer 30 days' notice of any change to that person.\n\n1.3 Any change to the Services must be agreed in writing and recorded\n\nin a change note signed by both parties.\n\n2. FEES AND PAYMENT\n\n2.1 The Customer shall pay the fees in Schedule 2. Fees are exclusive\n\nof value added tax, which is payable in addition at the applicable\n\nrate.\n\n2.2 Invoices are payable within 30 days of receipt. Amounts overdue\n\nby more than 14 days bear interest at 4% per year above the Bank of\n\nEngland base rate, accruing daily.\n\n2.3 The Supplier may increase the fees once per year by no more than\n\nthe increase in the Consumer Prices Index over the preceding 12\n\nmonths, on 60 days' written notice.\n\nSYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMASTER SERVICES AGREEMENT \u2014 PAGE 2 OF 5\n\n3. SERVICE LEVELS\n\n3.1 The Supplier shall meet the service levels in Schedule 3. If a\n\nservice level is missed in a calendar month, the Customer receives a\n\nservice credit of 5% of that month's fees for each missed level, up\n\nto a maximum of 15% of that month's fees.\n\n3.2 Service credits are the Customer's only remedy for a missed\n\nservice level, unless the same level is missed in three consecutive\n\nmonths, in which case the Customer may terminate under clause 8.\n\n3.3 The Supplier shall report performance against Schedule 3 monthly,\n\nwithin 10 business days of the month end.\n\n4. SUPPORT\n\n4.1 The Supplier shall provide a support desk during business hours\n\n(09:00 to 17:00, Monday to Friday, excluding public holidays in\n\nEngland) and an out-of-hours contact for urgent shipment problems.\n\n4.2 The Supplier shall acknowledge a support request within 4 business\n\nhours and shall keep the Customer informed of progress until the\n\nrequest is resolved.\n\nSYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMASTER SERVICES AGREEMENT \u2014 PAGE 3 OF 5\n\n5. WARRANTIES\n\n5.1 Each party warrants that it has the authority to enter into this\n\nAgreement and that it will comply with all applicable laws.\n\n5.2 The Supplier warrants that the Services will be performed by\n\nsuitably qualified staff and will conform in all material respects to\n\nSchedule 1.\n\n5.3 Except as expressly stated, all other warranties are excluded to\n\nthe fullest extent permitted by law.\n\n6. LIABILITY\n\n6.1 Neither party limits its liability for death or personal injury\n\ncaused by negligence, fraud, or any liability that cannot be limited\n\nby law.\n\n6.2 Subject to clause 6.1, each party's total aggregate liability in\n\nany 12-month period is limited to \u00a3250,000.\n\n6.3 Neither party is liable for loss of profits, loss of revenue,\n\nloss of business, or indirect or consequential loss, even if advised\n\nof the possibility of such loss.\n\nSYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMASTER SERVICES AGREEMENT \u2014 PAGE 4 OF 5\n\n7. INDEMNITY AND INTELLECTUAL PROPERTY\n\n7.1 The Supplier shall indemnify the Customer against any claim that\n\nthe Services infringe a third party's intellectual property rights,\n\nprovided the Customer gives prompt notice and sole control of the\n\ndefence to the Supplier.\n\n7.2 All intellectual property in materials created by the Supplier\n\nspecifically for the Customer belongs to the Customer on payment of\n\nthe relevant fees. The Supplier retains ownership of its pre-existing\n\nmaterials and grants the Customer a licence to use them for the\n\nServices.\n\n7.3 Neither party shall use the other's trade marks without written\n\nconsent.\n\n8. TERM AND TERMINATION\n\n8.1 This Agreement starts on the Effective Date and continues for an\n\ninitial term of 24 months, then renews automatically for successive\n\n12-month periods unless either party gives 90 days' written notice.\n\n8.2 Either party may terminate immediately if the other commits a\n\nmaterial breach that is not remedied within 30 days of written\n\nnotice, or becomes insolvent.\n\nSYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMASTER SERVICES AGREEMENT \u2014 PAGE 5 OF 5\n\n9. GOVERNING LAW AND DISPUTES\n\n9.1 This Agreement is governed by the laws of England and Wales.\n\n9.2 The parties shall first attempt to resolve any dispute by\n\nnegotiation between senior managers for 30 days. If unresolved, the\n\ndispute shall be finally settled by arbitration in London under the\n\nrules of the London Court of International Arbitration.\n\n10. GENERAL\n\n10.1 This Agreement, with its Schedules, is the entire agreement\n\nbetween the parties on its subject matter.\n\n10.2 No party may assign this Agreement without the other's written\n\nconsent, except to a group company on notice.\n\n10.3 If any provision is unenforceable, the remaining provisions\n\ncontinue in effect. No failure to enforce a right is a waiver of it.\n\nSigned for Northwind Trading Co: ________________________ Date: ______\n\nSigned for Meridian Fabricators Ltd: _____________________ Date: ______"
+    ],
+    "kind": "docx",
+    "page_count": 1,
+    "sha256": "d8c5fd42bf0395f662fa53ead86cb71c1d06547a66fff761f1156f305bad8c18",
+    "size_bytes": 38960
+  },
+  "gold-nda.pdf": {
+    "expected": "ready",
+    "expected_pages": [
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMUTUAL NON-DISCLOSURE AGREEMENT \u2014 PAGE 1 OF 3\n\n1. DEFINITIONS\n1.1 \"Confidential Information\" means all information disclosed by one\nparty (\"Discloser\") to the other (\"Recipient\") in connection with the\nproposed supply of precision components, whether in writing, orally,\nor by inspection, and marked or identified as confidential at the time\nof disclosure.\n1.2 \"Representatives\" means the Recipient's directors, employees, and\nprofessional advisers who need to know the Confidential Information\nfor the Purpose.\n1.3 \"Purpose\" means evaluating a possible commercial relationship\nbetween the parties.\n\n2. CONFIDENTIALITY OBLIGATIONS\n2.1 The Recipient shall keep the Confidential Information strictly\nconfidential and shall not disclose it to any person other than its\nRepresentatives.\n2.2 The Recipient shall use the Confidential Information only for the\nPurpose and shall protect it with at least the same care as it uses\nfor its own confidential information, and in any event with reasonable\ncare.\n2.3 The Recipient shall ensure each Representative is bound by\nconfidentiality obligations no less strict than those in this\nAgreement and is made aware that the information is confidential.\n",
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMUTUAL NON-DISCLOSURE AGREEMENT \u2014 PAGE 2 OF 3\n\n3. EXCLUSIONS\n3.1 The obligations in clause 2 do not apply to information that:\n(a) is or becomes public through no fault of the Recipient;\n(b) was already known to the Recipient before disclosure, as shown by\nits written records; (c) is received from a third party who is not\nunder a confidentiality obligation; or (d) is independently developed\nby the Recipient without use of the Confidential Information.\n3.2 If the Recipient is required by law or a court to disclose\nConfidential Information, it shall give the Discloser prompt notice\nwhere lawful and shall disclose only the minimum required.\n\n4. RETURN AND DESTRUCTION\n4.1 On the Discloser's written request, the Recipient shall promptly\nreturn or destroy all copies of the Confidential Information, except\none copy retained solely for legal compliance, which remains subject\nto this Agreement.\n4.2 The Recipient shall confirm destruction in writing within 10\nbusiness days of the request.\n\n5. NO LICENCE\n5.1 Nothing in this Agreement grants any licence or right in any\nintellectual property. All Confidential Information remains the\nproperty of the Discloser.\n",
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nMUTUAL NON-DISCLOSURE AGREEMENT \u2014 PAGE 3 OF 3\n\n6. TERM\n6.1 This Agreement starts on the Effective Date and continues for 24\nmonths. The obligations in clause 2 survive for 3 years after the\nAgreement ends.\n\n7. REMEDIES\n7.1 The parties agree that a breach may cause irreparable harm for\nwhich money alone would be an inadequate remedy, and the Discloser\nmay seek injunctive relief in addition to any other remedy.\n\n8. GOVERNING LAW\n8.1 This Agreement is governed by the laws of England and Wales. The\nparties submit to the exclusive jurisdiction of the courts of England\nand Wales.\n\n9. GENERAL\n9.1 This Agreement is the entire agreement on its subject matter. It\nmay be signed in counterparts. No variation is effective unless in\nwriting and signed by both parties.\n\nSigned for Meridian Fabricators Ltd: ____________________ Date: ______\nSigned for Northwind Trading Co: ________________________ Date: ______\n"
+    ],
+    "kind": "pdf",
+    "page_count": 3,
+    "sha256": "f2300c1547aa1c29e4526ea60ef9e62c73c5cc283b4e27624c7ee35898b72765",
+    "size_bytes": 4996
+  },
+  "gold-supply.pdf": {
+    "expected": "ready",
+    "expected_pages": [
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nSUPPLY AGREEMENT \u2014 PAGE 1 OF 4\n\n1. PRODUCTS AND ORDERS\n1.1 The Supplier shall supply the packaging materials listed in\nSchedule 1 (the \"Products\") in accordance with this Agreement.\n1.2 The Customer shall order Products by written purchase order\nstating the product, quantity, delivery address, and required\ndelivery date. The Supplier shall confirm each order within 3\nbusiness days.\n1.3 The Customer shall order a minimum of 10,000 units per quarter.\nIf the minimum is not met, the Supplier may charge a shortfall fee\nof \u00a3500 per quarter.\n\n2. PRICES\n2.1 Prices are as set out in Schedule 1 and are fixed for the first\n12 months. After that, the Supplier may adjust prices once per year\non 60 days' notice, by no more than 5%.\n2.2 Prices exclude value added tax and delivery charges, which are\npayable in addition.\n",
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nSUPPLY AGREEMENT \u2014 PAGE 2 OF 4\n\n3. DELIVERY\n3.1 The Supplier shall deliver the Products to the address in the\npurchase order on or before the required delivery date. Time of\ndelivery is of the essence for the first delivery of each quarter.\n3.2 Risk in the Products passes to the Customer on delivery.\nOwnership passes on full payment.\n3.3 If the Supplier cannot meet a delivery date, it shall notify the\nCustomer within 2 business days and propose a revised date. If the\ndelay exceeds 14 days, the Customer may cancel that order without\nliability.\n\n4. INSPECTION AND ACCEPTANCE\n4.1 The Customer shall inspect the Products within 5 business days\nof delivery and notify the Supplier of any defect or shortage.\n4.2 Products not rejected within that period are deemed accepted,\nexcept for latent defects discovered within 6 months of delivery.\n",
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nSUPPLY AGREEMENT \u2014 PAGE 3 OF 4\n\n5. WARRANTIES\n5.1 The Supplier warrants that the Products conform to Schedule 1,\nare of satisfactory quality, and are free from material defects in\nmaterials and workmanship for 12 months from delivery.\n5.2 The Customer's sole remedy for a breach of clause 5.1 is repair,\nreplacement, or a refund of the price of the affected Products, at\nthe Supplier's option.\n\n6. LIABILITY\n6.1 Neither party limits its liability for death or personal injury\ncaused by negligence, fraud, or any liability that cannot be limited\nby law.\n6.2 Subject to clause 6.1, each party's total aggregate liability\nunder this Agreement is limited to \u00a3100,000.\n6.3 Neither party is liable for loss of profits or indirect or\nconsequential loss.\n",
+      "SYNTHETIC FIXTURE \u2014 invented content for testing only; not a real contract.\n\nSUPPLY AGREEMENT \u2014 PAGE 4 OF 4\n\n7. TERM AND TERMINATION\n7.1 This Agreement starts on the Effective Date and continues for 36\nmonths, then renews for successive 12-month periods unless either\nparty gives 90 days' written notice.\n7.2 Either party may terminate immediately for a material breach not\nremedied within 30 days of written notice, or on the other's\ninsolvency.\n\n8. GOVERNING LAW\n8.1 This Agreement is governed by the laws of Singapore. The parties\nsubmit to the non-exclusive jurisdiction of the courts of Singapore.\n\n9. GENERAL\n9.1 This Agreement is the entire agreement on its subject matter. It\nmay be signed in counterparts. No variation is effective unless in\nwriting and signed by both parties.\n\nSigned for BluePeak Logistics Ltd: ______________________ Date: ______\nSigned for Northwind Trading Co: ________________________ Date: ______\n"
+    ],
+    "kind": "pdf",
+    "page_count": 4,
+    "sha256": "b3699bfa2465b7233ded1366185533c66bfcad78b6a0a58b32bb18be1b16d0fb",
+    "size_bytes": 5665
+  },
+  "macro.docm": {
+    "expected": "415 FILE_TYPE_NOT_ALLOWED",
+    "kind": "docx",
+    "sha256": "9b32a7fbf898cc7ae2342293ad148c416b5bedcb6e3515a93e1e071ed24e741d",
+    "size_bytes": 36609
+  },
+  "over-pages.pdf": {
+    "expected": "413 page limit",
+    "kind": "pdf",
+    "page_count": 101,
+    "sha256": "8a53e36b761df8a65fb59a5136d79fa489ac6fcf287258cc39403ee64531f0cc",
+    "size_bytes": 50305
+  },
+  "oversized.pdf": {
+    "expected": "413 FILE_TOO_LARGE",
+    "kind": "pdf",
+    "sha256": "26f8d6bbab8273ac62f0d10bfbe807e54f62a1237640aabc4288539c4824a51f",
+    "size_bytes": 11534436
+  },
+  "pdf-as-docx.docx": {
+    "expected": "415 FILE_TYPE_NOT_ALLOWED",
+    "kind": "pdf",
+    "sha256": "e84d29ce007431bf5c4f24b9b8a24947c28497f1952823677b13352fede8f266",
+    "size_bytes": 1392
+  },
+  "renamed-exe.pdf": {
+    "expected": "415 FILE_TYPE_NOT_ALLOWED",
+    "kind": "other",
+    "sha256": "83f95458407c72bee9c88c8169b33b826dea856eb54a880f045f1ae8b4e22069",
+    "size_bytes": 1540
+  },
+  "scanned.pdf": {
+    "expected": "partial",
+    "expected_qualities": [
+      "needs_ocr",
+      "needs_ocr"
+    ],
+    "kind": "pdf",
+    "page_count": 2,
+    "sha256": "9ab4c83d45c666f4d90a8ce9ecf05f8afbaa920508c75f45c444cb242b6d1f70",
+    "size_bytes": 3623
+  },
+  "tables.docx": {
+    "expected": "ready",
+    "kind": "docx",
+    "page_count": 1,
+    "sha256": "848682845c9db301eaed6d10b9e571a3b5593ed7ec89cabae9c0e864bdd441d5",
+    "size_bytes": 36798
+  },
+  "unicode.pdf": {
+    "expected": "ready",
+    "expected_pages": [
+      "Caf\u00e9 \u2014 na\u00efve \u2014 r\u00e9sum\u00e9 \u2014 pi\u00f1ata \u2014 \u00a31,250.00 \u2014 \u20ac980.50 \u2014 \u00a7 4.2 \u2014 \u201cquoted terms\u201d \u2014 \u2018single quotes\u2019 \u2014 100% \u2014 \u00bd \u2014 \u00a9 2026."
+    ],
+    "kind": "pdf",
+    "page_count": 1,
+    "sha256": "486723b4b7c0d983dadc83cba22534b7de611e324bd02fa6ef163ad9545eed9f",
+    "size_bytes": 1468
+  },
+  "zip-bomb.docx": {
+    "expected": "422 ZIP bounds",
+    "kind": "docx",
+    "sha256": "8da12e3eab4c3db9cc9db780bd70f340f34b8d086cbdea1c9760222a66246139",
+    "size_bytes": 41540
+  }
+}

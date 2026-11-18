@@ -26,8 +26,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 import psycopg  # noqa: E402
 
+from app.core.config import get_settings  # noqa: E402
 from app.seed.guards import GuardError, ensure_local_target  # noqa: E402
 from app.seed.retention import RETENTION_DAYS, cleanup_old_temp_records  # noqa: E402
+from app.services.storage import LocalFilesystemStorage  # noqa: E402
 
 
 def load_env() -> dict[str, str]:
@@ -66,11 +68,17 @@ def main() -> int:
         print(f"retention.py refuses to run: {exc}", file=sys.stderr)
         return 1
     with psycopg.connect(target) as conn:
-        report = cleanup_old_temp_records(conn, cutoff_days=args.cutoff_days, dry_run=not args.apply)
+        storage = LocalFilesystemStorage(get_settings().storage_local_root)
+        report = cleanup_old_temp_records(
+            conn, cutoff_days=args.cutoff_days, dry_run=not args.apply, storage=storage
+        )
     mode = "APPLIED" if args.apply else "DRY RUN (nothing deleted)"
     print(f"Retention {mode} on {report['database']} (cutoff {report['cutoff']}):")
     for table, count in report["deleted"].items():
         print(f"  {table}: {count}")
+    print(f"  stored objects to delete: {len(report['stored_objects_to_delete'])}")
+    for key in report["stored_objects_to_delete"]:
+        print(f"    stored object: {key}")
     print(f"  baseline preserved: {report['preserved_baseline']}")
     return 0
 

@@ -214,8 +214,10 @@ post-M1 decision, per ARCHITECTURE.md §10.)
   (**409** `CONFLICT` otherwise); returns **202** with the version
   id and status `queued`. Same auth + membership checks; a user
   cannot retry another tenant's version (document 07, AC-22).
-  `document.downloaded` audit event. No signed URLs and no direct
-  storage URLs exist in M1.
+  The retry writes `document.extraction_completed` or
+  `document.extraction_failed` when the re-run finishes, like any
+  other extraction. No signed URLs and no direct storage URLs
+  exist in M1.
 
 ## 5. Synchronous vs. asynchronous extraction (Founder-approved, 2026-11-18)
 

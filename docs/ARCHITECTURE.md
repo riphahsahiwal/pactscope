@@ -56,11 +56,11 @@ The diagram shows intended components, not deployed infrastructure. Supabase Aut
 | Auth | Supabase Auth | Selected direction; exact providers TBD |
 | Vector search | pgvector | Proposed; enablement and index must be verified |
 | ORM/migrations | SQLAlchemy + Alembic, or Supabase CLI migrations | Choose one clear schema ownership workflow before first migration; avoid competing migration histories |
-| Parsing | pypdf 7.1.0 + python-docx 1.2.0 (L4 recommendation, pending founder gate A2); pdfplumber deferred; PyMuPDF excluded (AGPL) | See `docs/m1/03-extraction.md` for the verified comparison (18 Nov 2026) |
+| Parsing | pypdf 7.1.0 + python-docx 1.2.0 + python-magic 0.4.27 | **Selected and implemented (M1, 2026-11-18)**; pdfplumber deferred; PyMuPDF excluded (AGPL). See `docs/m1/03-extraction.md` for the verified comparison |
 | NLP / ML | scikit-learn, Sentence Transformers, optional spaCy | Benchmark before selection |
 | Graph | NetworkX | Proposed in-memory graph analysis |
 | Local model | Ollama | Optional; model and CPU performance TBD |
-| Worker / queue | Background worker + durable job state | Required for long analyses; queue technology TBD |
+| Worker / queue | Background worker + durable job state | **M1: FastAPI BackgroundTasks + DB status machine + startup stale-job reset** (no durable queue infrastructure — the simplest sufficient approach for the 60 s extraction budget; queue technology for longer analyses still TBD) |
 | Tests | pytest, httpx, frontend component tests, Playwright | Proposed |
 
 Avoid hard-coding a model dimension or selecting an embedding model before evaluation. If `all-MiniLM-L6-v2` is tested, document its dimension/configuration in the chosen schema and model manifest; treat it as a candidate, not a locked decision.
@@ -133,7 +133,7 @@ This is a target structure. Create directories when needed; do not assume they a
 12. **Human review:** reviewer accepts, rejects, edits, or marks uncertainty; keep this distinct from model output.
 13. **Reporting:** create a report with source references, analysis version, review decisions, and disclaimer.
 
-For early milestones, implement upload → page extraction → viewer first. Add analysis complexity only after source mapping is reliable. The M1 plan for this slice is `docs/m1/` (Phase L4, planning only).
+Steps 1–5 are **implemented in M1 (2026-11-18)**: authorize → validate → SHA-256 + version row → private local storage (opaque keys, 0600/0700) → subprocess extraction (pypdf/python-docx, 60 s parent-enforced timeout, max 2 workers) → viewer (react-pdf 11.1.0 / flowing-text DOCX view). Steps 6–13 are M2+ and are not implemented. The M1 plan for this slice is `docs/m1/`.
 
 ## 7. Component responsibilities
 

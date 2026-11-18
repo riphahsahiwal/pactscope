@@ -13,6 +13,11 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // globals: true makes afterEach available, which is what
+    // @testing-library/react's auto-cleanup hooks into — without it,
+    // renders from earlier tests stay mounted and queries find
+    // duplicate elements (found by the M1 component tests, 2026-11-18).
+    globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
   },

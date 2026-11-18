@@ -13,9 +13,11 @@ from datetime import datetime
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Column,
     ForeignKey,
     Index,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
@@ -26,6 +28,29 @@ from sqlalchemy.sql import func
 
 class Base(DeclarativeBase):
     """Declarative base for all PactScope models."""
+
+
+# Metadata-only mirror of the ``auth.users`` table (M1 fix).
+#
+# Several models declare ForeignKey("auth.users.id") on their
+# created_by / user_id / actor_user_id columns, but auth.users is
+# managed by the migrations (001 local stub; hosted Supabase owns
+# it) and is NOT part of the ORM mapping. SQLAlchemy resolves FK
+# targets from the MetaData when the UnitOfWork sorts tables for a
+# flush, so any ORM commit touching those tables raised
+# NoReferencedTableError — first hit by the M1 writes
+# (create_contract, upload_document, run_extraction,
+# reset_stale_processing), the first ORM writes in the codebase
+# (the seed uses raw SQL and the M0 API only reads). This Table
+# exists ONLY so the FKs resolve; it is never created by the ORM
+# (nothing calls Base.metadata.create_all()) and never mapped or
+# queried.
+AuthUsers = Table(
+    "users",
+    Base.metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    schema="auth",
+)
 
 
 class Organization(Base):
@@ -111,6 +136,10 @@ class DocumentVersion(Base):
         UniqueConstraint("contract_id", "version_number"),
         UniqueConstraint("storage_bucket", "storage_object_key"),
         CheckConstraint("file_size_bytes > 0", name="document_versions_size_check"),
+        CheckConstraint(
+            "extraction_status IN ('queued', 'processing', 'ready', 'partial', 'failed')",
+            name="ck_document_versions_extraction_status",
+        ),
         Index("ix_document_versions_contract", "contract_id", "version_number"),
     )
 
@@ -129,6 +158,10 @@ class DocumentVersion(Base):
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     page_count: Mapped[int | None] = mapped_column()
     extraction_status: Mapped[str | None] = mapped_column(Text)
+    # M1 reproducibility record (migration 005): pipeline version,
+    # parser name + version, duration, warning counts, and the short
+    # error code on failure. Never document text, paths, or secrets.
+    extraction_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("auth.users.id")
     )
@@ -142,6 +175,10 @@ class DocumentPage(Base):
     __table_args__ = (
         UniqueConstraint("document_version_id", "page_number"),
         CheckConstraint("page_number > 0", name="document_pages_number_check"),
+        CheckConstraint(
+            "extraction_quality IN ('good', 'partial', 'empty', 'needs_ocr', 'failed')",
+            name="ck_document_pages_extraction_quality",
+        ),
         Index("ix_document_pages_version", "document_version_id", "page_number"),
     )
 

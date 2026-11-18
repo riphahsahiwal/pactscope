@@ -101,7 +101,8 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `file_size_bytes BIGINT CHECK (file_size_bytes > 0)`
 - `sha256 CHAR(64) NOT NULL`
 - `page_count INTEGER NULL`
-- `extraction_status TEXT`
+- `extraction_status TEXT` — CHECK `queued`/`processing`/`ready`/`partial`/`failed` (migration 005, M1)
+- `extraction_metadata JSONB NOT NULL DEFAULT '{}'` — pipeline version, parser name + version, duration, warning counts, error code (migration 005, M1)
 - `created_by UUID FK -> auth.users.id`
 - `created_at TIMESTAMPTZ NOT NULL`
 - Unique `(contract_id, version_number)` and `(storage_bucket, storage_object_key)`
@@ -112,7 +113,7 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `document_version_id UUID FK -> document_versions.id NOT NULL`
 - `page_number INTEGER CHECK (page_number > 0)`
 - `text_content TEXT`
-- `extraction_quality TEXT` — e.g. `good`, `partial`, `empty`, `needs_ocr`, `failed`
+- `extraction_quality TEXT` — CHECK `good`/`partial`/`empty`/`needs_ocr`/`failed` (migration 005, M1)
 - `metadata JSONB` — extraction warnings/positions; do not place secrets here
 - Unique `(document_version_id, page_number)`
 
@@ -261,6 +262,14 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
   may call `auth.uid()` directly: on hosted Supabase the app role
   cannot execute it (42501, no `USAGE` on the `auth` schema).
 - Users must not read or mutate another organization's contracts, versions, pages, clauses, embeddings, findings, graph edges, reports, or storage objects.
+- Fourteen policies as of M1 (migration 006, 2026-11-18): the original
+  ten plus `document_versions_insert`, `document_versions_update`,
+  `document_pages_insert`, `document_pages_delete` — the M1 write
+  paths. Without them the app role could SELECT versions/pages but
+  not write them (an UPDATE matched zero rows). No version DELETE or
+  page UPDATE policy exists: the application never deletes a version
+  (retention is a superuser script) and never updates a page row (a
+  retry deletes and re-inserts).
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.
 - Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.
@@ -276,10 +285,13 @@ Do not operate both as competing migration histories. Commit migration files. Ne
 
 Migration 005 (M1: `extraction_metadata` JSONB on
 `document_versions` plus CHECK constraints on the extraction
-status/quality value sets) is **proposed** in
-`docs/m1/04-database-migrations.md`. It is a proposal only — not
-written, not applied, not tested. Applying it is M1 work and needs
-the founder's M1 approval.
+status/quality value sets; seed labels remapped `complete → ready`,
+`pending → queued`) and migration 006 (M1: the four RLS write
+policies above) are **implemented and applied** to the local dev/test
+databases (2026-11-18, founder-authorized M1). Both were verified
+against seeded scratch databases first (remap asserted, ten/fourteen
+policy sets compared with zero drift, upgrade/downgrade/upgrade
+round-trips). Alembic is the sole migration authority.
 
 ## 8. Concurrency and analysis history
 

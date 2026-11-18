@@ -106,3 +106,59 @@ def test_ready_reports_database_up(api_client) -> None:  # type: ignore[no-untyp
     response = api_client.get("/api/v1/ready")
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
+
+
+def test_audit_events_for_own_contract(api_client, token_a) -> None:  # type: ignore[no-untyped-def]
+    """M1 Activity section: events on the contract and its versions,
+    newest first; metadata only."""
+    from tests.conftest import ORG_A_ID, USER_A_ID, VERSION_A_ID, _super_conn
+
+    conn = _super_conn()
+    try:
+        with conn.cursor() as cur:
+            # Distinct created_at values: same-transaction inserts
+            # share a timestamp, and the id tiebreak is random (UUIDv4),
+            # so "newest first" needs explicit times to be deterministic.
+            cur.execute(
+                "INSERT INTO audit_events (organization_id, event_type, actor_user_id, "
+                "resource_type, resource_id, metadata, created_at) VALUES "
+                "(%s, 'document.uploaded', %s, 'document_version', %s, '{}', "
+                "now() - interval '1 minute'), "
+                "(%s, 'document.extraction_completed', %s, 'document_version', %s, '{}', "
+                "now())",
+                (
+                    str(ORG_A_ID),
+                    str(USER_A_ID),
+                    str(VERSION_A_ID),
+                    str(ORG_A_ID),
+                    str(USER_A_ID),
+                    str(VERSION_A_ID),
+                ),
+            )
+    finally:
+        conn.close()
+    response = api_client.get(
+        f"/api/v1/contracts/{CONTRACT_A_ID}/audit-events", headers=_auth(token_a)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == 2
+    assert [item["event_type"] for item in body["items"]] == [
+        "document.extraction_completed",
+        "document.uploaded",
+    ]
+    assert body["items"][0]["actor_user_id"] == str(USER_A_ID)
+
+
+def test_audit_events_cross_tenant_is_404(api_client, token_b) -> None:  # type: ignore[no-untyped-def]
+    """Another tenant's contract audit trail is indistinguishable from
+    a missing contract."""
+    response = api_client.get(
+        f"/api/v1/contracts/{CONTRACT_A_ID}/audit-events", headers=_auth(token_b)
+    )
+    assert response.status_code == 404
+
+
+def test_audit_events_requires_auth(api_client) -> None:  # type: ignore[no-untyped-def]
+    response = api_client.get(f"/api/v1/contracts/{CONTRACT_A_ID}/audit-events")
+    assert response.status_code == 401

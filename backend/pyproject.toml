@@ -29,6 +29,12 @@ dependencies = [
     "pypdf==7.1.0",
     "python-docx==1.2.0",
     "python-magic==0.4.27",
+    # Pinned in M1 (2026-11-18): python-multipart is required by
+    # FastAPI/Starlette to parse multipart/form-data uploads (API.md
+    # §7). Apache-2.0; pip-audit clean at 0.0.34 (0.0.20 carries
+    # PYSEC-2026-3036/3039/3040, fixed in 0.0.27+). RULES.md §3
+    # review recorded in docs/MEMORY.md (M1 entry).
+    "python-multipart==0.0.34",
 ]
 
 [project.optional-dependencies]

@@ -13,13 +13,123 @@ export interface ContractSummary {
   organization_id: string;
   title: string;
   contract_type: string | null;
+  counterparty_name: string | null;
+  governing_law: string | null;
   status: string;
   created_at: string;
+  updated_at: string;
 }
 
 export interface ContractsList {
   items: ContractSummary[];
   total: number;
+}
+
+export interface ContractCreateIn {
+  title: string;
+  contract_type?: string | null;
+  counterparty_name?: string | null;
+  governing_law?: string | null;
+}
+
+export type ExtractionStatus =
+  | "queued"
+  | "processing"
+  | "ready"
+  | "partial"
+  | "failed";
+
+export interface DocumentVersion {
+  id: string;
+  contract_id: string;
+  version_number: number;
+  original_filename: string | null;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string;
+  page_count: number | null;
+  extraction_status: ExtractionStatus | null;
+  extraction_metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DocumentVersionList {
+  items: DocumentVersion[];
+  total: number;
+}
+
+export interface DocumentPage {
+  page_number: number;
+  text_content: string | null;
+  extraction_quality: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface AuditEvent {
+  id: string;
+  event_type: string;
+  actor_user_id: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AuditEventList {
+  items: AuditEvent[];
+  total: number;
+}
+
+export interface DocumentPageList {
+  items: DocumentPage[];
+  total: number;
+}
+
+export interface UploadResult {
+  document_version_id: string;
+  status: string;
+  sha256: string;
+  duplicate: boolean;
+  message: string;
+}
+
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+export const TERMINAL_STATUSES: ExtractionStatus[] = [
+  "ready",
+  "partial",
+  "failed",
+];
+
+export function isTerminalStatus(
+  status: ExtractionStatus | null | undefined,
+): status is ExtractionStatus {
+  return (
+    status !== null &&
+    status !== undefined &&
+    (TERMINAL_STATUSES as string[]).includes(status)
+  );
+}
+
+/** Plain-language reason for a failed extraction (doc 05 §4). */
+export function failureReason(metadata: Record<string, unknown>): string {
+  const code = typeof metadata.error_code === "string" ? metadata.error_code : "";
+  switch (code) {
+    case "EXTRACTION_TIMEOUT":
+      return "Extraction took longer than the 60-second limit.";
+    case "WORKER_CRASHED":
+      return "The extraction worker stopped unexpectedly.";
+    case "STORAGE_READ_FAILED":
+      return "The stored file could not be read.";
+    case "PARSER_ERROR":
+      return "The file could not be read as a PDF or DOCX document.";
+    case "EMPTY_EXTRACTION":
+      return "No text was found in the document.";
+    case "ENCRYPTED_DOCUMENT":
+      return "This PDF is password-protected. Remove the password and upload again.";
+    default:
+      return "Extraction failed for an unknown reason.";
+  }
 }
 
 export class ApiError extends Error {
@@ -73,4 +183,184 @@ export async function requestDevToken(email: string): Promise<string> {
 
 export function listContracts(token: string): Promise<ContractsList> {
   return request<ContractsList>("/api/v1/contracts", token);
+}
+
+export function getContract(
+  token: string,
+  contractId: string,
+): Promise<ContractSummary> {
+  return request<ContractSummary>(`/api/v1/contracts/${contractId}`, token);
+}
+
+async function requestJson<T>(
+  path: string,
+  token: string,
+  method: string,
+  body: unknown,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const parsed = (await response.json()) as {
+    error?: { code?: string; message?: string };
+  } & T;
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      parsed.error?.code ?? "UNKNOWN_ERROR",
+      parsed.error?.message ?? `Request failed with status ${response.status}`,
+    );
+  }
+  return parsed as T;
+}
+
+export function createContract(
+  token: string,
+  body: ContractCreateIn,
+): Promise<ContractSummary> {
+  return requestJson<ContractSummary>("/api/v1/contracts", token, "POST", body);
+}
+
+export function listVersions(
+  token: string,
+  contractId: string,
+): Promise<DocumentVersionList> {
+  return request<DocumentVersionList>(
+    `/api/v1/contracts/${contractId}/documents`,
+    token,
+  );
+}
+
+export function getVersion(
+  token: string,
+  versionId: string,
+): Promise<DocumentVersion> {
+  return request<DocumentVersion>(`/api/v1/documents/${versionId}`, token);
+}
+
+export function listPages(
+  token: string,
+  versionId: string,
+  limit = 100,
+  offset = 0,
+): Promise<DocumentPageList> {
+  return request<DocumentPageList>(
+    `/api/v1/documents/${versionId}/pages?limit=${limit}&offset=${offset}`,
+    token,
+  );
+}
+
+export function retryExtraction(
+  token: string,
+  versionId: string,
+): Promise<DocumentVersion> {
+  return requestJson<DocumentVersion>(
+    `/api/v1/documents/${versionId}/retry-extraction`,
+    token,
+    "POST",
+    {},
+  );
+}
+
+export function listAuditEvents(
+  token: string,
+  contractId: string,
+): Promise<AuditEventList> {
+  return request<AuditEventList>(
+    `/api/v1/contracts/${contractId}/audit-events`,
+    token,
+  );
+}
+
+export async function downloadDocument(
+  token: string,
+  versionId: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/documents/${versionId}/download`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!response.ok) {
+    const parsed = (await response.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string };
+    };
+    throw new ApiError(
+      response.status,
+      parsed.error?.code ?? "UNKNOWN_ERROR",
+      parsed.error?.message ?? `Download failed with status ${response.status}`,
+    );
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"/.exec(disposition);
+  const filename = decodeURIComponent(match?.[1] ?? match?.[2] ?? "document");
+  return { blob: await response.blob(), filename };
+}
+
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+}
+
+/**
+ * Upload one file with progress events and cancellation (doc 05 §3).
+ * fetch() reports no upload progress, so this uses XMLHttpRequest.
+ * The server re-validates everything; the client-side pre-checks in
+ * the dropzone are a courtesy only.
+ */
+export function uploadDocument(
+  token: string,
+  contractId: string,
+  file: File,
+  onProgress: (progress: UploadProgress) => void,
+  signal: AbortSignal,
+): Promise<UploadResult> {
+  return new Promise<UploadResult>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const form = new FormData();
+    form.append("file", file);
+    xhr.open("POST", `${API_BASE_URL}/api/v1/contracts/${contractId}/documents`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress({ loaded: event.loaded, total: event.total });
+      }
+    };
+    signal.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.onload = () => {
+      let parsed: {
+        error?: { code?: string; message?: string };
+      } & UploadResult;
+      try {
+        parsed = JSON.parse(xhr.responseText) as typeof parsed;
+      } catch {
+        reject(new ApiError(xhr.status, "UNKNOWN_ERROR", "The upload failed."));
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(parsed as UploadResult);
+      } else {
+        reject(
+          new ApiError(
+            xhr.status,
+            parsed.error?.code ?? "UNKNOWN_ERROR",
+            parsed.error?.message ?? `Upload failed with status ${xhr.status}`,
+          ),
+        );
+      }
+    };
+    xhr.onerror = () => {
+      reject(
+        new ApiError(0, "NETWORK_ERROR", "Could not reach the local API."),
+      );
+    };
+    xhr.onabort = () => {
+      reject(new ApiError(0, "ABORTED", "Upload cancelled."));
+    };
+    xhr.send(form);
+  });
 }

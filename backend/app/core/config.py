@@ -62,6 +62,19 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 10_485_760
     max_document_pages: int = 100
 
+    # M1 upload/storage/extraction settings (docs/m1/01 §7, 02 §1).
+    # All bounds are founder-approved defaults; a wrong value fails
+    # startup validation (pydantic), never silently.
+    storage_backend: Literal["local", "supabase"] = "local"
+    storage_local_root: Path = _REPO_ROOT / "storage"
+    max_concurrent_uploads: int = 2
+    max_concurrent_extractions: int = 2
+    extraction_timeout_seconds: int = 60
+    extraction_worker_kill_grace_seconds: int = 5
+    extraction_worker_max_rss_mb: int = 512
+    stale_processing_minutes: int = 15
+    max_uploads_per_hour_per_user: int = 10
+
 
 @lru_cache
 def get_settings() -> Settings:

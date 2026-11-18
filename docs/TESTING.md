@@ -36,48 +36,29 @@
 
 Pin tools and versions once the scaffold is created. Do not claim tests run until command output is available.
 
-## 4. Suggested test layout
+## 4. Test layout (M1, as implemented)
 
-```text
-backend/tests/
-├── unit/
-│   ├── test_auth_local.py          # local HS256 stub (M0)
-│   ├── test_health.py
-│   ├── test_document_parser.py     # M1+
-│   ├── test_clause_segmenter.py     # M1+
-│   ├── test_retrieval.py            # M1+
-│   ├── test_relationship_engine.py  # M1+
-│   └── test_evidence_verifier.py    # M1+
-├── integration/
-│   ├── test_rls_tenant_isolation.py      # RLS as the app role (M0)
-│   ├── test_security_hardening.py        # is_member grants, least privilege (M0)
-│   ├── test_migration_compatibility.py   # C1/C2/C3 + guards + policy comparison (L1)
-│   ├── test_membership_loading.py        # organization_ids fix, fail-before/pass-after (L2)
-│   ├── test_supabase_jwt.py              # ES256 verifier matrix vs mock JWKS (L2)
-│   ├── test_negative_identity.py         # forged/cross-tenant/leakage battery (L2)
-│   ├── _jwks_mock.py                     # mock JWKS endpoint + ES256 key helpers (L2)
-│   ├── test_corpus.py                    # synthetic corpus: manifest, idempotency, isolation (L3)
-│   ├── test_retention.py                 # 30-day cleanup, baseline preserved, guards (L3)
-│   ├── test_backup_restore.py            # Domains A/B/C + guards + pruning (L3)
-│   ├── test_contract_repository.py       # M1+
-│   └── test_storage_access.py            # Gate 2+
-└── api/
-    ├── test_contract_endpoints.py
-    └── test_analysis_endpoints.py        # M1+
+Backend (`backend/tests/`):
 
-frontend/
-├── components/**/__tests__/
-└── e2e/
-    ├── auth.spec.ts
-    ├── upload.spec.ts
-    └── review-workflow.spec.ts
+- `unit/test_upload_validators.py` — validation chain order, ZIP bounds, hostile filenames (13 tests).
+- `unit/test_extraction_units.py` — `parse_document`/`probe_document` on in-memory PDF/DOCX (17 tests).
+- `unit/test_ingestion_state.py` — status machine + stale-job reset (9 tests).
+- `integration/test_storage_local.py` — local filesystem storage, perms, traversal (5 tests).
+- `integration/test_retention_storage.py` — retention deletes stored objects after commit (2 tests).
+- `integration/test_ingestion.py` — upload orchestration, concurrent duplicates, 409 rule, rollback (6 tests).
+- `integration/test_extraction_pipeline.py` — end-to-end extraction, timeout/crash/cleanup, concurrency bound (11 tests).
+- `integration/test_migration_005.py` / `test_migration_006.py` — scratch-DB migration verification (2 + 3 tests).
+- `integration/test_fixture_accuracy.py` — gold-fixture exact-match, unicode, mixed quality (7 tests).
+- `api/test_document_endpoints.py` — every M1 endpoint, rejections, tenant negatives, rate limits, log-leak (37 tests).
+- `api/test_contract_endpoints.py` — contracts + audit-events endpoint (incl. M1 additions).
+- `integration/test_migration_compatibility.py` — L1 guarded chain (8 tests, head now 006).
 
-research/
-├── experiments/
-└── evaluation/
-```
-
-Naming: `test_<behavior>.py`, `*.test.tsx`, `*.spec.ts`.
+Frontend (`web/src/`): component tests live beside their components
+(`upload-dropzone.test.tsx`, `upload-progress.test.tsx`,
+`app/contracts/page.test.tsx`, plus the M0 dashboard/sign-in/button
+tests). E2E (`web/e2e/`): `smoke.spec.ts` (M0) +
+`upload-viewer.spec.ts` (M1: PDF/DOCX happy paths, oversized,
+wrong-type, encrypted, scanned banner, abort, keyboard, viewports).
 
 ## 5. Test data and fixtures
 

@@ -17,7 +17,7 @@
 
 | Environment | URL |
 |---|---|
-| Local API | `http://localhost:8000/api/v1` (proposed) |
+| Local API | `http://localhost:8001/api/v1` (verified live; 8000 is PayableFix's API on this machine) |
 | Staging | TBD |
 | Production | TBD |
 
@@ -55,28 +55,31 @@ All routes are relative to `/api/v1`.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/contracts` | Create contract metadata |
-| GET | `/contracts` | List authorized contracts |
-| GET | `/contracts/{contract_id}` | Contract details |
-| PATCH | `/contracts/{contract_id}` | Update allowed metadata |
-| POST | `/contracts/{contract_id}/documents` | Upload a new document version |
-| GET | `/contracts/{contract_id}/documents` | List document versions |
-| GET | `/documents/{document_version_id}` | Document-version metadata |
-| GET | `/documents/{document_version_id}/pages` | Page text and extraction metadata |
-| POST | `/contracts/{contract_id}/analyze` | Start an analysis run |
-| GET | `/analysis-runs/{run_id}` | Run status/configuration metadata |
-| GET | `/contracts/{contract_id}/clauses` | List extracted clauses |
-| GET | `/clauses/{clause_id}` | Clause details and source location |
-| GET | `/contracts/{contract_id}/findings` | List risk findings |
-| GET | `/findings/{finding_id}` | Finding and evidence details |
-| POST | `/findings/{finding_id}/decisions` | Record human review decision |
-| GET | `/contracts/{contract_id}/graph` | Clause dependency graph |
-| POST | `/contracts/{contract_id}/reports` | Generate a report |
-| GET | `/contracts/{contract_id}/reports` | List reports |
-| GET | `/reports/{report_id}/download` | Authorized report download |
-| GET | `/playbooks` | List playbooks, when implemented |
-| GET | `/health` | Liveness check |
-| GET | `/ready` | Dependency readiness |
+| POST | `/contracts` | Create contract metadata — **implemented (M1)** |
+| GET | `/contracts` | List authorized contracts — **implemented (M1)** |
+| GET | `/contracts/{contract_id}` | Contract details — **implemented (M1)** |
+| GET | `/contracts/{contract_id}/audit-events` | Contract audit events, newest first — **implemented (M1)** |
+| PATCH | `/contracts/{contract_id}` | Update allowed metadata — not implemented (M2+) |
+| POST | `/contracts/{contract_id}/documents` | Upload a new document version — **implemented (M1)** |
+| GET | `/contracts/{contract_id}/documents` | List document versions — **implemented (M1)** |
+| GET | `/documents/{document_version_id}` | Document-version metadata — **implemented (M1)** |
+| GET | `/documents/{document_version_id}/pages` | Page text and extraction metadata — **implemented (M1)** |
+| GET | `/documents/{document_version_id}/download` | Authorized download of the stored original — **implemented (M1)** |
+| POST | `/documents/{document_version_id}/retry-extraction` | Re-run extraction on the same stored bytes — **implemented (M1)** |
+| POST | `/contracts/{contract_id}/analyze` | Start an analysis run — not implemented (M2+) |
+| GET | `/analysis-runs/{run_id}` | Run status/configuration metadata — not implemented (M2+) |
+| GET | `/contracts/{contract_id}/clauses` | List extracted clauses — not implemented (M2+) |
+| GET | `/clauses/{clause_id}` | Clause details and source location — not implemented (M2+) |
+| GET | `/contracts/{contract_id}/findings` | List risk findings — not implemented (M2+) |
+| GET | `/findings/{finding_id}` | Finding and evidence details — not implemented (M2+) |
+| POST | `/findings/{finding_id}/decisions` | Record human review decision — not implemented (M2+) |
+| GET | `/contracts/{contract_id}/graph` | Clause dependency graph — not implemented (M2+) |
+| POST | `/contracts/{contract_id}/reports` | Generate a report — not implemented (M2+) |
+| GET | `/contracts/{contract_id}/reports` | List reports — not implemented (M2+) |
+| GET | `/reports/{report_id}/download` | Authorized report download — not implemented (M2+) |
+| GET | `/playbooks` | List playbooks, when implemented — not implemented (M2+) |
+| GET | `/health` | Liveness check — **implemented** |
+| GET | `/ready` | Dependency readiness — **implemented** |
 
 Exact route shapes may be adjusted before frontend integration. Once agreed and used by the frontend, changes require versioning or a documented compatibility plan.
 
@@ -91,9 +94,17 @@ Content-Type: application/json
 ```json
 {
   "title": "Supplier Services Agreement",
-  "contract_type": "service_agreement"
+  "contract_type": "service_agreement",
+  "counterparty_name": "Meridian Fabricators Ltd",
+  "governing_law": "Pakistan"
 }
 ```
+
+The client never supplies an organization id (M1): the contract is
+created in the caller's first organization (sorted by id) — the
+single-user MVP rule. A user with no organization gets 403. The
+response includes `counterparty_name` and `governing_law` (added in
+M1 — the columns existed on the model, the M0 response omitted them).
 
 Illustrative response `201`:
 
@@ -237,9 +248,22 @@ Proposed query parameters:
 
 Validate filters against allowlists. Never interpolate user-controlled sort fields into SQL.
 
+M1 gap (recorded, not hidden): the implemented list endpoints
+(`GET /contracts`, versions, pages) take no server-side `q` /
+`status` / `type` / `limit` parameters yet — the frontend filters
+client-side over the returned list (single-user MVP, small lists).
+Server-side filtering is M2 work.
+
 ## 13. Rate limits and file limits
 
-Authentication, upload, analysis, and report endpoints require rate/resource limits. Exact values are TBD after provider, hosting, document size, and workload selection. Define maximum bytes, page count, processing time, concurrent jobs, and per-organization quotas before pilot.
+M1 limits (founder-approved via D-01–D-03, enforced server-side):
+maximum file size 10 MiB; maximum PDF pages 100; extraction budget
+60 s per document (parent-enforced, SIGTERM then SIGKILL after a
+5 s grace); maximum 2 concurrent uploads and 2 concurrent
+extractions per process; 10 uploads per hour per user (429
+`RATE_LIMITED` past it). DOCX ZIP bounds: 100× ratio, 100 MiB total
+uncompressed, 50 MiB per entry, 1,000 entries, enforced on actual
+decompressed bytes. Analysis/report limits remain TBD (M2+).
 
 ## 14. Realtime and asynchronous status
 

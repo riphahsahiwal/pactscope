@@ -1,10 +1,12 @@
 # PactScope — M1 Planning Package (Phase L4)
 
-**Status:** Planning only. Prepared in Phase L4 (2026-11-18) under the
-founder's L4 authorization. **Nothing in this package is implemented.**
-No M1 code, migration, schema change, or new dependency exists because
-of these documents. M1 implementation needs a separate, explicit
-founder approval.
+**Status:** Implemented (M1, 2026-11-18, founder-authorized 2026-11-18
+20:24 PKT). The planning package below is now the record of what was
+built: upload → validate → store → subprocess extract → viewer, with
+migrations 005 + 006, 45/45 acceptance criteria evidenced, backend
+219/219, frontend 21/21, Playwright 13/13. See the M1 completion
+report. Stop at the I4 gate: do not begin M2, hosted Gate 2, or
+deployment without explicit founder approval.
 
 **What M1 is:** the first vertical slice — contract upload, secure
 storage, deterministic page-aware extraction, and a page-aware document

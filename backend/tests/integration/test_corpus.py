@@ -72,7 +72,7 @@ def test_corpus_records_land_in_schema(seeded_db):
             )
             versions = cur.fetchall()
             assert len(versions) == 1
-            assert versions[0][:3] == (1, 5, "complete")
+            assert versions[0][:3] == (1, 5, "ready")  # 005 remapped complete -> ready
             assert versions[0][3] > 0 and versions[0][4] == 64
             cur.execute(
                 "SELECT sha256 FROM document_versions "

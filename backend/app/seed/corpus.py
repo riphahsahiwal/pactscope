@@ -118,12 +118,12 @@ CONTRACTS: list[ContractSpec] = [
         "versions": [
             {
                 "number": 1,
-                "extraction_status": "complete",
+                "extraction_status": "ready",
                 "pages": ["nda-v1-p1", "nda-v1-p2", "nda-v1-p3"],
             },
             {
                 "number": 2,
-                "extraction_status": "complete",
+                "extraction_status": "ready",
                 "pages": ["nda-v2-p1", "nda-v2-p2", "nda-v2-p3"],
             },
         ],
@@ -140,7 +140,7 @@ CONTRACTS: list[ContractSpec] = [
         "versions": [
             {
                 "number": 1,
-                "extraction_status": "complete",
+                "extraction_status": "ready",
                 "pages": ["msa-v1-p1", "msa-v1-p2", "msa-v1-p3", "msa-v1-p4", "msa-v1-p5"],
             },
         ],
@@ -157,12 +157,12 @@ CONTRACTS: list[ContractSpec] = [
         "versions": [
             {
                 "number": 1,
-                "extraction_status": "complete",
+                "extraction_status": "ready",
                 "pages": ["supply-v1-p1", "supply-v1-p2", "supply-v1-p3", "supply-v1-p4"],
             },
             {
                 "number": 2,
-                "extraction_status": "pending",
+                "extraction_status": "queued",
                 "pages": ["supply-v2-p1", "supply-v2-p2", "supply-v2-p3", "supply-v2-p4"],
             },
         ],
