@@ -274,6 +274,13 @@ Choose exactly one schema migration authority before the first migration:
 
 Do not operate both as competing migration histories. Commit migration files. Never manually change a production schema without a corresponding migration. Test clean database creation and forward upgrades in CI. Prefer forward fixes; destructive rollback requires backup and explicit review.
 
+Migration 005 (M1: `extraction_metadata` JSONB on
+`document_versions` plus CHECK constraints on the extraction
+status/quality value sets) is **proposed** in
+`docs/m1/04-database-migrations.md`. It is a proposal only — not
+written, not applied, not tested. Applying it is M1 work and needs
+the founder's M1 approval.
+
 ## 8. Concurrency and analysis history
 
 - MVP is online-only; no offline client database/sync is specified.

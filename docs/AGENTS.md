@@ -72,6 +72,7 @@ If a command or script does not exist, say so and add/configure it as part of th
 | `backend/app/seed/` | Synthetic corpus, retention, backup/restore tooling (dev/test only; never imported by request-handling code) |
 | `research/` | Dataset provenance, annotations, experiments, evaluation |
 | `docs/` | Project specifications and decisions |
+| `docs/m1/` | M1 planning package (Phase L4, docs only — architecture, upload/storage, extraction, migrations, UX, taxonomy/rubric, tests, checklist, decisions/risks) |
 
 The layout is proposed. Do not create every directory before a real feature needs it.
 

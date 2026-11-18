@@ -3,8 +3,8 @@
 **Baseline date:** 17 November 2026  
 **Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
 (2026-11-17); Phase L2 complete (2026-11-18); Phase L3 complete
-(2026-11-18); M1 not started — Gate 2 and M1 need separate founder
-approval.
+(2026-11-18); Phase L4 (M1 planning, docs only) complete (2026-11-18);
+M1 not started — Gate 2 and M1 need separate founder approval.
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
 and security hardening verified (see §5); Phase L3 synthetic data and
@@ -26,7 +26,7 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 | Phase | Goal | Exit criteria | Status |
 |---|---|---|---|
 | 0. Decisions and scaffold | Resolve major choices, create private repo, env, CI, Supabase isolation | Clean repo, pinned versions, isolated test services, migrations run in CI | **Done (M0 Gate 1, 2026-11-17)** — private repo `riphahsahiwal/pactscope`, pinned versions, separate local PostgreSQL 16 cluster (port 5433, pgvector 0.6.0), Alembic 001+002, 22 backend tests + 5 frontend tests pass, CI green (run 44014785023 — confirm final status in the M0 completion report). Supabase isolation is replaced in M0 by the local cluster + local JWT stub; hosted Supabase is Gate 2 (deferred). |
-| 1. Ingestion | PDF/DOCX upload, hash, private storage, page extraction | Synthetic test corpus passes; errors/warnings visible; source references retained | Planned |
+| 1. Ingestion | PDF/DOCX upload, hash, private storage, page extraction | Synthetic test corpus passes; errors/warnings visible; source references retained | Planned (L4 planning complete 2026-11-18 — see `docs/m1/`; implementation needs founder approval) |
 | 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | Planned |
 | 3. Retrieval and risk | Keyword/vector retrieval, deterministic risk checks, evidence linking | Retrieval metrics and evidence audit available | Planned |
 | 4. Dependency graph | Typed relationships, evidence, reviewer feedback | Graph benchmark and UI navigation; list alternative works | Planned |
@@ -121,8 +121,9 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 (migration compatibility verification) is complete (2026-11-17),
 Phase L2 (identity and security hardening) is complete (2026-11-18),
 and Phase L3 (synthetic data and local backup discipline) is complete
+(2026-11-18), and Phase L4 (M1 planning, docs only) is complete
 (2026-11-18).
-STOP — L4, Gate 2 and M1 need separate founder approval.
+STOP — Gate 2 and M1 need separate founder approval.
 Do not begin them.
 
 M0 delivered, with evidence in the completion report
@@ -185,6 +186,35 @@ Phase L3 delivered, with evidence in the Phase L3 report
    `BYPASSRLS` — the test the L2 fixture flaw needed.
    Backend suite 95/95, frontend 5/5, Playwright 4/4. No migration in
    L3; no new dependency.
+
+Phase L4 delivered, with evidence in the Phase L4 report
+(`~/workspace/your_files/pactscope-l4-completion-report-2026-11-18.md`):
+
+1. Complete M1 planning package in `docs/m1/` (README + 9 documents):
+   M1 architecture, secure upload/storage design, extraction design
+   with a verified library comparison, database + migration 005
+   proposal, UX/UI specifications, preliminary clause taxonomy and
+   risk rubric (drafts for M2–M5 only), test strategy with 43
+   measurable acceptance criteria, M1 execution checklist, and
+   outstanding decisions + risk register (13 open decisions, 11 risks).
+2. Library research verified against primary sources on 18 Nov 2026:
+   pypdf 7.1.0 (BSD-3-Clause) recommended for PDF extraction,
+   python-docx 1.2.0 (MIT) for DOCX, python-magic + hand-rolled
+   checks for file-type validation, react-pdf 11.1.0 (fallback
+   10.5.0) for the viewer. PyMuPDF excluded — AGPL-3.0 (Artifex
+   server-use position verified); ClamAV deferred to pre-hosting.
+3. DOCX page-model correction: a DOCX has no pages, so M1 stores
+   each DOCX version as a single `document_pages` row (page 1) with
+   flowing text; no synthetic page breaks are invented. The L3
+   corpus MSA "5 pages" are logical text pages, not rendered pages.
+4. Migration 005 proposed (not written or applied): `extraction_metadata`
+   JSONB on `document_versions`, CHECK constraints on the extraction
+   status/quality value sets, seed-value remap (`complete → ready`,
+   `pending → queued`). No new table, no new index, no RLS change.
+5. No code, migration, schema change, or new dependency in L4.
+   L4 planning only, per the founder's authorization. M1 needs
+   separate explicit approval; the M1 founder gates are A2 (library
+   stack) and I4 (completion).
 
 Phase L2 delivered, with evidence in the Phase L2 report
 (`~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`):

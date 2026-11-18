@@ -56,7 +56,7 @@ The diagram shows intended components, not deployed infrastructure. Supabase Aut
 | Auth | Supabase Auth | Selected direction; exact providers TBD |
 | Vector search | pgvector | Proposed; enablement and index must be verified |
 | ORM/migrations | SQLAlchemy + Alembic, or Supabase CLI migrations | Choose one clear schema ownership workflow before first migration; avoid competing migration histories |
-| Parsing | pypdf, pdfplumber, python-docx | Proposed; test document fidelity |
+| Parsing | pypdf 7.1.0 + python-docx 1.2.0 (L4 recommendation, pending founder gate A2); pdfplumber deferred; PyMuPDF excluded (AGPL) | See `docs/m1/03-extraction.md` for the verified comparison (18 Nov 2026) |
 | NLP / ML | scikit-learn, Sentence Transformers, optional spaCy | Benchmark before selection |
 | Graph | NetworkX | Proposed in-memory graph analysis |
 | Local model | Ollama | Optional; model and CPU performance TBD |
@@ -133,7 +133,7 @@ This is a target structure. Create directories when needed; do not assume they a
 12. **Human review:** reviewer accepts, rejects, edits, or marks uncertainty; keep this distinct from model output.
 13. **Reporting:** create a report with source references, analysis version, review decisions, and disclaimer.
 
-For early milestones, implement upload → page extraction → viewer first. Add analysis complexity only after source mapping is reliable.
+For early milestones, implement upload → page extraction → viewer first. Add analysis complexity only after source mapping is reliable. The M1 plan for this slice is `docs/m1/` (Phase L4, planning only).
 
 ## 7. Component responsibilities
 
