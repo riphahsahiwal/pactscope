@@ -4,7 +4,9 @@
 **Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
 (2026-11-17); Phase L2 complete (2026-11-18); Phase L3 complete
 (2026-11-18); Phase L4 (M1 planning, docs only) complete (2026-11-18);
+A2 validation submitted (2026-11-18) — awaiting founder approval;
 M1 not started — Gate 2 and M1 need separate founder approval.
+Do not continue M1 past A2.
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
 and security hardening verified (see §5); Phase L3 synthetic data and
@@ -124,7 +126,8 @@ and Phase L3 (synthetic data and local backup discipline) is complete
 (2026-11-18), and Phase L4 (M1 planning, docs only) is complete
 (2026-11-18).
 STOP — Gate 2 and M1 need separate founder approval.
-Do not begin them.
+A2 validation submitted (2026-11-18) — awaiting founder approval.
+Do not continue M1 past A2.
 
 M0 delivered, with evidence in the completion report
 (`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`):
@@ -215,6 +218,44 @@ Phase L4 delivered, with evidence in the Phase L4 report
    L4 planning only, per the founder's authorization. M1 needs
    separate explicit approval; the M1 founder gates are A2 (library
    stack) and I4 (completion).
+
+A2 validation submitted (2026-11-18), with evidence in the A2 report
+(`~/workspace/your_files/pactscope-a2-validation-report-2026-11-18.md`):
+
+1. Backend library stack validated on 15 synthetic fixtures in a
+   scratch venv: pypdf 7.1.0 (BSD-3-Clause), python-docx 1.2.0 (MIT),
+   python-magic 0.4.27 (MIT); pip-audit clean (no known
+   vulnerabilities); all Python licences permissive. Encrypted files
+   rejected without decryption; malformed files raise catchable
+   errors; oversized rejected before parsing; ZIP bomb caught; DOCX
+   page model confirmed (no page numbers in python-docx); extraction
+   deterministic (identical SHA-256).
+2. Two corrections the founder must decide: the ZIP ratio bound
+   (10x) rejects every legitimate DOCX (measured 22.6x on a
+   one-paragraph document) — proposed correction 100x (legitimate
+   ~24x, bomb 1,015x); the 60 s extraction budget is NOT forcibly
+   enforceable in-process (cooperative between pages only; a single
+   pathological page measured 9.8 s) — forcible only at a subprocess
+   boundary.
+3. Frontend validated in a scratch Next.js app (next 15.5.29, react
+   19.1.0): react-pdf 11.1.0 (MIT) + pdfjs-dist 6.5.438 (Apache-2.0);
+   build exit 0, Playwright 2/2; worker loads locally, zero external
+   requests; corrupt PDF shows an accessible error + text fallback.
+   Two implementation corrections: `next/dynamic` `ssr: false` must
+   live in a client wrapper, and `<Document>` needs `suspense={false}`
+   or an error boundary.
+4. RLS/tenant-isolation preservation: backend suite fresh 95/95
+   (0 failures); migration 005 proposal touches only public-schema
+   tables and no policy expression references its columns; migration
+   005 is NOT applied.
+5. Unresolved: `npm audit` could not run on this VM (registry proxy
+   denies the audit endpoint; OSV unreachable) — no vulnerability
+   data for the JavaScript tree; the audit must run where registry
+   access works before final pin acceptance. react-pdf 10.5.0
+   untested fallback.
+6. No code, migration, schema change, or new dependency in A2
+   validation. Validation ran in scratch directories outside the
+   repo; the repo tree is clean at commit 506c586.
 
 Phase L2 delivered, with evidence in the Phase L2 report
 (`~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`):
