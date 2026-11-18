@@ -372,8 +372,11 @@ with `"\n\n"`.
 
 - Parse only files that passed the validation chain (document 02
   §2). The parser never sees an unvalidated file.
-- Parse from the stored bytes on disk, under the 60-second budget,
-  with at most 2 concurrent extractions.
+- Parse in the isolated worker process (document 01 §5), from the
+  stored bytes on disk, under the parent-enforced 60-second
+  budget, with at most 2 worker processes at once. A2 proved the
+  budget cannot be forcibly enforced in-process; the worker is the
+  enforcement mechanism.
 - Never execute anything embedded in a document: no PDF
   JavaScript, no DOCX macros (`.docm` rejected at upload), no
   external references fetched from a document.
@@ -383,11 +386,15 @@ with `"\n\n"`.
 
 ### 7.3 DOCX decompression bounds (Recommended)
 
-Before extracting a DOCX, inspect the ZIP: total uncompressed size
-≤ 10× the file size and ≤ 100 MiB, entry count ≤ 1,000, no single
-entry larger than 50 MiB. Exceeding any bound rejects the file at
-the probe (document 02 §6). These numbers are generous for real
-contracts and small enough to stop a decompression bomb.
+Before extracting a DOCX, decompress the ZIP under enforced
+limits: total uncompressed size ≤ 100× the file size and ≤ 100 MiB,
+entry count ≤ 1,000, no single entry larger than 50 MiB. The limits
+are enforced on the actual decompressed bytes (streaming read with
+a running total), not only on ZIP metadata, which can lie.
+Exceeding any bound rejects the file at the probe (document 02 §6).
+The 100× ratio is founder-approved (2026-11-18): legitimate DOCX
+files measure ~24× (A2 evidence) and the test bomb measured
+1,015×.
 
 ### 7.4 Malware scanning (deferred — decision D-05)
 

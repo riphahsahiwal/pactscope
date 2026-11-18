@@ -96,7 +96,7 @@ directory table). No new top-level package is created.
 | `backend/app/repositories/documents.py` | Version/page queries with the membership join (defence in depth; RLS is the enforcement layer). |
 | `backend/app/schemas/documents.py` | Pydantic request/response schemas for the new endpoints. |
 | `backend/app/models/tables.py` (extend) | Only if migration 005 is approved (document 04): the `extraction_metadata` column and the status CHECK constraints. No other model change. |
-| `backend/app/workers/` | Stays empty in M1. A durable worker is a post-M1 decision (§5). |
+| `backend/app/workers/` | Holds the extraction worker entry point (`extract.py`, §5 — the isolated child process). A durable queue worker is a post-M1 decision. |
 
 ### 3.2 New frontend modules (Recommended)
 
@@ -156,32 +156,45 @@ post-M1 decision, per ARCHITECTURE.md §10.)
    cleanup); no orphan file and no orphan row remain.
 8. The API returns **202** with `document_version_id`, `status:
    "queued"`, and `sha256` (API.md §7), and schedules extraction as
-   a FastAPI background task (see §5).
+   a FastAPI background task that spawns an isolated worker process
+   (see §5 — the task orchestrates; the worker parses).
 9. The browser polls `GET /documents/{id}` until `extraction_status`
    is `ready`, `partial`, or `failed`.
 
-### 4.2 Extraction (Recommended)
+### 4.2 Extraction (Founder-approved subprocess design, 2026-11-18)
 
 1. The background task loads the version row, sets
-   `extraction_status = "processing"`, and reads the stored bytes
-   through the storage backend (never from a client-supplied path).
-2. It calls the pure `parse_document()` function with a wall-clock
-   budget (Recommended: 60 seconds per document; document 02 §6).
-3. On success it writes one `document_pages` row per PDF page —
-   a DOCX version is a single row (page 1) containing the full
-   text, because a DOCX has no pages (document 03 §4.3) — sets
+   `extraction_status = "processing"`, and spawns the extraction
+   worker as an isolated child process (see §5), passing only the
+   stored file path and a temp output path. The worker has no
+   database access and receives no credentials.
+2. The worker runs the pure `parse_document()` function in its own
+   process and writes its result (page rows as JSON) to the temp
+   output path. The parent enforces the 60-second deadline
+   (SIGTERM to the worker's process group at expiry, SIGKILL after
+   a 5-second grace) and waits for (reaps) the child.
+3. On success (worker exits 0 and the result file is valid) the
+   parent writes one `document_pages` row per PDF page — a DOCX
+   version is a single row (page 1) containing the full text,
+   because a DOCX has no pages (document 03 §4.3) — sets
    `page_count` and `extraction_status = "ready"` (or `"partial"`
    if any page is empty/suspicious — document 03 §5), moves the
    contract to `ready`, and writes `document.extraction_completed`.
-4. On failure it sets `extraction_status = "failed"`, stores a short
-   error code (never the document text, never a stack trace) in
-   `extraction_metadata`, moves the contract to `failed`, and writes
-   `document.extraction_failed`. The stored original is kept, so the
-   user can retry extraction or re-upload.
+4. On failure (non-zero exit, signal death, timeout kill, or a
+   missing/invalid result file) the parent sets
+   `extraction_status = "failed"` and stores a short error code
+   (never the document text, never a stack trace) in
+   `extraction_metadata` — `EXTRACTION_TIMEOUT` for a deadline kill,
+   `WORKER_CRASHED` for other worker deaths, `PARSER_ERROR` for
+   parse failures — moves the contract to `failed`, and writes
+   `document.extraction_failed`. The stored original is kept, so
+   the user can retry extraction or re-upload. **An incomplete
+   extraction is never marked successful.**
 5. Partial failure is not possible by construction: page rows are
    written in one transaction with the status update. A crash
    mid-write rolls back; the version stays `processing` until the
-   startup reset (§5) marks it failed.
+   startup reset (§5) marks it failed. A killed worker's temp
+   files are removed by the parent's cleanup (§5).
 
 ### 4.3 Reading pages and downloading (Recommended)
 
@@ -204,20 +217,66 @@ post-M1 decision, per ARCHITECTURE.md §10.)
   `document.downloaded` audit event. No signed URLs and no direct
   storage URLs exist in M1.
 
-## 5. Synchronous vs. asynchronous extraction (Recommended)
+## 5. Synchronous vs. asynchronous extraction (Founder-approved, 2026-11-18)
 
-**Recommendation:** accept the upload synchronously (validation +
-store + version row, 202), then extract in a FastAPI `BackgroundTasks`
-task in the same process.
+**Approved design:** accept the upload synchronously (validation +
+store + version row, 202), then extract in an **isolated child
+process**. FastAPI `BackgroundTasks` is used for orchestration only
+(spawning and supervising the worker); document parsing itself
+happens outside the API process.
 
-Why this, and what it costs:
+Why a subprocess, and what it costs:
 
-- Extraction of a text PDF/DOCX within the M1 limits (≤10 MiB,
-  ≤100 pages) is a seconds-long CPU task. A durable queue (Celery,
-  RQ, arq) is a new system with its own broker, failure modes, and
-  hosting questions — disproportionate for a local-only single-user
-  M1, and ARCHITECTURE.md §10 already reserves the queue decision
-  for later.
+- A2 proved the 60-second budget **cannot be forcibly enforced
+  in-process**: a waiting thread's timeout only abandons waiting
+  (the worker kept running to completion), and a single
+  pathological page measured 9.8 seconds on its own. Forcible
+  interruption works only at a process boundary (demonstrated in
+  A2: subprocess `terminate()`, returncode -15). Cooperative
+  per-page checks are a secondary safeguard, not the enforcement
+  mechanism.
+- **Worker entry point (Recommended):** a small worker script
+  (e.g. `backend/app/workers/extract.py`, run as
+  `python -m app.workers.extract`) that takes an input path and an
+  output path as arguments, runs the pure `parse_document()`
+  function, and writes page rows as JSON to the output path. It
+  imports only the extraction module — no database access, no
+  settings, no credentials.
+- **Spawn and kill (Recommended):** the parent spawns the worker
+  with `subprocess.Popen(..., start_new_session=True)` so the
+  worker is its own process-group leader. On deadline the parent
+  sends SIGTERM to the whole process group, then SIGKILL after a
+  5-second grace (`extraction_worker_kill_grace_seconds`) if
+  anything survives, and waits for (reaps) the child — no zombies,
+  no abandoned workers.
+- **Isolation (Recommended):** the parent passes a minimal
+  environment (PATH + PYTHONPATH only — no `DATABASE_URL`, no
+  `LOCAL_AUTH_JWT_SECRET`, no other secret) and a dedicated temp
+  directory as the worker's only writable location; the worker's
+  only input is the stored file path. Isolation is by
+  construction (minimal env + no database code in the worker
+  module), not by OS sandboxing — M1 tests assert the spawned
+  environment carries no credential variables.
+- **Memory and output bounds (Recommended):** the worker's output
+  is bounded by the input caps (≤100 pages, ≤10 MiB input). A
+  per-worker RSS ceiling is applied with
+  `resource.setrlimit(RLIMIT_AS, ...)` in the child's preexec
+  (Recommended default 512 MB — a proposal to validate in M1; A2
+  measured ≤47 MB peak for in-cap inputs). Honestly stated:
+  RLIMIT_AS is an approximate ceiling on Linux, not a hard
+  guarantee; if the worker exceeds it, allocation fails and the
+  worker dies, which the parent treats as a crash (`failed`,
+  never successful).
+- **Cleanup (Recommended):** the parent removes the worker's temp
+  output directory in a `finally` block on completion, timeout,
+  and crash. The storage-sweep dry-run (document 02 §7) also
+  lists temp files older than 1 hour, so leftovers are visible
+  even if a code path misses one.
+- **Concurrency guard (Approved):** at most **2** worker processes
+  run at once (a semaphore in the ingestion service). A third
+  upload waits in `queued` until a slot frees. This bounds CPU/RAM
+  on the single local machine; the limit is a setting, not a
+  hardcoded constant.
 - The honest limitation is restart-safety: if the API process dies
   mid-extraction, the version row stays `processing` forever. M1
   closes that hole with a startup reset: on boot, any version stuck
@@ -228,12 +287,9 @@ Why this, and what it costs:
   `created_at` is the upload time and extraction starts within
   seconds of it, so it is the correct staleness clock.)
   (Recommended; the reset is a small, tested startup step, not a
-  background sweeper.)
-- Concurrency guard (Recommended): at most **2** extractions run at
-  once per API process (a semaphore in the ingestion service). A
-  third upload waits in `queued` until a slot frees. This bounds
-  CPU/RAM on the single local machine; the limit is a setting, not a
-  hardcoded constant.
+  background sweeper.) Worker death while the API is alive is
+  detected immediately by the parent (non-zero exit / signal), not
+  by this reset.
 - A durable queue becomes required — not optional — when any of
   these become true: multi-process/multi-host deployment, OCR
   (minutes-long jobs), or a founder requirement for
@@ -293,8 +349,10 @@ defaults; no secret has a real default):
 | `max_upload_bytes` | `10_485_760` (existing) | Keep; document 02 §1 |
 | `max_document_pages` | `100` (existing) | Keep; document 02 §1 |
 | `max_concurrent_uploads` | `2` | In-flight HTTP uploads per user (document 02 §1) |
-| `max_concurrent_extractions` | `2` | Extractions running at once per API process (§5) |
-| `extraction_timeout_seconds` | `60` | Wall-clock budget per document |
+| `max_concurrent_extractions` | `2` | Worker processes running at once (§5) |
+| `extraction_timeout_seconds` | `60` | Wall-clock budget per document, enforced by the parent on the worker process (§5) |
+| `extraction_worker_kill_grace_seconds` | `5` | Grace between SIGTERM and SIGKILL on timeout (§5) |
+| `extraction_worker_max_rss_mb` | `512` | Recommended; per-worker RSS ceiling via RLIMIT_AS (§5); validate in M1 |
 | `stale_processing_minutes` | `15` | Startup reset threshold (§5) |
 | `max_uploads_per_hour_per_user` | `10` | Upload rate limit (document 02 §6) |
 

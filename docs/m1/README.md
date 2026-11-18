@@ -76,9 +76,8 @@ The plan is written against the repository as it stands at commit
   `storage_bucket = "pactscope-documents"`,
   `max_upload_bytes = 10_485_760` (10 MiB),
   `max_document_pages = 100`. These are proposed M0 defaults; the
-  pilot limits are TBD (PRD OQ-03). Document 02 recommends keeping
-  both for M1 and records them as open founder decisions D-01/D-02
-  (document 09).
+  pilot limits are TBD (PRD OQ-03). **Founder-approved 2026-11-18
+  (D-01/D-02): keep both for M1.**
 - API: `GET /contracts` and `GET /contracts/{id}` are implemented and
   tenant-scoped. The upload endpoints exist only as proposals in
   `docs/API.md` §5. `POST /contracts` (create) is not implemented

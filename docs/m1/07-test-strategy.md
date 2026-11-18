@@ -102,9 +102,11 @@ met.
 | # | Criterion | Measurement |
 |---|---|---|
 | AC-37 | Extraction wall-clock per document is measured and reported by size class (≤20 pages, 21–100 pages). **Target:** p95 < 10 s for ≤20 pages, p95 < 60 s for 21–100 pages. Targets are to be validated, not promised; if missed, the M1 report says so and states the measured numbers. | Benchmark script (M1, §6) run on the documented VM; results recorded in the M1 report. |
-| AC-38 | Peak RSS during extraction of the largest fixture is measured and reported. No threshold is set in advance; the number informs the post-M1 worker decision. | Same benchmark run. |
-| AC-39 | The 60-second extraction timeout fires and marks the version `failed` (`EXTRACTION_TIMEOUT`). | Integration test with a stubbed slow parser. |
-| AC-40 | With 2 extractions running, a third upload waits in `queued` (does not start a third extraction). | Integration test with stubbed slow parsers and the semaphore. |
+| AC-38 | Peak RSS during extraction of the largest fixture is measured and reported, per worker process. No threshold is set in advance; the number informs whether the 512 MB RLIMIT_AS ceiling (document 01 §5) needs tuning. | Same benchmark run. |
+| AC-39 | The 60-second extraction timeout fires: the parent kills the worker (SIGTERM, then SIGKILL after the 5-second grace) and marks the version `failed` (`EXTRACTION_TIMEOUT`) — never successful. | Integration test with a stubbed slow worker; assert the worker process is gone and the version is `failed`. |
+| AC-40 | With 2 extraction workers running, a third upload waits in `queued` (does not start a third worker). | Integration test with stubbed slow workers and the semaphore. |
+| AC-44 | A worker that crashes (non-zero exit, signal death) marks its version `failed` (`WORKER_CRASHED`), writes no partial page rows, and leaves no orphan process. | Integration test with a worker stubbed to exit non-zero / die by signal; assert process table clean afterwards. |
+| AC-45 | Forced termination cleans up: after a timeout kill and after a worker crash, the worker's temp files are gone and no child process remains. | Integration test asserting temp-dir removal + no surviving child PIDs after each case. |
 
 ### 1.9 CI regression
 

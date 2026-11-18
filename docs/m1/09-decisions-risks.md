@@ -48,12 +48,17 @@ Decide before. Mapped PRD question.**
 
 ### D-03 — Concurrent upload / extraction / rate limits?
 
-- **Options:** (a) 2 concurrent extractions, 2 in-flight uploads
-  per user, 10 uploads/hour per user (document 01 §5, 02 §1). (b)
+- **Options:** (a) 2 concurrent extraction worker processes, 2 in-flight uploads per user, 10 uploads/hour per user (document 01 §5, 02 §1). (b)
   Higher limits — faster bulk testing, more CPU/RAM risk on one
   machine. (c) No rate limit — simplest, but no abuse bound.
 - **Recommendation:** (a). These are settings, not architecture;
   they can be tuned after measurement.
+- **Approved (founder, 2026-11-18):** (a). **ZIP ratio bound:**
+  founder-approved **100×** (A2 Decision 1, 2026-11-18) — the L4
+  10× bound rejected every legitimate DOCX (measured ~22×); the
+  other ZIP limits are unchanged (100 MiB total, 50 MiB/entry,
+  1,000 entries) and are enforced on actual decompressed bytes,
+  not only metadata.
 - **Decide before:** M1 step B3. **PRD:** OQ-03.
 
 ### D-04 — Extraction library stack (PDF + DOCX + signature detection)?
@@ -102,15 +107,20 @@ Decide before. Mapped PRD question.**
 - **Decide before:** M1 step B1. **PRD:** OQ-02 (final provider
   decision stays open for Gate 2).
 
-### D-07 — BackgroundTasks vs. a durable queue for extraction?
+### D-07 — Extraction execution: BackgroundTasks orchestration + subprocess workers, or a durable queue?
 
-- **Options:** (a) FastAPI `BackgroundTasks` + startup stale-job
-  reset (document 01 §5). Simple, restart-unsafe beyond the reset.
-  (b) Durable queue (arq/RQ/Celery + broker). Restart-proof, but a
+- **Options:** (a) FastAPI `BackgroundTasks` for orchestration +
+  isolated subprocess workers for parsing (document 01 §5). (b)
+  Durable queue (arq/RQ/Celery + broker). Restart-proof, but a
   new system with its own hosting and failure modes.
-- **Recommendation:** (a) for M1; (b) becomes required when
-  deployment goes multi-process, OCR arrives, or the founder
-  requires restart-proof jobs.
+- **Approved (founder, 2026-11-18):** (a) for M1 — parsing runs in
+  an isolated child process; the parent enforces the 60-second
+  deadline (SIGTERM to the process group, SIGKILL after a 5-second
+  grace), bounds concurrency to 2 workers, and cleans up temp files
+  and abandoned processes. A2 proved the budget cannot be forcibly
+  enforced in-process. (b) becomes required when deployment goes
+  multi-process, OCR arrives, or the founder requires restart-proof
+  jobs.
 - **Decide before:** M1 step C3.
 
 ### D-08 — Duplicate-upload behaviour (idempotent 200)?
@@ -168,11 +178,16 @@ Decide before. Mapped PRD question.**
 
 ### D-12 — Extraction timeout (60 s) and stale-job reset (15 min)?
 
-- **Options:** (a) 60 s timeout, 15 min stale threshold (documents
+- **Options:** (a) 60 s timeout enforced by the parent on the
+  subprocess worker, 15 min stale threshold (documents
   01 §5, 02 §1/§8). (b) Longer/shorter values — tunable after the
   M1 benchmark (document 07 §6) measures real extraction times.
-- **Recommendation:** (a) as starting values; treat the benchmark
-  as the evidence that confirms or changes them.
+- **Approved (founder, 2026-11-18):** (a) as starting values; treat
+  the benchmark as the evidence that confirms or changes them. The
+  timeout is parent-enforced on the worker process (SIGTERM, then
+  SIGKILL after 5 s); a timeout marks the version `failed`
+  (`EXTRACTION_TIMEOUT`) and never marks an incomplete extraction
+  successful.
 - **Decide before:** M1 step B3.
 
 ### D-13 — DOCX rendering: text view only in M1?
@@ -185,23 +200,23 @@ Decide before. Mapped PRD question.**
   page references, which the text view delivers.
 - **Decide before:** M1 step G1.
 
-### Decision log (status at L4 delivery)
+### Decision log (status at A3 — founder approvals 2026-11-18)
 
 | ID | Decision | Status |
 |---|---|---|
-| D-01 | 10 MiB file-size limit | Open — recommend keep |
-| D-02 | 100-page limit | Open — recommend keep |
-| D-03 | Concurrency / rate limits | Open — recommend (a) |
-| D-04 | Extraction library stack | Open — recommend pypdf 7.1.0 + python-docx 1.2.0; PyMuPDF excluded (AGPL) |
-| D-05 | Malware scanning deferred | Open — recommend defer (not-small) |
-| D-06 | Local storage only in M1 | Open — recommend (a) |
-| D-07 | BackgroundTasks vs queue | Open — recommend (a) |
-| D-08 | Duplicate handling | Open — recommend (a) |
-| D-09 | Viewer library | Open — recommend react-pdf 11.1.0 (fallback 10.5.0); DOCX text-only |
-| D-10 | Taxonomy/rubric reviewer | Open — recommend external reviewer |
-| D-11 | No delete endpoint in M1 | Open — recommend (a) |
-| D-12 | Timeout / stale-job values | Open — recommend (a) |
-| D-13 | DOCX text view only | Open — recommend (a) |
+| D-01 | 10 MiB file-size limit | **Approved** — keep (founder, 2026-11-18) |
+| D-02 | 100-page limit | **Approved** — keep (founder, 2026-11-18) |
+| D-03 | Concurrency / rate limits | **Approved** — (a); ZIP ratio 100× (founder, 2026-11-18) |
+| D-04 | Extraction library stack | **Approved** — pypdf 7.1.0 + python-docx 1.2.0; PyMuPDF excluded (AGPL); provisionally accepted, subject to A2 (passed) |
+| D-05 | Malware scanning deferred | **Approved** — defer (founder, 2026-11-18) |
+| D-06 | Local storage only in M1 | **Approved** — (a) (founder, 2026-11-18) |
+| D-07 | Extraction execution | **Approved** — BackgroundTasks orchestration + subprocess workers (founder, 2026-11-18) |
+| D-08 | Duplicate handling | **Approved** — (a) (founder, 2026-11-18) |
+| D-09 | Viewer library | **Approved** — react-pdf 11.1.0 (fallback 10.5.0); DOCX text-only; conditional on the `npm audit` (A3) |
+| D-10 | Taxonomy/rubric reviewer | Open — recommend external reviewer (deferred until M2 planning) |
+| D-11 | No delete endpoint in M1 | **Approved** — (a) (founder, 2026-11-18) |
+| D-12 | Timeout / stale-job values | **Approved** — (a); parent-enforced subprocess deadline (founder, 2026-11-18) |
+| D-13 | DOCX text view only | **Approved** — (a) (founder, 2026-11-18) |
 
 ## 2. Risk register
 
@@ -212,10 +227,10 @@ row says Founder.
 
 | ID | Risk | L | I | Mitigation in this package | Residual / owner |
 |---|---|---|---|---|---|
-| R-01 | Parser vulnerability in the chosen PDF/DOCX library (malicious file → code execution or crash) | M | H | Pin the library; check known CVEs at selection (document 03); run the parser only on validated files, inside the timeout and concurrency caps; keep the library current. | A parser 0-day is not fully mitigable in-process; post-M1 worker isolation (separate process) reduces the blast radius. Owner: agent (selection), Founder (AGPL call). |
+| R-01 | Parser vulnerability in the chosen PDF/DOCX library (malicious file → code execution or crash) | M | H | Pin the library; check known CVEs at selection (document 03); run the parser only on validated files, in an isolated worker process with no database access and no credentials, inside the parent-enforced timeout and concurrency caps; keep the library current. | A parser 0-day is not fully mitigable, but the worker process bounds the blast radius: no database access, no credentials, killable by the parent. Owner: agent (selection), Founder (AGPL call). |
 | R-02 | Malware in an uploaded file is not scanned in M1 | L* | H | Deferred explicitly (D-05); M1 is local-only, synthetic data only. | *Likelihood is low only because no outside user uploads in M1. Must be closed before any real-user upload. Owner: Founder. |
 | R-03 | Extraction fidelity loss (ligatures, hyphenation, tables, footnotes) makes page text subtly wrong | M | M | Gold-fixture exact-match measurement (document 07 §4); known acceptable differences documented, not hidden; per-page quality flags surface the gaps. | Some fidelity loss is inherent to text extraction; M2 segmentation must be evaluated against the same gold set. Owner: agent. |
-| R-04 | Per-task memory exhaustion (a crafted file balloons RAM) | M | M | Size/page/ZIP bounds + timeout + concurrency caps (document 02 §6). | No per-task RSS ceiling in-process in M1 (stated honestly in document 02 §6). Post-M1 worker process with cgroup/ulimit. Owner: agent (M1), Founder (worker decision). |
+| R-04 | Per-task memory exhaustion (a crafted file balloons RAM) | M | M | Size/page/ZIP bounds + parent-enforced timeout + concurrency caps (document 02 §6); per-worker RSS ceiling via RLIMIT_AS in the child's preexec (Recommended 512 MB). | RLIMIT_AS is an approximate ceiling on Linux, not a hard guarantee; if the worker exceeds it, allocation fails and the worker dies, which the parent treats as a crash. Owner: agent (M1). |
 | R-05 | Cross-tenant file access (a user reads another org's document) | L | H | Auth + membership on every endpoint; RLS on every row; no direct storage URLs; negative tests AC-20–AC-23. | None known if the tests pass. Owner: agent. |
 | R-06 | Disk exhaustion from repeated uploads | L | M | 10 MiB cap + rate limit; local disk is monitored by the developer in M1. | No per-org quota in M1 (D-11 covers deletion; a quota is post-M1). Owner: agent. |
 | R-07 | Stale `processing` versions confuse users after a crash | M | L | Startup reset to `failed` (`STALE_JOB`) + retry (document 02 §8). | A crash during the reset itself is vanishingly unlikely and self-heals on the next boot. Owner: agent. |

@@ -23,8 +23,8 @@ to start. No step below has been performed.
 | # | Step | Exit criterion |
 |---|---|---|
 | A1 | Read documents 01–07 and the current `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `SECURITY.md`, `TESTING.md`, `DESIGN.md`. Note anything that contradicts this package. | Contradictions listed in the M1 report (or "none"); package corrected before coding. |
-| A2 | **FOUNDER GATE — D-04/D-09.** Confirm the library stack from document 03 (PDF parser, DOCX parser, signature detection, viewer). If the founder picks a different option, update document 03 first. | Founder approval of the stack **and the D-05 malware-scanning decision** recorded in this chat. |
-| A3 | Add the approved libraries to `backend/pyproject.toml` (direct deps) and `backend/requirements.lock` (pinned), and the viewer library to `web/package.json` + `package-lock.json`. Follow RULES.md §3: license reviewed, maintenance confirmed, vulnerabilities checked, CPU/RAM assessed, versions pinned. | `pip install -r requirements.lock` and `npm ci` succeed from clean checkouts; no unpinned version. |
+| A2 | **FOUNDER GATE — D-04/D-09.** Confirm the library stack from document 03 (PDF parser, DOCX parser, signature detection, viewer). If the founder picks a different option, update document 03 first. | Founder approval of the stack **and the D-05 malware-scanning decision** recorded in this chat. **PASSED 2026-11-18** — A2 validation accepted; D-01–D-09 and D-11–D-13 approved; ZIP ratio corrected to 100× and subprocess extraction approved (see A3 note). |
+| A3 | Add the approved libraries to `backend/pyproject.toml` (direct deps) and `backend/requirements.lock` (pinned), and the viewer library to `web/package.json` + `package-lock.json`. Follow RULES.md §3: license reviewed, maintenance confirmed, vulnerabilities checked, CPU/RAM assessed, versions pinned. **A3 scope (founder, 2026-11-18):** run `npm audit` against the actual proposed tree + lockfile in an environment with working registry-audit access FIRST; pin only after the audit passes. Incorporate the approved 100× ZIP ratio and the subprocess extraction design (document 01 §5). Do not begin the upload/storage/extraction/viewer implementation in A3. | `npm audit` output recorded and reviewed (no unresolved high/critical findings); `pip install -r requirements.lock` and `npm ci` succeed from clean checkouts; no unpinned version. |
 | A4 | Record the dependency decision (why each library, license, version) in `docs/MEMORY.md` and document 03's decision table. | Decision table complete with versions and licenses. |
 
 ## Phase B — Backend: storage and validators
@@ -41,7 +41,7 @@ to start. No step below has been performed.
 |---|---|---|
 | C1 | Implement `POST /contracts` (create metadata) in `api/v1/contracts.py` + service + schema. M1 uploads need a contract to target. | API tests: create returns 201; cross-tenant create is scoped to the caller's organizations; validation errors use the envelope. |
 | C2 | Implement `services/ingestion.py`: upload orchestration in the document 02 §2 order, SHA-256, duplicate rule, version-number assignment under `FOR UPDATE` lock, compensating delete on failure, audit events. | Integration tests AC-03–AC-06, AC-27, AC-28. |
-| C3 | Implement `POST /contracts/{id}/documents` (202) and `GET /contracts/{id}/documents` in `api/v1/documents.py`. Wire `BackgroundTasks` extraction (document 01 §5) with the 2-slot semaphore. | API tests AC-01–AC-02 (upload path), AC-12–AC-17, AC-20, AC-23; concurrency test AC-40. |
+| C3 | Implement `POST /contracts/{id}/documents` (202) and `GET /contracts/{id}/documents` in `api/v1/documents.py`. Wire `BackgroundTasks` orchestration that spawns the extraction worker process (document 01 §5) with the 2-worker semaphore. | API tests AC-01–AC-02 (upload path), AC-12–AC-17, AC-20, AC-23; concurrency test AC-40. |
 | C4 | Implement the startup stale-job reset (document 02 §8). | Unit test AC-26. |
 
 ## Phase D — Backend: extraction, pages, download
@@ -49,7 +49,7 @@ to start. No step below has been performed.
 | # | Step | Exit criterion |
 |---|---|---|
 | D1 | Implement `services/extraction.py`: pure `parse_document()` per document 03 (page-aware text, normalization, quality flags, warnings, pipeline version). No I/O, no DB, no network in this module. | Unit tests AC-07–AC-11 on the gold fixtures; reproducibility test AC-09. |
-| D2 | Implement the extraction background task: load bytes via storage, run the parser under the 60 s budget, write page rows + status in one transaction, audit events, failure codes. | Integration tests AC-18, AC-19, AC-39; retry test AC-25. |
+| D2 | Implement the extraction worker + parent supervision: worker entry point (`app/workers/extract.py`, pure parse, JSON result file); parent spawn (own process group, minimal env with no credentials, RLIMIT_AS), 60 s deadline with SIGTERM then SIGKILL after the 5 s grace, reap + temp cleanup, failure codes (`EXTRACTION_TIMEOUT` / `WORKER_CRASHED` / `PARSER_ERROR`); page rows + status in one transaction, audit events. | Integration tests AC-18, AC-19, AC-39, AC-44, AC-45; retry test AC-25. |
 | D3 | Implement `GET /documents/{id}`, `GET /documents/{id}/pages` (paginated), `GET /documents/{id}/download` (authorized stream + audit event), and `POST /documents/{id}/retry-extraction`. | API tests AC-21, AC-22, AC-30, AC-32; download serves the exact uploaded bytes (hash check). |
 | D4 | Wire the contract status summary (`draft → uploaded → processing → ready | failed`) from the latest version. | Integration test: status follows the version through each transition. |
 
@@ -88,7 +88,7 @@ to start. No step below has been performed.
 | # | Step | Exit criterion |
 |---|---|---|
 | I1 | Run the complete gate from scratch: backend suite, ruff + format + mypy, frontend typecheck + lint + component tests, production build, Playwright suite, CI migration check. | Every check green; exact counts in the M1 report. |
-| I2 | Run the acceptance criteria AC-01–AC-43 and record each as pass/fail with its evidence (test name + output). Any failure is fixed or explicitly listed as an unresolved limitation — never silently dropped. | Acceptance table complete in the M1 report. |
+| I2 | Run the acceptance criteria AC-01–AC-45 and record each as pass/fail with its evidence (test name + output). Any failure is fixed or explicitly listed as an unresolved limitation — never silently dropped. | Acceptance table complete in the M1 report. |
 | I3 | Live smoke: start the API + web app, sign in with a seeded user, upload the gold PDF and DOCX, watch them reach `ready`, open the viewer, download the original, verify the hash. | Smoke steps recorded with observed results. |
 | I4 | **FOUNDER GATE — M1 completion.** Submit the M1 completion report (results, commit, CI run, unresolved items). Stop; do not begin M2. | Founder acceptance in this chat. |
 

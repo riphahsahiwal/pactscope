@@ -201,12 +201,12 @@ server-side in `services/validators.py`:
 |---|---|
 | File size | Hard cap at `max_upload_bytes` enforced on `Content-Length` and again on the received bytes (a mismatch aborts the upload). |
 | Page count | Hard cap at `max_document_pages`, checked at the probe before extraction. |
-| Extraction time | 60-second wall-clock budget per document; the task is cancelled on expiry and the version is marked `failed` (`EXTRACTION_TIMEOUT`). |
-| Concurrency | At most 2 extractions at once per API process (semaphore); further uploads wait in `queued`. |
-| Memory | The parser works from one in-memory copy of the stored bytes (≤10 MiB — the interface in document 01 §8 / document 03 §4.1); page text is written to the database page by page, not accumulated into one giant string. A per-document RSS ceiling is **not** enforced in M1 — it is a post-M1 hardening item (document 09, R-04) because reliable per-task memory limits need a worker process, not an in-process task. |
-| DOCX decompression | Before extracting, the ZIP is inspected: total uncompressed size ≤ 10× the file size and ≤ 100 MiB, entry count ≤ 1,000, no entry larger than 50 MiB. Exceeding any bound rejects the file. These numbers are Recommended; they are generous for real contracts and small enough to stop a bomb. |
+| Extraction time | 60-second wall-clock budget per document, enforced by the parent process on the extraction worker (SIGTERM to the worker's process group at expiry, SIGKILL after a 5-second grace); the version is marked `failed` (`EXTRACTION_TIMEOUT`). A timeout never marks an incomplete extraction successful (document 01 §5). |
+| Concurrency | At most 2 extraction worker processes at once (semaphore in the ingestion service); further uploads wait in `queued`. |
+| Memory | The worker process parses from one in-memory copy of the stored bytes (≤10 MiB); page text is written to the database page by page, not accumulated into one giant string. A per-worker RSS ceiling is enforced with RLIMIT_AS in the child's preexec (Recommended default 512 MB — validate in M1; A2 measured ≤47 MB peak for in-cap inputs). RLIMIT_AS is an approximate ceiling on Linux, not a hard guarantee: if the worker exceeds it, allocation fails and the worker dies, which the parent treats as a crash (`failed`, never successful). (Founder-approved subprocess design, 2026-11-18; document 09, R-04.) |
+| DOCX decompression | Before extracting, the ZIP is inspected AND decompressed under enforced limits: total uncompressed size ≤ 100× the file size and ≤ 100 MiB, entry count ≤ 1,000, no entry larger than 50 MiB. The limits are enforced on the actual decompressed bytes (streaming read with a running total), not only on ZIP metadata, which can lie. Exceeding any bound rejects the file. The 100× ratio is founder-approved (2026-11-18); legitimate DOCX files measure ~24× (A2 evidence) and the test bomb measured 1,015×. |
 | Disk | Storage lives on the same volume as the database in local development. No per-organization quota in M1 (single user, synthetic data). Disk-full behaviour is fail-closed: the write fails, the upload returns 500, no partial version row is created. A quota is a post-M1 decision (D-11). |
-| Parser CPU | The parser runs with the extraction timeout (§1) and the concurrency semaphore; a pathological file can burn one worker slot for at most 60 seconds. |
+| Parser CPU | The parser runs in an isolated worker process with the parent-enforced 60-second deadline (§1) and the concurrency bound; a pathological file can hold one worker slot for at most 60 seconds plus the 5-second kill grace, then the worker is killed. |
 
 ## 7. Error handling, retry rules, and cleanup (Recommended)
 
@@ -228,6 +228,11 @@ server-side in `services/validators.py`:
   orphans are visible even if a code path misses one. The sweep
   never deletes on its own in M1; deletion is a manual, reviewed
   action.
+- **Worker cleanup is the parent's job.** The parent removes the
+  worker's temp output directory in a `finally` block on completion,
+  timeout, and crash, and reaps the child process (no zombies, no
+  abandoned workers). The sweep above lists leftovers older than
+  1 hour if a code path misses one.
 - **Partial extraction never looks complete.** Page rows and the
   status update commit in one transaction; a crash leaves the
   version in `processing`, and the startup reset (§8) marks it
@@ -248,7 +253,10 @@ time and extraction starts within seconds of it, so it is the
 correct staleness clock.) It runs once per boot, touches
 only PactScope's own database (the same guards as the L3 backup
 tooling), and is covered by a test that seeds a stale row and boots
-the reset function. This is the whole of M1's answer to "the process
+the reset function. Worker death while the API is alive is detected
+immediately by the parent (non-zero exit / signal), not by this
+reset; the reset covers only the case where the API process itself
+died. This is the whole of M1's answer to "the process
 died mid-extraction" — no sweeper daemon, no queue.
 
 ## 9. Threat model (summary)
@@ -258,7 +266,7 @@ died mid-extraction" — no sweeper daemon, no queue.
 | Path traversal via filename | Filename never used as a path; opaque UUID keys (§4, §5) | None known |
 | Malicious file executed or rendered | Files are never executed; the viewer renders text/pages only; PDF JavaScript never runs (§3) | A parser vulnerability in the chosen library — mitigated by keeping the library pinned and current, and by the library review in document 03 |
 | ZIP bomb (DOCX) | Pre-extraction ZIP bounds (§6) | A bomb inside the allowed bounds is bounded by the extraction timeout |
-| Parser denial-of-service | Size, page, time, and concurrency caps (§1, §6) | One slot can be held ≤60 s; post-M1 worker isolation would remove even that |
+| Parser denial-of-service | Size, page, time, and concurrency caps (§1, §6); parsing runs in an isolated worker process the parent can kill | A pathological file can hold one worker slot for at most 60 s + 5 s grace; the worker has no database access and no credentials, so a parser compromise cannot reach the database |
 | Cross-tenant file access | Every download re-checks membership; RLS on the version row; no direct storage URLs (§5) | None known; negative tests required (document 07) |
 | Duplicate/overwrite confusion | Opaque per-version keys; immutable versions; duplicate rule is explicit (§5, document 01 §4.1) | None known |
 | Log/secret leakage | No document text, excerpt, token, or path in logs or audit metadata (RULES.md §5) | Requires the log-leak test in document 07 |

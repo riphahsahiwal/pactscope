@@ -4,9 +4,12 @@
 **Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
 (2026-11-17); Phase L2 complete (2026-11-18); Phase L3 complete
 (2026-11-18); Phase L4 (M1 planning, docs only) complete (2026-11-18);
-A2 validation submitted (2026-11-18) — awaiting founder approval;
+A2 validation submitted (2026-11-18) — **formally accepted**
+(2026-11-18); A3 (M1 step A3 only) authorized; A3 validation
+submitted (2026-11-18) — JS audit complete with findings submitted
+for founder review, dependency pins held pending his ruling.
 M1 not started — Gate 2 and M1 need separate founder approval.
-Do not continue M1 past A2.
+Do not continue M1 past A3.
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
 and security hardening verified (see §5); Phase L3 synthetic data and
@@ -126,8 +129,11 @@ and Phase L3 (synthetic data and local backup discipline) is complete
 (2026-11-18), and Phase L4 (M1 planning, docs only) is complete
 (2026-11-18).
 STOP — Gate 2 and M1 need separate founder approval.
-A2 validation submitted (2026-11-18) — awaiting founder approval.
-Do not continue M1 past A2.
+A2 validation formally accepted (2026-11-18). M1 Step A3 authorized
+only (2026-11-18). A3 validation submitted (2026-11-18) — the JS
+audit ran (19 findings, all pre-existing, none from react-pdf) and
+is submitted for founder review; dependency pins are held pending
+his ruling. Do not continue M1 past A3.
 
 M0 delivered, with evidence in the completion report
 (`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`):
@@ -197,8 +203,9 @@ Phase L4 delivered, with evidence in the Phase L4 report
    M1 architecture, secure upload/storage design, extraction design
    with a verified library comparison, database + migration 005
    proposal, UX/UI specifications, preliminary clause taxonomy and
-   risk rubric (drafts for M2–M5 only), test strategy with 43
-   measurable acceptance criteria, M1 execution checklist, and
+   risk rubric (drafts for M2–M5 only), test strategy with 45
+   measurable acceptance criteria (43 at L4; +2 for subprocess
+   worker crash and cleanup, AC-44/AC-45, added in A3), M1 execution checklist, and
    outstanding decisions + risk register (13 open decisions, 11 risks).
 2. Library research verified against primary sources on 18 Nov 2026:
    pypdf 7.1.0 (BSD-3-Clause) recommended for PDF extraction,
@@ -256,6 +263,46 @@ A2 validation submitted (2026-11-18), with evidence in the A2 report
 6. No code, migration, schema change, or new dependency in A2
    validation. Validation ran in scratch directories outside the
    repo; the repo tree is clean at commit 506c586.
+
+A3 validation submitted (2026-11-18), with evidence in the A3 report
+(`~/workspace/your_files/pactscope-a3-verification-report-2026-11-18.md`):
+
+1. Founder accepted A2 and authorized M1 Step A3 only (2026-11-18):
+   D-01–D-09 and D-11–D-13 approved, D-10 deferred; ZIP ratio bound
+   corrected to 100× (other ZIP limits unchanged, enforced on actual
+   decompressed bytes); extraction in a separate subprocess
+   (parent-enforced 60 s deadline, SIGTERM then SIGKILL, concurrency
+   2 workers, no DB credentials in workers); react-pdf 11.1.0
+   preferred conditionally on a successful `npm audit`.
+2. JS audit ran in GitHub Actions (the VM registry proxy denies the
+   audit endpoint) against the exact minimal-diff lockfile (repo web/
+   + react-pdf only; 20 packages added, 0 removed, 0 changed):
+   **19 vulnerabilities (2 moderate, 15 high, 2 critical)** — all in
+   pre-existing packages (vitest/tinypool/picomatch dev tooling;
+   next's nested postcss 8.4.31), zero from react-pdf 11.1.0 or
+   pdfjs-dist 6.5.438. All fixes are breaking majors only (vitest
+   5.1.0, next 16.4.6, eslint-config-next 14.2.35). Findings submitted
+   for founder review; dependency pins HELD pending his ruling.
+   Audit runs 44253542317 (first tree) and 44253924241 (exact
+   lockfile); audit branch deleted after capture; artifact upload
+   unavailable (account Actions artifact storage quota hit — the
+   audit record is the workflow log).
+3. Design docs updated for the approved decisions (100× ratio,
+   subprocess design, AC-44/AC-45 worker crash and cleanup, 45
+   acceptance criteria, D-07/D-12 rewritten, decision log marked
+   Approved). No code, migration, schema change, or new dependency
+   in the repo; migration 005 NOT applied.
+4. Python pins validated in scratch (fresh venv from the proposed
+   lockfile: pypdf 7.1.0, python-docx 1.2.0, python-magic 0.4.27,
+   reportlab 5.1.0 test-only, lxml 6.1.3, pillow 13.0.0): backend
+   suite 95/95, ruff check + format clean, mypy clean. Web tree
+   validated in scratch (exact minimal-diff tree): `npm ci` exit 0,
+   typecheck exit 0, lint exit 0, vitest 5/5, production build exit 0.
+   Proposed lockfiles are ready to land once the founder rules on
+   the JS findings.
+5. Stop at A3 — do not continue M1, do not apply migration 005, no
+   hosted resources, no PayableFix/CaseThread changes, $0,
+   synthetic-data-only.
 
 Phase L2 delivered, with evidence in the Phase L2 report
 (`~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`):
