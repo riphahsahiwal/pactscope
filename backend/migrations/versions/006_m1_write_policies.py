@@ -93,9 +93,7 @@ def _verify_policies(bind) -> None:
                 f"006 verification failed: policy {name} does not call private.is_member"
             )
         if "auth.is_member" in expr:
-            raise RuntimeError(
-                f"006 verification failed: policy {name} still calls auth.is_member"
-            )
+            raise RuntimeError(f"006 verification failed: policy {name} still calls auth.is_member")
 
 
 def upgrade() -> None:

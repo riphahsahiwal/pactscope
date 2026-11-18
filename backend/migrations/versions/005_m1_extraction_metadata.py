@@ -71,9 +71,7 @@ def _verify_policies(bind) -> None:
                 f"005 verification failed: policy {name} does not call private.is_member"
             )
         if "auth.is_member" in expr:
-            raise RuntimeError(
-                f"005 verification failed: policy {name} still calls auth.is_member"
-            )
+            raise RuntimeError(f"005 verification failed: policy {name} still calls auth.is_member")
 
 
 def upgrade() -> None:
@@ -110,8 +108,7 @@ def upgrade() -> None:
     # 2. The reproducibility record (metadata-only on PostgreSQL 16:
     #    NOT NULL with a constant default needs no table rewrite).
     op.execute(
-        "ALTER TABLE document_versions "
-        "ADD COLUMN extraction_metadata JSONB NOT NULL DEFAULT '{}';"
+        "ALTER TABLE document_versions ADD COLUMN extraction_metadata JSONB NOT NULL DEFAULT '{}';"
     )
     # 3. Pin the value sets. NOT VALID first, then VALIDATE, so the
     #    check runs without holding the table locked for writes.
@@ -122,8 +119,7 @@ def upgrade() -> None:
         "NOT VALID;"
     )
     op.execute(
-        "ALTER TABLE document_versions "
-        "VALIDATE CONSTRAINT ck_document_versions_extraction_status;"
+        "ALTER TABLE document_versions VALIDATE CONSTRAINT ck_document_versions_extraction_status;"
     )
     op.execute(
         "ALTER TABLE document_pages "
@@ -132,8 +128,7 @@ def upgrade() -> None:
         "NOT VALID;"
     )
     op.execute(
-        "ALTER TABLE document_pages "
-        "VALIDATE CONSTRAINT ck_document_pages_extraction_quality;"
+        "ALTER TABLE document_pages VALIDATE CONSTRAINT ck_document_pages_extraction_quality;"
     )
     # 4. Zero drift: the ten RLS policies must be exactly as 004 left them.
     _verify_policies(op.get_bind())
@@ -152,8 +147,7 @@ def downgrade() -> None:
             "mode); refusing to run offline."
         )
     op.execute(
-        "ALTER TABLE document_pages "
-        "DROP CONSTRAINT IF EXISTS ck_document_pages_extraction_quality;"
+        "ALTER TABLE document_pages DROP CONSTRAINT IF EXISTS ck_document_pages_extraction_quality;"
     )
     op.execute(
         "ALTER TABLE document_versions "
