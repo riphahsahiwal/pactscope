@@ -89,3 +89,39 @@ def test_app_role_cannot_create_tables():  # type: ignore[no-untyped-def]
                 cur.execute("CREATE TABLE security_hardening_probe (id integer)")
     finally:
         conn.close()
+
+
+def test_api_connection_is_least_privilege_app_role():  # type: ignore[no-untyped-def]
+    """Permanent regression guard (Phase L3): the connection the API
+    itself uses must be ``pactscope_app`` — never a superuser and never
+    a BYPASSRLS role.
+
+    This is the test the L2 finding needed. The migration fixture once
+    left ``DATABASE_URL`` on the superuser URL, so the whole API test
+    suite silently ran as ``postgres`` (RLS bypassed) while the
+    catalogue checks above still passed — they inspect the role, not
+    the connection the application actually uses. This test opens the
+    application's own engine (``get_engine()``, built from
+    ``DATABASE_URL`` exactly as the API does) and asserts the live
+    session's role and privileges. It fails if any future change makes
+    the application tests run under a privileged role again.
+    """
+    from sqlalchemy import text
+
+    from app.core.config import get_settings
+    from app.database.session import get_engine
+
+    get_settings.cache_clear()
+    engine = get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT current_user, rol.rolsuper, rol.rolbypassrls "
+                "FROM pg_roles rol WHERE rol.rolname = current_user"
+            )
+        ).first()
+    assert row is not None
+    current_user, is_super, bypass_rls = row
+    assert current_user == "pactscope_app", f"API connected as {current_user!r}, not pactscope_app"
+    assert is_super is False, "API connection is a superuser"
+    assert bypass_rls is False, "API connection has BYPASSRLS"

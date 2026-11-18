@@ -1,0 +1,27 @@
+SYNTHETIC FIXTURE — invented content for testing only; not a real contract.
+
+MUTUAL NON-DISCLOSURE AGREEMENT — PAGE 2 OF 3
+
+3. EXCLUSIONS
+3.1 The obligations in clause 2 do not apply to information that:
+(a) is or becomes public through no fault of the Recipient;
+(b) was already known to the Recipient before disclosure, as shown by
+its written records; (c) is received from a third party who is not
+under a confidentiality obligation; or (d) is independently developed
+by the Recipient without use of the Confidential Information.
+3.2 If the Recipient is required by law or a court to disclose
+Confidential Information, it shall give the Discloser prompt notice
+where lawful and shall disclose only the minimum required.
+
+4. RETURN AND DESTRUCTION
+4.1 On the Discloser's written request, the Recipient shall promptly
+return or destroy all copies of the Confidential Information, except
+one copy retained solely for legal compliance, which remains subject
+to this Agreement.
+4.2 The Recipient shall confirm destruction in writing within 10
+business days of the request.
+
+5. NO LICENCE
+5.1 Nothing in this Agreement grants any licence or right in any
+intellectual property. All Confidential Information remains the
+property of the Discloser.

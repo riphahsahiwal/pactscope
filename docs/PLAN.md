@@ -2,11 +2,13 @@
 
 **Baseline date:** 17 November 2026  
 **Current phase:** M0 Gate 1 complete (2026-11-17); Phase L1 complete
-(2026-11-17); Phase L2 complete (2026-11-18); M1 not started — Gate 2
-and M1 need separate founder approval.
+(2026-11-17); Phase L2 complete (2026-11-18); Phase L3 complete
+(2026-11-18); M1 not started — Gate 2 and M1 need separate founder
+approval.
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
-and security hardening verified (see §5).
+and security hardening verified (see §5); Phase L3 synthetic data and
+local backup discipline verified (see §5).
 No Phase 1+ feature is marked complete.
 
 ## 1. Delivery strategy
@@ -116,9 +118,11 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 ## 5. Active task and next steps
 
 **Active phase:** M0 Gate 1 is complete (2026-11-17), Phase L1
-(migration compatibility verification) is complete (2026-11-17), and
-Phase L2 (identity and security hardening) is complete (2026-11-18).
-STOP — L3, L4, Gate 2 and M1 need separate founder approval.
+(migration compatibility verification) is complete (2026-11-17),
+Phase L2 (identity and security hardening) is complete (2026-11-18),
+and Phase L3 (synthetic data and local backup discipline) is complete
+(2026-11-18).
+STOP — L4, Gate 2 and M1 need separate founder approval.
 Do not begin them.
 
 M0 delivered, with evidence in the completion report
@@ -154,10 +158,33 @@ Phase L1 delivered, with evidence in the Phase L1 report
    the privileges of the querying user; the SECURITY DEFINER helper
    is the mechanism.
 
-Next (only on founder approval): L3 (synthetic data + local backup
-discipline), then L4; Gate 2 (hosted Supabase project/auth/storage)
-remains deferred under decision P0-E; then M1 (upload-to-page-viewer
-vertical slice).
+Next (only on founder approval): L4 (M1 planning, docs only); Gate 2
+(hosted Supabase project/auth/storage) remains deferred under
+decision P0-E; then M1 (upload-to-page-viewer vertical slice).
+
+Phase L3 delivered, with evidence in the Phase L3 report
+(`~/workspace/your_files/pactscope-l3-completion-report-2026-11-18.md`):
+
+1. Synthetic corpus (3 organisations, 4 users, 3 contracts, 5
+   versions, 19 pages, 11 audit events): NDA, master services
+   agreement, supply agreement; deterministic ids, idempotent seed,
+   SHA-256 manifest, tenant isolation verified over corpus data.
+2. Retention: 30-day cleanup for temporary synthetic records, baseline
+   fixtures always preserved, dry-run by default, guarded to
+   PactScope databases only (name pattern + live schema-marker probe).
+3. Local backup/restore drill, three domains reported separately:
+   (A) `pg_dump` restore into a scratch database — migration version,
+   counts, and tenant isolation verified; (B) auth users recreated
+   from the seed sources after deleting the restored copy's users, a
+   recreated user authenticates and sees only its own organisation;
+   (C) corpus fixtures verified by SHA-256, missing/corrupted
+   reported. Backups in gitignored `backups/`, max 30 days / 10 files,
+   no credentials in any report or log.
+4. Permanent regression test (L3-5): the API's own engine connection
+   is asserted to be `pactscope_app` with neither superuser nor
+   `BYPASSRLS` — the test the L2 fixture flaw needed.
+   Backend suite 95/95, frontend 5/5, Playwright 4/4. No migration in
+   L3; no new dependency.
 
 Phase L2 delivered, with evidence in the Phase L2 report
 (`~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`):

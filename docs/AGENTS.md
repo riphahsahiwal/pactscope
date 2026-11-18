@@ -69,6 +69,7 @@ If a command or script does not exist, say so and add/configure it as part of th
 | `backend/app/services/` | Parsing, segmentation, retrieval, risk, graph, evidence, reports |
 | `backend/app/workers/` | Background jobs and orchestration |
 | `backend/app/ml/` | Feature extraction, classifiers, evaluation adapters |
+| `backend/app/seed/` | Synthetic corpus, retention, backup/restore tooling (dev/test only; never imported by request-handling code) |
 | `research/` | Dataset provenance, annotations, experiments, evaluation |
 | `docs/` | Project specifications and decisions |
 

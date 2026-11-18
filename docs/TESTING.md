@@ -56,6 +56,9 @@ backend/tests/
 │   ├── test_supabase_jwt.py              # ES256 verifier matrix vs mock JWKS (L2)
 │   ├── test_negative_identity.py         # forged/cross-tenant/leakage battery (L2)
 │   ├── _jwks_mock.py                     # mock JWKS endpoint + ES256 key helpers (L2)
+│   ├── test_corpus.py                    # synthetic corpus: manifest, idempotency, isolation (L3)
+│   ├── test_retention.py                 # 30-day cleanup, baseline preserved, guards (L3)
+│   ├── test_backup_restore.py            # Domains A/B/C + guards + pruning (L3)
 │   ├── test_contract_repository.py       # M1+
 │   └── test_storage_access.py            # Gate 2+
 └── api/

@@ -1,0 +1,24 @@
+SYNTHETIC FIXTURE — invented content for testing only; not a real contract.
+
+MASTER SERVICES AGREEMENT — PAGE 4 OF 5
+
+7. INDEMNITY AND INTELLECTUAL PROPERTY
+7.1 The Supplier shall indemnify the Customer against any claim that
+the Services infringe a third party's intellectual property rights,
+provided the Customer gives prompt notice and sole control of the
+defence to the Supplier.
+7.2 All intellectual property in materials created by the Supplier
+specifically for the Customer belongs to the Customer on payment of
+the relevant fees. The Supplier retains ownership of its pre-existing
+materials and grants the Customer a licence to use them for the
+Services.
+7.3 Neither party shall use the other's trade marks without written
+consent.
+
+8. TERM AND TERMINATION
+8.1 This Agreement starts on the Effective Date and continues for an
+initial term of 24 months, then renews automatically for successive
+12-month periods unless either party gives 90 days' written notice.
+8.2 Either party may terminate immediately if the other commits a
+material breach that is not remedied within 30 days of written
+notice, or becomes insolvent.

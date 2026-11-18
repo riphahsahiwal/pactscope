@@ -50,6 +50,30 @@ Verify the PayableFix cluster is untouched afterwards
 (`pg_controldata` on its data directory still shows a clean shutdown
 state, or its services still respond on :5432/:8000/:3000).
 
+### 0.2a Local data tooling (Phase L3)
+
+All of these refuse non-local, non-PactScope targets (see
+`app/seed/guards.py`); they can never touch PayableFix or CaseThread.
+
+```bash
+# Synthetic corpus (3 orgs, 3 contracts, 19 pages): verify + seed dev
+backend/.venv/bin/python scripts/seed-corpus.py seed
+backend/.venv/bin/python scripts/seed-corpus.py verify     # hash-check fixtures
+backend/.venv/bin/python scripts/seed-corpus.py generate   # regenerate fixtures + manifest
+
+# Retention: 30-day cleanup of temporary synthetic records (dry-run by default)
+backend/.venv/bin/python scripts/retention.py              # dry run
+backend/.venv/bin/python scripts/retention.py --apply      # actually delete
+
+# Backup (Domain A): pg_dump into gitignored backups/ (max 30 days / 10 files)
+backend/.venv/bin/python scripts/backup.py --db pactscope_dev --purpose daily
+
+# Restore drill (Domains A/B/C) into a scratch database
+backend/.venv/bin/python scripts/restore.py \
+  --dump backups/pactscope-pactscope_dev-<stamp>-daily.dump \
+  --target pactscope_restore_drill --domain all
+```
+
 ### 0.3 Run
 
 ```bash
@@ -88,10 +112,18 @@ make db-migrate DB=test   # migrations on the test DB
   under the project, never `/tmp`.
 - A VM replacement can remove the PostgreSQL 16 binaries and the
   `postgres` OS user while the data directory survives. Reinstall
-  with apt (`postgresql-16`, `postgresql-16-pgvector`) and restart the
-  cluster with `scripts/db-start.sh`; the data directory is not
-  affected. This happened during M0 (2026-11-17) and is the documented
-  recovery path.
+  with apt (`apt-get update && apt-get install -y postgresql-16
+  postgresql-16-pgvector` — the update matters: a stale apt index
+  reports "Unable to locate package") and restart the cluster with
+  `scripts/db-start.sh`; the data directory is not affected. This
+  happened during M0 (2026-11-17) and again at the start of L3
+  (2026-11-18). A durable fallback exists in the `pgserver` Python
+  package (`~/.local/lib/python3.12/site-packages/pgserver/pginstall/bin/`,
+  pg_dump 16.2 works from there); the `~/workspace/postgres/pgsql`
+  copy does NOT work (its binaries expect hashed libpq sonames from
+  the pgserver install). Tooling that shells out to pg_dump/pg_restore
+  must resolve the binary robustly (PATH → /usr/lib/postgresql/16/bin
+  → pgserver pginstall); see `app/seed/guards.py::find_pg_bin`.
 - `psql` does not accept the SQLAlchemy `postgresql+psycopg://` scheme;
   strip `+psycopg` for CLI checks. `psql -h <socket-dir>` defaults to
   port 5432 — always pass `-p 5433` for PactScope.

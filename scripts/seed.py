@@ -20,15 +20,9 @@ import os
 import sys
 from pathlib import Path
 
-# Fixed synthetic identities (distinct from the test fixtures in
-# backend/tests/conftest.py, which use the 11111111/22222222 range).
-ORG_ID = "33333333-3333-3333-3333-333333333333"
-USER_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
-CONTRACT_ID = "c0ffee00-0000-4000-8000-0000000000e1"
-ORG_NAME = "Synthetic Review Org"
-ORG_SLUG = "synthetic-review-org"
-USER_EMAIL = "synthetic-reviewer@example.invalid"
-CONTRACT_TITLE = "Synthetic Service Agreement (seed)"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+from app.seed.baseline import DEV_CONTRACT_ID, DEV_ORG_ID, seed_dev_baseline  # noqa: E402
 
 
 def load_env() -> dict[str, str]:
@@ -65,33 +59,11 @@ def main() -> int:
     import psycopg
 
     with psycopg.connect(target, autocommit=True) as conn:
+        seed_dev_baseline(conn)
         with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO auth.users (id, email) VALUES (%s, %s) "
-                "ON CONFLICT (id) DO NOTHING",
-                (USER_ID, USER_EMAIL),
-            )
-            cur.execute(
-                "INSERT INTO organizations (id, name, slug) VALUES (%s, %s, %s) "
-                "ON CONFLICT (id) DO NOTHING",
-                (ORG_ID, ORG_NAME, ORG_SLUG),
-            )
-            cur.execute(
-                "INSERT INTO organization_members "
-                "(organization_id, user_id, role) VALUES (%s, %s, 'reviewer') "
-                "ON CONFLICT (organization_id, user_id) DO NOTHING",
-                (ORG_ID, USER_ID),
-            )
-            cur.execute(
-                "INSERT INTO contracts "
-                "(id, organization_id, title, contract_type, status) "
-                "VALUES (%s, %s, %s, 'service_agreement', 'draft') "
-                "ON CONFLICT (id) DO NOTHING",
-                (CONTRACT_ID, ORG_ID, CONTRACT_TITLE),
-            )
-            cur.execute("SELECT count(*) FROM organizations WHERE id = %s", (ORG_ID,))
+            cur.execute("SELECT count(*) FROM organizations WHERE id = %s", (DEV_ORG_ID,))
             orgs = cur.fetchone()[0]
-            cur.execute("SELECT count(*) FROM contracts WHERE id = %s", (CONTRACT_ID,))
+            cur.execute("SELECT count(*) FROM contracts WHERE id = %s", (DEV_CONTRACT_ID,))
             contracts = cur.fetchone()[0]
     print(
         f"Seeded pactscope_dev: {orgs} synthetic org, 1 synthetic user, "

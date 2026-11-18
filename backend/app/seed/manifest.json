@@ -1,0 +1,291 @@
+{
+  "corpus": "pactscope-synthetic-corpus",
+  "version": 1,
+  "storage_bucket": "pactscope-corpus",
+  "organizations": [
+    {
+      "key": "meridian",
+      "id": "56e8df52-7583-59e0-a549-c7f6c82c959f",
+      "name": "Meridian Fabricators Ltd",
+      "slug": "meridian-fabricators"
+    },
+    {
+      "key": "northwind",
+      "id": "19c16cda-c1e0-5f60-bf5c-47feffdbe446",
+      "name": "Northwind Trading Co",
+      "slug": "northwind-trading"
+    },
+    {
+      "key": "bluepeak",
+      "id": "f6bba7e8-2cd8-5895-b78d-8bcfcddbaeb7",
+      "name": "BluePeak Logistics Ltd",
+      "slug": "bluepeak-logistics"
+    }
+  ],
+  "users": [
+    {
+      "key": "meridian-owner",
+      "id": "26a8bb36-d5f4-5492-8b59-342002a11f66",
+      "email": "synthetic-operator-a@example.invalid",
+      "org": "meridian",
+      "role": "owner"
+    },
+    {
+      "key": "meridian-reviewer",
+      "id": "760bbe55-c862-5149-8eb6-cac5fa36f110",
+      "email": "synthetic-reviewer-meridian@example.invalid",
+      "org": "meridian",
+      "role": "reviewer"
+    },
+    {
+      "key": "northwind-owner",
+      "id": "b2fbfac5-f7f6-5bed-a1a4-1c81008c79e4",
+      "email": "synthetic-operator-b@example.invalid",
+      "org": "northwind",
+      "role": "owner"
+    },
+    {
+      "key": "bluepeak-owner",
+      "id": "d9abc3a4-7197-5388-9d78-8ea4e9e4b4fe",
+      "email": "synthetic-operator-c@example.invalid",
+      "org": "bluepeak",
+      "role": "owner"
+    }
+  ],
+  "contracts": [
+    {
+      "key": "mutual-nda",
+      "id": "df2fe202-37b0-545c-9b43-c290d1c68cbc",
+      "organization": "meridian",
+      "title": "Mutual Non-Disclosure Agreement",
+      "contract_type": "nda",
+      "counterparty": "Northwind Trading Co",
+      "governing_law": "England and Wales",
+      "status": "ready",
+      "versions": [
+        {
+          "number": 1,
+          "id": "41aabb1c-200f-583a-8d38-9f6390c133a8",
+          "page_keys": [
+            "nda-v1-p1",
+            "nda-v1-p2",
+            "nda-v1-p3"
+          ],
+          "page_count": 3,
+          "sha256": "08db90038c477ff61bec044afc0fcd0d9ba9a4a56c3afe1c2383d826f4633ada",
+          "file_size_bytes": 3505,
+          "storage_object_key": "corpus/mutual-nda/v1.txt",
+          "extraction_status": "complete"
+        },
+        {
+          "number": 2,
+          "id": "2ab7bda1-5ab1-5838-9550-360a1a59e748",
+          "page_keys": [
+            "nda-v2-p1",
+            "nda-v2-p2",
+            "nda-v2-p3"
+          ],
+          "page_count": 3,
+          "sha256": "2cf1aab6a5036c6e8be43fbe0e2dd451adb121a1e7f04bd9c24aa284ef603bd2",
+          "file_size_bytes": 3577,
+          "storage_object_key": "corpus/mutual-nda/v2.txt",
+          "extraction_status": "complete"
+        }
+      ]
+    },
+    {
+      "key": "master-services",
+      "id": "96ddde89-24a8-56d2-a5f6-5e6777471c00",
+      "organization": "northwind",
+      "title": "Master Services Agreement",
+      "contract_type": "service_agreement",
+      "counterparty": "Meridian Fabricators Ltd",
+      "governing_law": "England and Wales",
+      "status": "ready",
+      "versions": [
+        {
+          "number": 1,
+          "id": "c855293a-d9b4-5528-b81f-d2a3e7f607e9",
+          "page_keys": [
+            "msa-v1-p1",
+            "msa-v1-p2",
+            "msa-v1-p3",
+            "msa-v1-p4",
+            "msa-v1-p5"
+          ],
+          "page_count": 5,
+          "sha256": "282301c78c5d419af6bb9f3b488374beb07c2c79cfc08925b945ab1212246141",
+          "file_size_bytes": 5219,
+          "storage_object_key": "corpus/master-services/v1.txt",
+          "extraction_status": "complete"
+        }
+      ]
+    },
+    {
+      "key": "supply-agreement",
+      "id": "566bdb77-ccd4-5b1f-962b-26854512d641",
+      "organization": "bluepeak",
+      "title": "Supply Agreement",
+      "contract_type": "supply_agreement",
+      "counterparty": "Northwind Trading Co",
+      "governing_law": "Singapore",
+      "status": "processing",
+      "versions": [
+        {
+          "number": 1,
+          "id": "1d1d5ae2-48eb-5a9b-ad58-a696d37c19a5",
+          "page_keys": [
+            "supply-v1-p1",
+            "supply-v1-p2",
+            "supply-v1-p3",
+            "supply-v1-p4"
+          ],
+          "page_count": 4,
+          "sha256": "55b5bcbcde9f00dead581ac2166748b0953f9afcb8c9570237283fff390562c7",
+          "file_size_bytes": 3583,
+          "storage_object_key": "corpus/supply-agreement/v1.txt",
+          "extraction_status": "complete"
+        },
+        {
+          "number": 2,
+          "id": "fc89f83e-61da-5d80-8b4d-e5ebb413377e",
+          "page_keys": [
+            "supply-v2-p1",
+            "supply-v2-p2",
+            "supply-v2-p3",
+            "supply-v2-p4"
+          ],
+          "page_count": 4,
+          "sha256": "0e13bc276caaf06520f6139a7e92a66262c3111cbcea3547f2be2dc79c36831b",
+          "file_size_bytes": 3631,
+          "storage_object_key": "corpus/supply-agreement/v2.txt",
+          "extraction_status": "pending"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "msa/v1/page-1.txt",
+      "page_key": "msa-v1-p1",
+      "sha256": "73f841f8b980eb4dd1527e593e6ea0e945ab09674f07f0efbbba107102d0f5bb",
+      "bytes": 1079
+    },
+    {
+      "path": "msa/v1/page-2.txt",
+      "page_key": "msa-v1-p2",
+      "sha256": "e1f27a83100c242523e7a984bfc64322ab0cf183e6a2f7547338e5583e0d0064",
+      "bytes": 1063
+    },
+    {
+      "path": "msa/v1/page-3.txt",
+      "page_key": "msa-v1-p3",
+      "sha256": "ff1843fcfff2998c2b6f083dfff5c4193b92968b551876bbc1ffbcef0161004c",
+      "bytes": 959
+    },
+    {
+      "path": "msa/v1/page-4.txt",
+      "page_key": "msa-v1-p4",
+      "sha256": "8e826013c32ecf5971e4817e61883f3db68f4d9fa8dbc9c1f16415738415a9e2",
+      "bytes": 1134
+    },
+    {
+      "path": "msa/v1/page-5.txt",
+      "page_key": "msa-v1-p5",
+      "sha256": "2b39f6f0efd730ccb19c431d5563ed0c60e8c12523624b1a998ad8982ca89486",
+      "bytes": 984
+    },
+    {
+      "path": "nda/v1/page-1.txt",
+      "page_key": "nda-v1-p1",
+      "sha256": "39261a8ce6ba993508044569371efa114e24eaa380a59ca5e8dd3c2c5fdd6c12",
+      "bytes": 1270
+    },
+    {
+      "path": "nda/v1/page-2.txt",
+      "page_key": "nda-v1-p2",
+      "sha256": "237fbaa56c2b1c480384d14f3e45864eff85d8064a142e63e6e9567603714d82",
+      "bytes": 1246
+    },
+    {
+      "path": "nda/v1/page-3.txt",
+      "page_key": "nda-v1-p3",
+      "sha256": "ce27246f8329db26dfe1ea9adc0bf19fa223fe284dfa00469266d56021e7da3b",
+      "bytes": 989
+    },
+    {
+      "path": "nda/v2/page-1.txt",
+      "page_key": "nda-v2-p1",
+      "sha256": "5e3752aeb5ba0897e7a90ceca02fc69f75dd8ec06edb6647f2179936de2767c2",
+      "bytes": 1318
+    },
+    {
+      "path": "nda/v2/page-2.txt",
+      "page_key": "nda-v2-p2",
+      "sha256": "5a9ccc482443cb940b1aa72890181b4c537399c308c0d1c008a6af041b8385e8",
+      "bytes": 1258
+    },
+    {
+      "path": "nda/v2/page-3.txt",
+      "page_key": "nda-v2-p3",
+      "sha256": "056a2e6822f20d6f02d8347ea0abe1946693973aa3aeac641d293817f78606f0",
+      "bytes": 1001
+    },
+    {
+      "path": "supply/v1/page-1.txt",
+      "page_key": "supply-v1-p1",
+      "sha256": "52b5cfef5b2bc44fc1af14b3af8f46a416ccb9d5653fe888bbf9f6c0132f6288",
+      "bytes": 898
+    },
+    {
+      "path": "supply/v1/page-2.txt",
+      "page_key": "supply-v1-p2",
+      "sha256": "550b2827811354c05ac62a5e060506529f1d7b34ae0bdfb30dbd680dc8b6eace",
+      "bytes": 922
+    },
+    {
+      "path": "supply/v1/page-3.txt",
+      "page_key": "supply-v1-p3",
+      "sha256": "79b16f38e05d7e17602d11b75507c427e69ecc929cb05d3600252a662c4f1b10",
+      "bytes": 829
+    },
+    {
+      "path": "supply/v1/page-4.txt",
+      "page_key": "supply-v1-p4",
+      "sha256": "e33ac3ce7b5314435b70bcbe77512af78bb89fc37b0eb720e99ee93a76e0edd1",
+      "bytes": 934
+    },
+    {
+      "path": "supply/v2/page-1.txt",
+      "page_key": "supply-v2-p1",
+      "sha256": "1543eb99e37fb9af330d97c932f79da57a2f4a9854ad62a109905aa08bec5763",
+      "bytes": 910
+    },
+    {
+      "path": "supply/v2/page-2.txt",
+      "page_key": "supply-v2-p2",
+      "sha256": "2e8bac835ca12181a25d404340fa7af34e52e4acc794f3919b1b6ab90c50d502",
+      "bytes": 934
+    },
+    {
+      "path": "supply/v2/page-3.txt",
+      "page_key": "supply-v2-p3",
+      "sha256": "5c2dcf32553f5fb5ac9fa71af734f2e08651a96ab9d117d6f34c89eb0ccbb05a",
+      "bytes": 841
+    },
+    {
+      "path": "supply/v2/page-4.txt",
+      "page_key": "supply-v2-p4",
+      "sha256": "6aa31a93257629ac0c18ce0ca866dd0ce69f2936afb5b38ee540592f258a8935",
+      "bytes": 946
+    }
+  ],
+  "counts": {
+    "organizations": 3,
+    "users": 4,
+    "contracts": 3,
+    "versions": 5,
+    "pages": 19,
+    "audit_events": 11
+  }
+}

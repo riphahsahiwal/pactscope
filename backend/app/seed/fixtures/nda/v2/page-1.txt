@@ -1,0 +1,27 @@
+SYNTHETIC FIXTURE — invented content for testing only; not a real contract.
+
+MUTUAL NON-DISCLOSURE AGREEMENT — PAGE 1 OF 3 (VERSION 2)
+
+1. DEFINITIONS
+1.1 "Confidential Information" means all information disclosed by one
+party ("Discloser") to the other ("Recipient") in connection with the
+proposed supply of precision components, whether in writing, orally,
+or by inspection, and marked or identified as confidential at the time
+of disclosure.
+1.2 "Representatives" means the Recipient's directors, employees, and
+professional advisers who need to know the Confidential Information
+for the Purpose.
+1.3 "Purpose" means evaluating a possible commercial relationship
+between the parties, including any pilot production run.
+
+2. CONFIDENTIALITY OBLIGATIONS
+2.1 The Recipient shall keep the Confidential Information strictly
+confidential and shall not disclose it to any person other than its
+Representatives.
+2.2 The Recipient shall use the Confidential Information only for the
+Purpose and shall protect it with at least the same care as it uses
+for its own confidential information, and in any event with reasonable
+care.
+2.3 The Recipient shall ensure each Representative is bound by
+confidentiality obligations no less strict than those in this
+Agreement and is made aware that the information is confidential.

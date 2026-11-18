@@ -284,7 +284,7 @@ Do not operate both as competing migration histories. Commit migration files. Ne
 
 ## 9. Retention, deletion, backups, and privacy
 
-Retention duration, legal hold, account/organization deletion, backup retention, and data residency are **TBD**. Before real client use:
+Retention duration, legal hold, account/organization deletion, backup retention, and data residency for **real client data** are **TBD**. Before real client use:
 
 - define retention by data class (original files, extracted text, derived findings, reports, audit events, logs, backups);
 - implement authorized deletion of database rows and object-storage keys;
@@ -295,6 +295,40 @@ Retention duration, legal hold, account/organization deletion, backup retention,
 - perform and document a restore drill;
 - obtain appropriate privacy/legal review for intended markets.
 
+**Local synthetic data (Phase L3, 2026-11-18) — decided and implemented:**
+
+- Baseline seed fixtures (dev seed + synthetic corpus) are preserved
+  forever; retention never deletes a baseline record.
+- Temporary synthetic test records older than 30 days are deleted by
+  `scripts/retention.py` (dry-run by default; `--apply` to delete).
+  Cleanup runs only against a PactScope database (name pattern + live
+  schema-marker probe) and can never touch PayableFix or CaseThread.
+- Local backups live in `backups/` (gitignored), at most 30 days and
+  10 files, each verified immediately (`pg_restore --list` + SHA-256
+  manifest). No credential ever appears in a backup report or log.
+- The local restore drill covers three domains separately: (A) the
+  application database via `pg_dump` into a scratch database,
+  (B) local authentication recreated from the seed sources (the drill
+  deletes the restored copy's auth users first, proving the
+  recreation path — the hosted equivalent, where Auth is not in a
+  dump), and (C) the corpus fixture files verified by SHA-256.
+  This is a local equivalent only; it does not establish recovery of
+  real Supabase Auth or Storage.
+
 ## 10. Seed data
 
 Use synthetic organizations, users, and contracts only. Seed taxonomy/risk/relationship definitions only after the initial schema is approved. Never seed actual client contracts, secrets, production identities, or restricted dataset content. Keep seed scripts idempotent and development-only.
+
+**Synthetic corpus (Phase L3, 2026-11-18):** `backend/app/seed/corpus.py`
+defines 3 synthetic organisations, 4 synthetic users, and 3 contracts
+— an NDA (3 pages, 2 versions), a master services agreement (5 pages,
+1 version), a supply agreement (4 pages, 2 versions) — 19 pages in
+total, with document versions (page counts, SHA-256, file sizes,
+statuses) and 11 audit events. Page texts live in
+`backend/app/seed/corpus_texts.py` (single source of truth, every page
+headed with the synthetic notice); the fixture files under
+`backend/app/seed/fixtures/` and `manifest.json` are materialised from
+them by `scripts/seed-corpus.py generate` and verified by SHA-256
+before seeding. Record ids are deterministic (`uuid5` over a fixed
+namespace), so seeding is idempotent. No upload, extraction, clause
+classification, or risk analysis is implemented in L3.

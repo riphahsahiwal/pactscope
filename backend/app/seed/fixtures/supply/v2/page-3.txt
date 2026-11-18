@@ -1,0 +1,20 @@
+SYNTHETIC FIXTURE — invented content for testing only; not a real contract.
+
+SUPPLY AGREEMENT — PAGE 3 OF 4 (VERSION 2)
+
+5. WARRANTIES
+5.1 The Supplier warrants that the Products conform to Schedule 1,
+are of satisfactory quality, and are free from material defects in
+materials and workmanship for 12 months from delivery.
+5.2 The Customer's sole remedy for a breach of clause 5.1 is repair,
+replacement, or a refund of the price of the affected Products, at
+the Supplier's option.
+
+6. LIABILITY
+6.1 Neither party limits its liability for death or personal injury
+caused by negligence, fraud, or any liability that cannot be limited
+by law.
+6.2 Subject to clause 6.1, each party's total aggregate liability
+under this Agreement is limited to £150,000.
+6.3 Neither party is liable for loss of profits or indirect or
+consequential loss.
