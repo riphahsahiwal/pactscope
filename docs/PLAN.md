@@ -130,10 +130,12 @@ and Phase L3 (synthetic data and local backup discipline) is complete
 (2026-11-18).
 STOP — Gate 2 and M1 need separate founder approval.
 A2 validation formally accepted (2026-11-18). M1 Step A3 authorized
-only (2026-11-18). A3 validation submitted (2026-11-18) — the JS
-audit ran (19 findings, all pre-existing, none from react-pdf) and
-is submitted for founder review; dependency pins are held pending
-his ruling. Do not continue M1 past A3.
+only (2026-11-18). A3 validation submitted (2026-11-18); founder
+accepted conditionally the same day and authorized completion of
+A3: production-only audit, PostCSS override investigation, and
+dependency pinning. **A3 COMPLETE (2026-11-18)** — pins committed
+(see §5). Stop at A3; do not begin the remaining M1 implementation
+steps without explicit founder authorization.
 
 M0 delivered, with evidence in the completion report
 (`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`):
@@ -303,6 +305,54 @@ A3 validation submitted (2026-11-18), with evidence in the A3 report
 5. Stop at A3 — do not continue M1, do not apply migration 005, no
    hosted resources, no PayableFix/CaseThread changes, $0,
    synthetic-data-only.
+
+A3 COMPLETE (2026-11-18), with evidence in the A3 completion report
+(`~/workspace/your_files/pactscope-a3-completion-report-2026-11-18.md`):
+
+1. Founder decision (2026-11-18): conditional acceptance for
+   local-only M1 development. No breaking upgrade to Next.js 16 or
+   Vitest 5 at this stage. A3 completion authorized: production-only
+   audit, PostCSS override investigation, dependency pinning.
+2. Production-only audit (`npm audit --omit=dev`, CI run
+   44298459881, exact proposed lockfile): **2 vulnerabilities
+   (1 moderate, 1 high)** — only next's nested postcss 8.4.31 and
+   next itself (via postcss). The other 17 findings are dev-only.
+3. PostCSS override ADOPTED: narrow override
+   `{ next: { postcss: "8.5.33" } }` in `web/package.json`.
+   Lockfile change vs the un-overridden tree: exactly one entry
+   removed (next's nested postcss 8.4.31, now deduped to the
+   top-level 8.5.33). Verified in scratch and against the pinned
+   repo files: `npm ci` 0, `npm ls postcss` 0, typecheck 0, lint 0,
+   Vitest 5/5, production build 0, A2 React-PDF browser tests 2/2.
+   CI audit of the override tree (run 44300199071): full audit
+   **17 findings** (the 19 minus the two production findings),
+   production-only audit **0 vulnerabilities**. No new findings.
+   No `npm audit fix --force`, no lockfile re-resolution.
+4. Dependencies pinned in the repo: Python pypdf 7.1.0, python-docx
+   1.2.0, python-magic 0.4.27 (direct deps), reportlab 5.1.0
+   (dev-only, test fixtures), lxml 6.1.3 + pillow 13.0.0
+   (transitive, lockfile only); JS react-pdf 11.1.0 + pdfjs-dist
+   6.5.438 + the postcss override. Existing dependency versions
+   preserved wherever practical (the only lockfile changes are the
+   additions and the one removed nested postcss entry).
+5. Accepted vulnerabilities (conditional, local synthetic-only)
+   documented in `docs/SECURITY.md` §8 with a per-advisory
+   mitigation register (17 dev-only findings); the two
+   production-tree findings were eliminated by the override, not
+   accepted. The tree is NOT described as vulnerability-free or
+   security-cleared. Framework upgrades (vitest 5, next 16)
+   recorded as security-maintenance work to revisit before any
+   public deployment. CI hardened: `permissions: contents: read`
+   in `ci.yml`; CI runs only the repo's own tests with ephemeral
+   CI-only credentials (see SECURITY.md §8.4).
+6. Final validation against the pinned files: backend **95/95**,
+   ruff check + format clean, mypy clean (38 files), `pip-audit`
+   clean ("No known vulnerabilities found"); frontend `npm ci` 0,
+   typecheck 0, lint 0, Vitest 5/5, production build 0, Playwright
+   4/4 against the live API + seeded dev DB.
+7. No code, migration, schema change, or new runtime behaviour in
+   A3; migration 005 NOT applied; no M1 implementation begun.
+   Stop at A3.
 
 Phase L2 delivered, with evidence in the Phase L2 report
 (`~/workspace/your_files/pactscope-l2-completion-report-2026-11-18.md`):

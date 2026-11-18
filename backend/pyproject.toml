@@ -20,6 +20,15 @@ dependencies = [
     "PyJWT==2.15.1",
     "cryptography==50.0.2",
     "httpx==0.28.1",
+    # Pinned in A3 (2026-11-18, founder-authorized): M1 document
+    # extraction stack. pypdf (PDF) and python-docx (DOCX) are the
+    # L4-recommended extractors, validated in A2; python-magic plus
+    # hand-rolled magic-byte checks validate file signatures.
+    # reportlab is dev-only (test fixture generation, never imported
+    # by the application). PyMuPDF was excluded (AGPL).
+    "pypdf==7.1.0",
+    "python-docx==1.2.0",
+    "python-magic==0.4.27",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +37,8 @@ dev = [
     "pytest-asyncio==1.5.0",
     "ruff==0.17.5",
     "mypy==2.4.1",
+    # Test-only (A3): generates deterministic PDF fixtures for M1 tests.
+    "reportlab==5.1.0",
 ]
 
 [tool.ruff]

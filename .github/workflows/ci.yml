@@ -14,6 +14,11 @@
 
 name: CI
 
+# Least-privilege token (A3, 2026-11-18): this workflow only checks
+# out code and runs tests. It needs no write access to the repo.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
