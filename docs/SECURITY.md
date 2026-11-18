@@ -432,3 +432,19 @@ data:
   storage quota is hit, so audit output is recorded in workflow
   logs, not artifacts. Freeing quota is a founder-side account
   task, not an A3 blocker.
+
+### 8.6 M2-B dependency addition — scikit-learn 1.9.1 (2026-11-19)
+
+- **Added:** `scikit-learn==1.9.1` (+ transitive pins numpy 2.5.5, scipy 1.18.1,
+  joblib 1.6.0, narwhals 2.29.0, threadpoolctl 3.8.0, cloudpickle 3.1.3) for
+  the TF-IDF classification experiment only (`m2a-tfidf-1`). Full RULES.md §3
+  review in `docs/m2/07`: BSD-3-Clause, actively maintained 1.9 line,
+  CPU-only wheels, no GPU, no network at train/eval time, $0.
+- **Audit:** `pip-audit -r backend/requirements.lock` (pip-audit 2.10.1,
+  2026-11-19) — **no known vulnerabilities found** for the whole lockfile.
+  CVE-2024-5206 (TfidfVectorizer token leakage, ≤1.4.1.post1) does not affect
+  1.9.1; CVE-2020-13092 (joblib.load code execution on untrusted files) is
+  mitigated — only repo-produced artifacts are ever loaded, by inspection
+  tooling only, never by the app or any gate test.
+- **Register unchanged:** the §8.3 accepted-findings list is unaffected — no
+  new finding was introduced by this addition.

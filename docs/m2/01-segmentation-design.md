@@ -335,3 +335,77 @@ Add to the clauses section of `docs/API.md`:
    `text_content`, `start_page`, `end_page`, `start_char`, `end_char`,
    `ordinal`, `classification_confidence` (`high`/`medium`/`low`),
    `classifier_version` (`m2a-rules-2`), `created_at`.
+
+## 13. Parent-clause invariant (M2-B workstream D, 2026-11-19)
+
+**Invariant.** A clause's `parent_clause_id`, when set, must resolve
+to a clause row in the SAME `document_version` (hence the same
+contract and the same tenant). A parent from another version, another
+contract, or another tenant is never stored.
+
+**Enforcement mechanism chosen: service-layer validation only — NO
+migration 008, NO database trigger.** Decided and recorded here
+because the choice is deliberate, not an omission:
+
+- The only write path for clause rows is
+  `clause_service.segment_version` (verified by grep: `Clause(` is
+  constructed only there; `segmentation.py` builds in-memory
+  `SegmentedClause` values, never DB rows; the repository's
+  `delete_for_version` has no caller — the service deletes inline).
+  Parents are resolved from the rows inserted in the same transaction
+  (`parent_ordinal` → new row id), so a foreign parent cannot arise
+  from the frozen segmenter at all; validation is defence in depth
+  at the persistence boundary.
+- `validate_parent_links(db, version_id, parent_ids)` in
+  `clause_service.py` re-checks every resolved parent id against the
+  database before commit: each must resolve to a row whose
+  `document_version_id` is the version being segmented. A dangling
+  `parent_ordinal` (no such ordinal in this run) is rejected at
+  resolution time, before any insert. Any violation raises the same
+  generic `ApiError(422, "INVALID_PARENT_CLAUSE", "The parent clause
+  reference is invalid.")` — identical for a foreign parent, a
+  missing parent, and a dangling reference — so the service never
+  reveals whether another tenant's clause exists (RLS hides foreign
+  rows from the lookup, so they surface exactly like missing ids).
+  The raise happens inside the segment transaction, so the whole
+  operation rolls back: no partial persist, and a prior good
+  segmentation survives intact.
+- A trigger was evaluated and rejected: it would need migration 008
+  for an invariant the single write path already enforces, and it
+  would add a second enforcement site that must be kept in sync with
+  the service's ordinal resolution. If a second clause-writing path
+  is ever added, this decision must be revisited — a trigger (or a
+  validation call in the new path) becomes required at that point,
+  not optional.
+
+**Residual (stated explicitly).** Direct database writes bypass
+service validation: a superuser, or any future writer that inserts
+`clauses` rows without calling `validate_parent_links`, could store
+a cross-version parent. Mitigations in place: RLS (the three clause
+policies admit only member-visible rows), the app role has no UPDATE
+on `clauses` and can only write through the application, and there
+is no second write path today. The residual is accepted, not hidden.
+
+**Re-segmentation with parents.** Re-segmentation deletes + re-inserts
+in one transaction, so children link to the NEW parent rows, never to
+stale ids from the previous run (verified by test, below).
+
+**Page-text immutability.** Segmentation never modifies page text:
+`document_pages.text_content` is byte-identical before/after
+`segment_version` (SHA-256 compared in the test), and every persisted
+clause reconstructs exactly from the joined text
+(`text_content == joined[start_char:end_char]`), parents included.
+
+**Tests** (`backend/tests/integration/test_parent_clause_invariant.py`,
+7 tests; `test_clauses.py` unchanged, 6 tests): cross-version,
+cross-contract, and cross-tenant parents rejected with the identical
+generic 422 (cross-tenant asserted byte-identical to the
+nonexistent-parent error); same-version parent accepted; a dangling
+parent reference rejected with 422 and the prior segmentation
+preserved; re-segmentation re-links children to new parent rows;
+page-text hash unchanged + span reconstruction for every persisted
+clause. Red-green demonstrated 2026-11-19: before the fix the four
+validation tests failed (`AttributeError: validate_parent_links`
+missing; dangling parent surfaced as 500) and after it all 13 tests
+(7 new + 6 existing) pass; `ruff check` / `ruff format --check`
+clean, `mypy` clean on the service.

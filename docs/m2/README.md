@@ -1,11 +1,12 @@
 # M2-A — Clause Intelligence Foundations and Deterministic Baseline
 
-**Status:** Implemented (2026-11-18), founder-authorized 2026-11-18 23:37 PKT.
-Stop at the M2-A gate — do not begin the next M2 stage (TF-IDF
-classification), M3, hosted Gate 2, or deployment without explicit
-founder authorization.
+**Status:** M2-A implemented (2026-11-18), founder-authorized 2026-11-18 23:37 PKT.
+**M2-B implemented (2026-11-19)** — independent evaluation + TF-IDF baseline; verdict
+INCONCLUSIVE, rules classifier `m2a-rules-2` retained. Stop at the M2-B gate — do not
+begin M3, hosted Gate 2, or deployment without explicit founder authorization.
 
-**Report:** `~/workspace/your_files/pactscope-m2a-completion-report-2026-11-18.md`
+**Reports:** M2-A `~/workspace/your_files/pactscope-m2a-completion-report-2026-11-19.md`;
+M2-B `~/workspace/your_files/pactscope-m2b-completion-report-2026-11-19.md`
 
 ## Plain-English summary
 
@@ -32,8 +33,11 @@ legally validated.
 |---|---|---|
 | `01-segmentation-design.md` | Offset coordinate system, segmentation rules, keyword classification, confidence, API surface, migration 007, security, limitations | Implemented (`m2a-rules-2`) |
 | `02-taxonomy-annotation.md` | Provisional taxonomy v0.2: definitions, inclusion/exclusion criteria, annotation guidelines, synthetic examples + counterexamples, overlap/nesting/missing/ambiguous rules, versioned schema | Proposed / Draft — provisional until qualified expert review (D-10 open) |
-| `03-evaluation.md` | Synthetic evaluation dataset `m2a-eval-1`, contract-level splits, metric definitions, pass thresholds (set before the final run), DEV + held-out TEST results | Implemented; held-out TEST evaluation passed |
+| `03-evaluation.md` | Synthetic evaluation dataset `m2a-eval-1`, contract-level splits, metric definitions, pass thresholds (set before the final run), DEV + held-out TEST results; M2-B §12 freeze + independent corpus `m2b-eval-1` (§13), §12.6 abstention/accuracy denominator clarification | Implemented; held-out TEST evaluation passed; M2-B independent evaluation passed all four reference bars |
 | `04-execution-checklist.md` | How M2-A was executed, phase by phase, with exit criteria and evidence | Implemented |
+| `05-expert-review-package.md` | Expert-review package (M2-B): taxonomy v0.2, definitions, examples, counterexamples, boundary cases, annotation guidance, evaluation disagreements, findings F-01–F-11 as open questions, blank review record + sign-off | Implemented; D-10 still OPEN — no reviewer named, taxonomy stays provisional |
+| `06-evaluation-m2b.md` | M2-B rules-vs-TF-IDF comparison: thresholds + verdict rule (written before the run), results on both frozen materials, rare-class analysis, latency, verdict INCONCLUSIVE | Implemented |
+| `07-tfidf-design.md` | TF-IDF baseline design (M2-B): scikit-learn RULES.md §3 review, training decision, LOCO validation, abstention-threshold selection, limitations | Implemented (`m2a-tfidf-1`, experiment only) |
 
 ## M1 gaps closed in M2-A (§1 of the authorization)
 
@@ -51,16 +55,44 @@ legally validated.
 - Abstention rate **1.7%** — threshold ≤ 0.25
 - One error: `test-service-01-c15`, expected `renewal`, predicted `term`.
 
-Read the headline with its caveat (03 §8.3): the DEV and TEST
+Read the headline with its caveat (03 §11): the DEV and TEST
 contracts come from the same synthetic generator, so the held-out
 split measures generalization across contracts built the same way,
 not across real-world contract drafting. Real contracts will score
 lower; the next stage must measure that on independently built
 material, not by re-tuning these rules.
 
+## M2-B headline (independent evaluation + TF-IDF comparison)
+
+- **Independent evaluation** (frozen `m2a-rules-2` on separately authored corpus
+  `m2b-eval-1`, 7 contracts, 115 clauses): segmentation exact F1 **0.835** (P 0.945 /
+  R 0.748), classification accuracy **0.907** (78/86), macro-F1 **0.929**, abstention
+  **1.1%** (1/91). All four M2-A reference bars pass; the drop from the same-generator
+  headline is concentrated in two schemes the rules never met — lettered sections
+  (consult, 0/18) and title-case unnumbered headings (8 clauses). On the four schemes
+  the rules do handle, the independent corpus scores 71/71 exact (03 §13).
+- **TF-IDF baseline** (`m2a-tfidf-1`, scikit-learn 1.9.1, word n-grams (1,2) +
+  multinomial LogisticRegression, trained on the 57 DEV clauses only): on TEST
+  accuracy 0.914 / macro-F1 0.837; on `m2b-eval-1` accuracy 0.895 / macro-F1 0.841 —
+  against rules 0.983 / 0.946 and 0.907 / 0.929. TF-IDF fixes all 8 rules errors on
+  `m2b-eval-1` but makes 9 of its own, 7 structurally impossible (zero training
+  support for `assignment` / `renewal`). Under the §5.4 abstention rule TF-IDF
+  abstains on 100% of predictions (max confidence 0.477 TEST / 0.444 m2b); under
+  its own 0.15 threshold it abstains on 10.3% (TEST) / 48.4% (m2b) (06 §§6–8).
+- **Verdict: INCONCLUSIVE** (pre-written rule, 06 §2.2). Retain `m2a-rules-2`;
+  do not activate TF-IDF. What would decide it: training support for
+  `assignment` / `renewal` and the support-1/2 classes, a second independent
+  corpus, and calibrated probabilities or an accepted abstention policy.
+- **Integrity:** parent-clause invariant enforced at the service layer
+  (`clause_service.validate_parent_links`, no migration 008); page text
+  byte-identical through segmentation; M2-A abstention denominator corrected
+  from 1/57 to 1/58 (03 §12.6; rate 1.7% unchanged). Expert-review package
+  delivered (05); D-10 still OPEN — taxonomy stays v0.2, provisional.
+
 ## What M2-A deliberately does NOT do
 
-No TF-IDF classification (proposal only, report §8), no M3 risk
+No TF-IDF classification in the production path (M2-B built it as an experiment only —
+`m2a-tfidf-1`, verdict INCONCLUSIVE, rules classifier retained), no M3 risk
 detection, no semantic retrieval, no embeddings, no clause
 dependency graphs, no legal conclusions, no LLM inference, no
 report generation, no public deployment, no frontend clause

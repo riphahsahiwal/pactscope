@@ -133,6 +133,7 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `classifier_version TEXT NULL` — e.g. `m2a-rules-2` (M2-A)
 - `created_at TIMESTAMPTZ NOT NULL`
 - Unique `(document_version_id, ordinal)`; CHECKs for page/offset ranges; indexes `(document_version_id, ordinal)` and `(document_version_id, clause_type)`; RLS enabled with SELECT/INSERT/DELETE policies via `private.is_member` (migration 007, M2-A; no UPDATE policy — re-segmentation deletes + re-inserts in one transaction). **Implemented and applied** to the local dev/test databases (2026-11-18, founder-authorized M2-A); verified on a seeded scratch DB first (policy set 14 → 17 with zero drift on the old fourteen, upgrade/downgrade/upgrade round-trip, member/non-member writes).
+- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13):** a clause's `parent_clause_id`, when set, must resolve to a clause row in the SAME `document_version` (same contract, same tenant). Enforced in the service layer only — `clause_service.validate_parent_links`, called by `segment_version` before commit, the only write path for clause rows; a violation raises a generic 422 and rolls the whole operation back. NO migration 008 and NO database trigger (deliberate: a second enforcement site for an invariant the single write path already enforces; revisit if a second clause-writing path is ever added). Residual, stated explicitly: direct DB writes bypass service validation; mitigated by RLS + app-role-only access + no UPDATE policy.
 
 ### `clause_embeddings`
 
@@ -276,6 +277,12 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
   `private.is_member` predicate via the version→contract join. No
   clause UPDATE policy exists: re-segmentation deletes and re-inserts
   in one transaction, so UPDATE is never needed.
+- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13):** enforced
+  in the service layer (`clause_service.validate_parent_links`), not
+  by a policy or trigger — RLS alone cannot express "parent row is in
+  the same version". No migration 008 was created; the residual (direct
+  DB writes bypass service validation) is mitigated by RLS +
+  app-role-only access + no UPDATE policy, and is recorded in §4.
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.
 - Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.

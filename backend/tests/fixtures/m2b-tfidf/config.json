@@ -1,0 +1,17 @@
+{
+  "abstention_threshold": 0.15,
+  "class_weight": "balanced",
+  "classifier_c": 2.0,
+  "lowercase": true,
+  "max_df": 1.0,
+  "max_iter": 2000,
+  "min_df": 1,
+  "min_support": 3,
+  "ngram_range": [
+    1,
+    2
+  ],
+  "random_state": 42,
+  "solver": "lbfgs",
+  "sublinear_tf": true
+}

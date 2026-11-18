@@ -59,6 +59,10 @@ Backend (`backend/tests/`):
 - `api/test_upload_disconnect.py` — M2-A server-observed mid-upload disconnect: no version row, no stored file, no audit events (2 tests).
 - `unit/test_m2a_long_fixtures.py` — M2-A 25/50/100-page fixtures: manifest/hash/limits, extraction vs manifest, clause-rich structure (9 tests).
 - `evaluation/test_segmentation_eval.py` — M2-A deterministic baseline evaluation on dataset `m2a-eval-1` (6 tests: DEV gate, held-out gate gated on `PACTSCOPE_RUN_HELDOUT_EVAL=1`, harness checks).
+- `evaluation/test_m2b_independent_eval.py` — M2-B independent evaluation on corpus `m2b-eval-1` (gated on `PACTSCOPE_RUN_M2B_EVAL=1`; dataset-integrity checks run ungated, the frozen-rules evaluation runs only with the variable set).
+- `evaluation/test_m2b_comparison.py` + `evaluation/comparison_helpers.py` — M2-B rules-vs-TF-IDF comparison gate (gated on `PACTSCOPE_RUN_M2B_EVAL=1`; retrains TF-IDF in-test from DEV only, never loads the inspection artifact; helper unit tests run ungated).
+- `evaluation/test_tfidf_training.py` + `unit/test_tfidf_classifier.py` — M2-B TF-IDF trainer/classifier: deterministic retrain, config match, no-leakage (TEST/m2b never fitted), pure-function behaviour.
+- `integration/test_parent_clause_invariant.py` — M2-B parent-clause invariant: cross-version / cross-tenant / dangling parents rejected (422, rolled back), page text byte-identical through segmentation, persisted spans reconstruct exactly.
 
 Frontend (`web/src/`): component tests live beside their components
 (`upload-dropzone.test.tsx`, `upload-progress.test.tsx`,

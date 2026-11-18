@@ -360,7 +360,7 @@ was changed on the TEST split.
 | Segmentation lenient F1 (diagnostic) | 1.000 | — | — |
 | Classification accuracy (58 exact matches) | **0.983** (57/58) | ≥ 0.75 | Pass |
 | Classification macro-F1 | **0.946** | ≥ 0.60 | Pass |
-| Abstention rate | **1.7%** (1/57 predictions) | ≤ 0.25 | Pass |
+| Abstention rate | **1.7%** (1/58 predictions) | ≤ 0.25 | Pass |
 
 Per-class P/R/F1 is 1.00 for every class except `renewal`
 (P/R/F1 0.00, n=1) and `term` (P 0.75 / R 1.00 / F1 0.86, n=3).
@@ -377,3 +377,390 @@ against is a baseline working, not a claim that the segmenter will
 score 1.000 on real contracts. It will score lower there; the next
 stage must measure that on independently built material, not by
 re-tuning these rules.
+
+## 12. M2-B independent evaluation — freeze record and corpus `m2b-eval-1`
+
+M2-B workstream A (founder authorization 2026-11-19 02:35 PKT, §1):
+build a separately authored synthetic evaluation corpus and run the
+FROZEN `m2a-rules-2` rules baseline against it — once, untouched,
+no classifier changes in response. This section is owned by
+workstream A; the evaluation numbers themselves are in §13.
+
+### 12.1 The freeze
+
+`m2a-rules-2` is FROZEN for the whole of M2-B workstream A. The
+frozen files were never edited during this workstream; a bug found
+in them would be reported to the coordinator, not fixed here.
+
+| Item | Value |
+|---|---|
+| `classifier_version` | `m2a-rules-2` |
+| Commit | `e84a360` |
+| `backend/app/services/segmentation.py` SHA-256 (start of work) | `8175e735ff1b1ea2a83adcd609e32f7997b13f8d02500618ee33b85144126d24` |
+| `backend/app/services/clause_service.py` SHA-256 (start of work) | `43c53cd3d1209293760c652d7dc013a49ea5fcf41dd05474ca7b8e2473dac554` |
+| `backend/app/services/segmentation.py` SHA-256 (end of work) | `8175e735ff1b1ea2a83adcd609e32f7997b13f8d02500618ee33b85144126d24` — UNCHANGED from the start of work |
+| `backend/app/services/clause_service.py` SHA-256 (end of work) | `2d0935a73ec0b7d6815324ba5d60ec2a928c08e0bf8e1455be44ea1e750ea204` — CHANGED during this workstream, NOT by workstream A: parallel M2-B workstream D edited it in the working tree (parent-invariant work, docs/m2/01 §13 — `validate_parent_links`, 47 insertions). The frozen classifier (`segmentation.py`) is intact; `clause_service.py` is the persistence layer and is never called by this evaluation (the harness calls `segment_document` directly). Recorded here so the change is not mistaken for workstream A activity. |
+
+### 12.2 Reference bar (M2-A thresholds, recorded BEFORE the run)
+
+The independent evaluation is an external CHECK, not a gate on the
+rules. The M2-A thresholds (§6) are the reference bar; the run
+reports pass/miss per metric, but a miss does NOT trigger any
+classifier change and the test does NOT fail the suite on a missed
+threshold — the test passes if the evaluation ran and its numbers
+were recorded (it asserts the run completed and the metrics are
+finite; the threshold comparison is printed in the report and
+recorded in §13).
+
+| Metric | Reference bar |
+|---|---|
+| Segmentation exact-boundary F1 | ≥ 0.70 |
+| Classification accuracy on exact matches | ≥ 0.75 |
+| Classification macro-F1 on exact matches | ≥ 0.60 |
+| Abstention rate | ≤ 0.25 |
+
+### 12.3 Corpus `m2b-eval-1` — generator independence (concrete differences)
+
+Generator: `scripts/generate-m2b-eval-dataset.py` (new file, written
+from scratch for this workstream); fixtures:
+`backend/tests/fixtures/m2b-eval/` (one file per contract plus
+`manifest.json`). The corpus is EVALUATION-ONLY — a single `eval`
+split; it is never training or validation data for any classifier.
+
+Concrete differences from `m2a-eval-1` (not a re-skin):
+
+- **Parties, terms, amounts, dates, governing law:** all invented
+  afresh — Pakistani private limited companies (no M2-A party name
+  reused), amounts in PKR, dates in 2027, governing law Pakistan
+  (M2-A used England and Wales throughout).
+- **Clause templates and drafter phrasing:** every clause body was
+  written fresh for this corpus; no M2-A generator text was copied.
+  The drafter's voice differs too: shorter operative sentences,
+  cross-references by Article/Clause number rather than "clause N",
+  and PKR amounts with explicit "per month"/"per year" qualifiers.
+- **Numbering/structure — two schemes `m2a-rules-2` was NOT
+  developed against:** (1) lettered sections (`A.`, `B.`, …) with
+  lettered sub-clauses (`A.1`, `A.2`); (2) title-case unnumbered
+  section headings (e.g. `Service Levels`, `Support Hours`) with
+  no number at all. Also used: Article-based numbering (`Article 1`,
+  `Article 2.1`, `Article 2.1(a)`), `Clause N:` title-case headings
+  with colons, and numbered headings without trailing periods
+  (`3 Delivery and Inspection`).
+- **Clause arrangements:** section orderings differ per contract
+  (e.g. liability before term in one, governing law mid-document
+  in another); different sub-clause depths (`Article 2.1(a)`,
+  `A.1`, plain `3.1`); one contract has a section with body text
+  of its own plus sub-clauses (the section body is its own clause,
+  then the sub-clauses follow).
+- **Authoring method:** where the M2-A generator derived expected
+  clauses from section records (`derive_clauses`), the M2-B
+  generator authors each expected clause EXPLICITLY as its own
+  record (number, heading line, label, body, optional table), with
+  the section heading line carried on the first clause of the
+  section. Same exact-search expectation method (§2): the builder
+  never imports segmentation code.
+- **Contract types:** software licence, consultancy, distribution,
+  supply, IT support services, reseller, NDA — licence,
+  consultancy, distribution, support, and reseller types are new
+  to the evaluation corpora (M2-A used NDA / service / supply).
+
+Corpus inventory (verified at generation time):
+
+- Contracts: 7 — `m2b-licence-01` (PDF, Article), `m2b-consult-01`
+  (PDF, lettered), `m2b-dist-01` (DOCX, `Clause N:`),
+  `m2b-supply-01` (PDF, bare-numbered), `m2b-support-01` (PDF,
+  Article + title-case unnumbered), `m2b-reseller-01` (DOCX,
+  `Clause N:`), `m2b-nda-01` (PDF, mixed unnumbered + `Clause N:`)
+- Clauses: 115 (25 / 18 / 15 / 15 / 13 / 18 / 11)
+- Labels covered: all 21 taxonomy labels (verified by the
+  dataset-integrity test, which asserts the full label set)
+- Features: clauses spanning a PDF page break (`m2b-supply-01-c08`
+  force majeure 5.1, `m2b-support-01-c01` Service Levels); tables
+  inside clauses (PDF text-tables in licence 3.1 and supply 2.1;
+  a real DOCX table in dist 2.1); 2 DOCX (flowing text);
+  unnumbered sections (support Service Levels / Support Hours /
+  Housekeeping Notes, NDA Confidentiality / Term / Closing Notes,
+  dist Working Arrangements); sub-clauses (`Article 2.1`,
+  `Article 2.2(a)`, `A.1`, `1.1`); 3 deliberately ambiguous
+  `other` regions (dist Working Arrangements, support Housekeeping
+  Notes, NDA Closing Notes); signature blocks as trailing
+  non-clause text (all 7 contracts).
+
+Care carried over from the M2-A generator's two dataset bugs (§9):
+every expected boundary is detectable in principle from the
+rendered text (number, heading, or other structural marker), or
+the clause is marked ambiguous/`other` with a note; and no
+section-heading line is built from a sub-clause number.
+
+### 12.4 Same-generator vs independent-generator — what this measures
+
+The M2-A held-out result (§11: exact F1 1.000, accuracy 0.983)
+measures generalization across contracts built by the SAME
+generator the rules were developed against. This run measures the
+same frozen rules against material built by a DIFFERENT generator,
+with different drafting conventions. A lower score here is the
+expected shape of the finding, not a failure of the rules: it
+quantifies how much of the M2-A headline was same-generator
+generalization. **No claim of real-world generalization is made
+from synthetic data, from either corpus.**
+
+### 12.5 End-of-work freeze verification
+
+- `segmentation.py` SHA-256 re-run at the end of work:
+  `8175e735ff1b1ea2a83adcd609e32f7997b13f8d02500618ee33b85144126d24`
+  — identical to the start-of-work value. The frozen classifier was
+  never edited.
+- `clause_service.py` SHA-256 re-run at the end of work:
+  `2d0935a73ec0b7d6815324ba5d60ec2a928c08e0bf8e1455be44ea1e750ea204`
+  — changed mid-workstream by parallel workstream D (see §12.1
+  table); not a workstream A edit, and not used by the evaluation.
+- **Determinism evidence:** the generator was run twice in a row
+  after the final script edit; SHA-256s of all 8 fixture files
+  (7 contracts + `manifest.json`) were byte-identical across the
+  two runs (`DETERMINISM-OK-AFTER-FIX`).
+- **Generator bug found and fixed BEFORE the evaluation run
+  (dataset hygiene, same class as the M2-A §9 fixes):** a wrapped
+  continuation line in licence clause 2.2(a) began with
+  `Article 2.2 must be kept …`, which the segmenter's weak-boundary
+  rule would have treated as a failed split attempt and forced the
+  whole clause to `other`/low. The clause was reworded in the
+  generator (`permitted by Article 2.2` → `permitted above`) and
+  the corpus regenerated; a post-fix scan of all extracted lines
+  found 0 remaining weak-boundary lines. Only the licence PDF and
+  the manifest changed in that regeneration (verified by diff).
+  No corpus, label, threshold, or classifier change was made in
+  response to any evaluation number.
+- **Harness notes:** no harness bug was found. One environment
+  note: the task's run command as written from the repo root fails
+  at shared-conftest setup for ANY test file (`alembic: Path
+  doesn't exist: migrations`) — pytest must run from `backend/`,
+  as CI does (`python -m pytest tests/ -q` with cwd `backend/`).
+  The gated run below was executed from `backend/`.
+
+### 12.6 Clarification — classification-accuracy and abstention denominators (M2-B, 2026-11-19)
+
+Re-derived from the harness code (`backend/tests/evaluation/test_segmentation_eval.py`), the
+held-out run's own printed counts, and a fresh held-out re-run on 2026-11-19 (1 passed;
+`predicted_segments=58`, abstentions 1, accuracy 0.983, macro-F1 0.946, single error
+`test-service-01-c15` renewal→term — unchanged).
+
+**The §11 figure "1.7% (1/57 predictions)" is a reporting slip — the denominator is 58, not 57.**
+The harness produced **58 predictions** on TEST (TP 58/58, i.e. 58 exact matches over 58 expected
+clauses, so 58 segments were predicted and every one matched exactly; 0 invalid predictions).
+The 57 was the DEV clause count — coincidentally also the TEST correct count (57/58 accuracy) —
+which is how it entered the table. The RATE is unaffected by the correction (1/58 = 1.72% ≈ 1.7%),
+but the denominator printed in §11 was wrong.
+
+**Corrected definitions going forward (M2-B and later):**
+
+- **Classification accuracy** = correct labels / exactly-matched (expected, predicted) segment
+  pairs. TEST: 57/58 = 0.983.
+- **Abstention rate** = abstained predictions / all valid predicted segments. TEST: 1/58 = 1.72% ≈
+  1.7%. A prediction counts as an abstention when its label is `other` OR its confidence is below
+  0.5 (§5.4; harness maps low→0.3, medium→0.7, high→0.9).
+- **Segmentation recall's denominator is different again** — expected clauses (58 on TEST), not
+  predictions. The three denominators (expected clauses, matched pairs, predicted segments) must
+  never be interchanged; a wrong-boundary clause counts against segmentation recall, never against
+  classification accuracy (§5.3).
+- **Why 58 predictions, not 57:** TEST has 58 expected clauses; the rules predicted exactly one
+  segment per expected clause and every one matched exactly (TP 58/58, precision 1.000, recall
+  1.000). There is no unmatched or extra segment to subtract; 58 is the only count the harness's
+  own `predicted_segments` field supports.
+- **Applies to the M2-B independent evaluation (§13) unchanged:** abstentions are counted over
+  valid predicted segments (1/91 = 1.1%); classification accuracy over matched pairs (78/86 =
+  0.907).
+
+A re-check of §13's "1.7% (1/57)" in the change table finds the same slip (the figure was
+carried from §11). It is likewise corrected to 1/58 in M2-B; the 1.7% rate is unchanged.
+
+Coordinator note (M2-B integration): the §11 and §13.1 cells in this document were corrected
+in place to (1/58) to match this clarification; the historical M2-A completion report in
+`~/workspace/your_files/` was not rewritten. The M2-B comparison run (docs/m2/06 §6.2)
+independently counts 1/58 on TEST.
+
+## 13. M2-B independent evaluation result — frozen `m2a-rules-2` on `m2b-eval-1`
+
+Run once, 2026-11-19, by workstream A after the corpus was final:
+`PACTSCOPE_RUN_M2B_EVAL=1 backend/.venv/bin/python -m pytest
+backend/tests/evaluation/test_m2b_independent_eval.py::test_m2b_independent_evaluation -q -s`
+(cwd `backend/`; 1 passed). No rule, label, threshold, or dataset
+change was made in response to these numbers, and the test does not
+fail on a missed threshold (§12.2). Full printed report is saved
+outside the repo at `~/workspace/m2b-eval-run-output.txt`.
+
+### 13.1 Headline numbers (7 contracts, 115 clauses, 91 predictions, 0 invalid)
+
+| Metric | Result | Reference bar | Verdict |
+|---|---|---|---|
+| Segmentation exact F1 | **0.835** (P 0.945 / R 0.748, TP 86/115) | ≥ 0.70 | Pass |
+| Segmentation lenient F1 (diagnostic) | 0.988 (P 0.977 / R 1.000) | — | — |
+| Classification accuracy (86 exact matches) | **0.907** (78/86) | ≥ 0.75 | Pass |
+| Classification macro-F1 | **0.929** | ≥ 0.60 | Pass |
+| Abstention rate | **1.1%** (1/91 predictions) | ≤ 0.25 | Pass |
+
+All four reference-bar metrics pass. The drop from the M2-A
+held-out headline (§11) is stated plainly — that IS the finding:
+
+| Metric | M2-A held-out TEST (§11) | M2-B independent eval | Change |
+|---|---|---|---|
+| Segmentation exact F1 | 1.000 (58/58) | 0.835 (86/115) | −0.165 |
+| Classification accuracy | 0.983 (57/58) | 0.907 (78/86) | −0.076 |
+| Classification macro-F1 | 0.946 | 0.929 | −0.017 |
+| Abstention rate | 1.7% (1/58) | 1.1% (1/91) | −0.6 pp |
+
+### 13.2 Per-contract exact segmentation
+
+| Contract | Scheme | P / R / F1 | TP |
+|---|---|---|---|
+| `m2b-licence-01` | Article | 1.00 / 1.00 / 1.00 | 25/25 |
+| `m2b-reseller-01` | `Clause N:` (DOCX) | 1.00 / 1.00 / 1.00 | 18/18 |
+| `m2b-supply-01` | bare-numbered | 1.00 / 1.00 / 1.00 | 15/15 |
+| `m2b-dist-01` | `Clause N:` (DOCX) | 0.93 / 0.87 / 0.90 | 13/15 |
+| `m2b-support-01` | Article + title-case unnumbered | 0.90 / 0.69 / 0.78 | 9/13 |
+| `m2b-nda-01` | mixed unnumbered + `Clause N:` | 0.75 / 0.55 / 0.63 | 6/11 |
+| `m2b-consult-01` | lettered `A.`/`B.` | 0.00 / 0.00 / 0.00 | 0/18 |
+
+### 13.3 Per-class P/R/F1 (exact matches only, n = support)
+
+| Label | P | R | F1 | n |
+|---|---|---|---|---|
+| definitions | 1.00 | 1.00 | 1.00 | 11 |
+| confidentiality | 1.00 | 1.00 | 1.00 | 3 |
+| data_protection | 1.00 | 1.00 | 1.00 | 2 |
+| dispute_resolution | 1.00 | 1.00 | 1.00 | 3 |
+| entire_agreement | 1.00 | 1.00 | 1.00 | 3 |
+| force_majeure | 1.00 | 1.00 | 1.00 | 3 |
+| governing_law | 1.00 | 1.00 | 1.00 | 4 |
+| liability_cap | 1.00 | 1.00 | 1.00 | 3 |
+| non_solicitation | 1.00 | 1.00 | 1.00 | 2 |
+| renewal | 1.00 | 1.00 | 1.00 | 3 |
+| survival | 1.00 | 1.00 | 1.00 | 3 |
+| termination | 1.00 | 1.00 | 1.00 | 4 |
+| warranties | 1.00 | 1.00 | 1.00 | 5 |
+| assignment | 1.00 | 1.00 | 1.00 | 4 |
+| term | 0.80 | 1.00 | 0.89 | 4 |
+| notices | 1.00 | 0.80 | 0.89 | 5 |
+| payment | 1.00 | 0.78 | 0.88 | 9 |
+| delivery | 0.67 | 0.67 | 0.67 | 9 |
+| indemnity | 1.00 | 0.50 | 0.67 | 2 |
+| ip | 0.50 | 0.75 | 0.60 | 4 |
+
+No exact-matched pair had expected label `other` (all three gold
+`other` clauses were segmentation misses, absorbed into a
+neighbouring prediction), so `other` has no per-class row — the
+table covers the 20 content types over the 86 matched pairs.
+
+Confusion (expected → predicted): every class is diagonal except
+`delivery` → {`delivery` 6, `ip` 2, `other` 1}, `indemnity` →
+{`delivery` 1, `indemnity` 1}, `ip` → {`ip` 3, `term` 1},
+`notices` → {`delivery` 1, `notices` 4}, `payment` →
+{`delivery` 1, `ip` 1, `payment` 7}, `term` → {`term` 4} with one
+extra predicted `term` (from expected `ip`).
+
+### 13.4 What the misses are (29 unmatched expected clauses, 5 extra predictions)
+
+The lenient F1 of 0.988 against an exact F1 of 0.835 — and lenient
+recall of 1.000 — says every gold clause is fully covered by some
+prediction; the boundaries are nearly right in character terms and
+exactly wrong in systematic ways. The misses decompose as follows:
+
+1. **Lettered sections wholly missed (18 of 29 misses — the whole
+   consult contract).** `m2a-rules-2` detects no boundary at all in
+   a contract numbered `A.` / `A.1`: the segmenter emits one
+   prediction covering the whole document (span 0–4151, labelled
+   `termination`, medium confidence), so all 18 gold clauses have
+   best overlap 1.0 and none matches exactly. This is the
+   single largest cause and the clearest finding: the rules were
+   not developed against lettered section numbering, and the
+   independent corpus exposes that gap in full.
+2. **Title-case unnumbered headings absorbed (8 misses).**
+   Headings the rules do not detect as boundaries (`Service Levels`,
+   `Support Hours`, `Confidentiality`, `Term`, `Closing Notes`,
+   `Working Arrangements`, `Housekeeping Notes`) are absorbed into
+   a neighbouring region or dropped with the preamble:
+   support c01/c02 (best overlap 0.0 — before the first detected
+   boundary, dropped as preamble), support c12/c13, NDA c01/c04/c11,
+   dist c14/c15 (all best overlap 1.0 — absorbed into the preceding
+   detected clause, which then runs long). The absorbing predictions
+   appear as the 5 extra segments: dist entire-agreement span
+   absorbing Working Arrangements; support 6.4 survival absorbing
+   Housekeeping Notes; NDA 1.2 absorbing the Term clause; NDA 7.1
+   absorbing Closing Notes; consult whole-document.
+3. **No other segmentation failure mode.** Licence, reseller, and
+   supply are 25/25, 18/18, and 15/15 exact — including the
+   `Article 2.2(a)` sub-clause, the section-with-own-body
+   (licence Article 4), both page-break-spanning clauses, and all
+   three tables. The `Clause N:` and bare-numbered schemes behave
+   exactly like the M2-A schemes.
+
+### 13.5 What the wrong labels are (8 of 86 exact matches)
+
+All eight are keyword-mechanic effects in the frozen rules, not
+gold-labelling errors (each gold label was re-checked against
+02 §2 after the run):
+
+- **Licence 3.2 `payment` → `ip`:** the clause text contains no
+  payment keyword at all (it says "instalment", "amount", "paid" —
+  none of `payment` / `payable` / `invoice` / `fees`), while
+  "licence" scores once in the body ("suspend the licence"). The
+  sub-clause's heading is only its first wrapped line, which carries
+  no keyword either — so `ip` wins 1–0 on a single body hit.
+- **Licence 4 (section body) `delivery` → `other`:** the section
+  heading line `Article 4: Delivery and Installation` and the
+  section-body line `Article 4 The Licensor shall deliver …` are
+  both depth-1 boundaries with the same top-level number `4`, so
+  the duplicate-number rule treats the body line as a failed split
+  attempt and forces the whole region to `other`/low. The span is
+  exact; only the label is lost. (This is also the corpus's one
+  abstention.)
+- **Licence 4.1 and 4.2 `delivery` → `ip`:** "Licensed Software"
+  scores `ip` in heading and body; 4.1's "delivery" scores only in
+  the body (1 vs 2), and 4.2 contains no `deliver` word at all
+  (installation is not a delivery keyword).
+- **Supply 3.2 `payment` → `delivery`:** late-payment interest
+  clause with no payment keyword in the text; "further deliveries"
+  supplies the only keyword hit.
+- **Reseller 2.1 `ip` → `term`:** "for the term of this Agreement"
+  ties `term` with `licence` (2–2) and the heading tie-break falls
+  to the earliest type in taxonomy order (`term` before `ip`).
+- **Reseller 6.2 `indemnity` → `delivery`:** "provided" matches
+  the delivery keyword `provide` (heading + body, 2–2 tie with
+  `indemnif`, earliest type wins).
+- **Reseller 11.4 `notices` → `delivery`:** "delivered by hand"
+  ties `delivery` with `notice` (2–2); earliest type wins.
+
+None of the eight wrong labels had a recorded `secondary_candidate`.
+Of the 12 recorded secondary candidates, 11 sit on exactly-matched
+clauses and all 11 were resolved to the correct primary (including
+licence 9.2 `renewal` vs `term`, supply 5.2 `force_majeure` vs
+`termination`, and reseller 8.2 `renewal` vs `term`); the 12th
+(consult E.2 `termination` vs `term`) sits in the wholly-missed
+lettered contract and was never tested.
+
+### 13.6 Abstentions and invalid predictions
+
+- Abstentions: 1 of 91 predictions (1.1%) — licence Article 4,
+  forced `other`/low by the duplicate-number ambiguity (§13.5).
+  It is a wrong label, not a correct abstention: no gold `other`
+  clause was exactly matched, so no correct abstention was
+  possible in this run.
+- Invalid predictions (spans outside the document text): 0.
+
+### 13.7 Reading of the result
+
+The frozen rules pass all four reference-bar metrics on
+independently authored material — exact F1 0.835, accuracy 0.907,
+macro-F1 0.929, abstention 1.1% — but the headline is 0.165 of
+exact F1 below the same-generator M2-A result, and the gap is
+concentrated, not diffuse: one numbering scheme the rules never
+met (lettered sections, 18 clauses, 0 exact) plus one heading
+style they do not detect (title-case unnumbered headings, 8
+clauses). On the four schemes the rules do handle (Article,
+`Clause N:`, bare-numbered, and their sub-clause forms) the
+independent corpus scores 71/71 exact. Classification on matched
+segments is near the M2-A level (0.907 vs 0.983) with the errors
+concentrated in `delivery` / `ip` / `payment` keyword coverage
+and tie-breaks, not in a systematic label collapse. This is a
+same-generator vs independent-generator measurement (§12.4), not a
+real-world generalization claim: the corpus is synthetic, and no
+number here says how the segmenter will score on real contracts.

@@ -70,10 +70,10 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 - [ ] Audit dataset licenses, access terms, and provenance. — Synthetic dataset only in M2-A; no external dataset used.
 - [x] Prepare contract-level train/validation/test splits. — Contract-level DEV/TEST split in `m2a-eval-1` (M2-A).
 - [x] Implement rule/keyword baseline (E1). — Done in M2-A (`m2a-rules-2`, stdlib only).
-- [ ] Implement TF-IDF baseline where appropriate (E2). — Proposed next stage only; NOT implemented in M2-A.
+- [x] Implement TF-IDF baseline where appropriate (E2). — Implemented as an experiment in M2-B (`m2a-tfidf-1`, scikit-learn 1.9.1, multinomial LogisticRegression); compared against the rules baseline on both frozen test materials; verdict INCONCLUSIVE — rules classifier retained, production path unchanged (`m2a-rules-2`). See `docs/m2/06` + `docs/m2/07`.
 - [ ] Evaluate embedding model(s) and vector retrieval (E3).
 - [ ] Implement hybrid retrieval (E4) only after baseline metrics exist.
-- [ ] Track model/config/version provenance.
+- [x] Track model/config/version provenance. — M2-B: classifier versions recorded (`m2a-rules-2`, `m2a-tfidf-1`); TF-IDF config saved at `backend/tests/evaluation/m2b-tfidf-config.json`; deterministic training script `scripts/train-tfidf.py` (seed 42); datasets versioned (`m2a-eval-1`, `m2b-eval-1`).
 
 ### Risk, evidence, and graph
 
@@ -396,7 +396,7 @@ completion report
    same message.
 
 M2-A complete (2026-11-18), with evidence in the M2-A completion
-report (`~/workspace/your_files/pactscope-m2a-completion-report-2026-11-18.md`):
+report (`~/workspace/your_files/pactscope-m2a-completion-report-2026-11-19.md`):
 
 1. M1 gaps closed first: 25/50/100-page deterministic fixtures +
    repeated benchmarks (AC-37 **Pass**: 21–100 pp p95 16.437 s,
@@ -427,6 +427,52 @@ report (`~/workspace/your_files/pactscope-m2a-completion-report-2026-11-18.md`):
 5. No frontend changes in M2-A; no TF-IDF, M3, embeddings, LLM,
    report generation, deployment, or hosted resources. **STOP at the
    M2-A gate** — the next stage needs explicit founder authorization.
+
+M2-B complete (2026-11-19), with evidence in the M2-B completion
+report (`~/workspace/your_files/pactscope-m2b-completion-report-2026-11-19.md`):
+
+1. Independent evaluation (§1): separately authored corpus `m2b-eval-1`
+   (7 contracts, 115 clauses, all 21 labels; generator independence
+   documented in `docs/m2/03` §12.3); frozen `m2a-rules-2` run once —
+   segmentation exact F1 **0.835** (P 0.945 / R 0.748), classification
+   accuracy **0.907** (78/86), macro-F1 **0.929**, abstention **1.1%**
+   (1/91). All four M2-A reference bars pass; the drop from the
+   same-generator headline (F1 1.000 → 0.835) is concentrated in
+   lettered sections (consult, 0/18) and title-case unnumbered
+   headings (8 clauses); the four handled schemes score 71/71 exact.
+2. TF-IDF baseline (§2–§3): `m2a-tfidf-1` (scikit-learn 1.9.1,
+   BSD-3-Clause, pip-audit clean; TF-IDF word n-grams (1,2) +
+   multinomial LogisticRegression, C=2.0, class_weight balanced,
+   seed 42; trained on the 57 DEV clauses only; `assignment` /
+   `renewal` have zero training support and cannot be predicted).
+   On TEST: accuracy 0.914 / macro-F1 0.837; on `m2b-eval-1`:
+   0.895 / 0.841 — against rules 0.983 / 0.946 and 0.907 / 0.929.
+   TF-IDF fixes all 8 rules errors on `m2b-eval-1` but makes 9 of
+   its own. Under the §5.4 abstention rule it abstains on 100% of
+   predictions (max confidence 0.477 / 0.444); under its own 0.15
+   threshold, 10.3% (TEST) / 48.4% (m2b). Verdict **INCONCLUSIVE**
+   (pre-written rule, `docs/m2/06` §2.2) — rules classifier
+   `m2a-rules-2` retained; TF-IDF activation NOT proposed.
+   Production API unchanged.
+3. Structural integrity (§4): parent-clause invariant enforced at
+   the service layer (`clause_service.validate_parent_links`;
+   no migration 008 — single write path, trigger deferred until
+   a second write path exists); cross-version / cross-tenant /
+   dangling parents rejected (422, rolled back); page text
+   byte-identical through segmentation; M2-A abstention denominator
+   corrected 1/57 → 1/58 (`docs/m2/03` §12.6; rate 1.7% unchanged).
+4. Expert review (§5): package in `docs/m2/05` (taxonomy v0.2,
+   definitions, examples, counterexamples, boundary cases,
+   annotation guidance, disagreements, findings F-01–F-11 as open
+   questions, blank review record + sign-off). D-10 still OPEN —
+   no reviewer named, taxonomy stays provisional, never described
+   as legally validated.
+5. Regression evidence: backend **305/305** (271 M2-A + 34 new;
+   0 skipped with both gate variables set), ruff + mypy clean,
+   pip-audit clean, frontend typecheck/lint clean, Vitest **21/21**,
+   production build passes, Playwright FINAL-RUN-PENDING.
+   **STOP at the M2-B gate** — M3, hosted Gate 2, and deployment
+   need explicit founder authorization.
 
 ## 6. Initial ingestion milestone acceptance checklist
 

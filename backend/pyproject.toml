@@ -35,6 +35,14 @@ dependencies = [
     # PYSEC-2026-3036/3039/3040, fixed in 0.0.27+). RULES.md §3
     # review recorded in docs/MEMORY.md (M1 entry).
     "python-multipart==0.0.34",
+    # Pinned in M2-B (2026-11-19, founder-authorized): TF-IDF
+    # classification experiment (m2a-tfidf-1, docs/m2/07). scikit-learn
+    # 1.9.1 is BSD-3-Clause, CPU-only, no network at train/eval time;
+    # RULES.md §3 review in docs/m2/07 §1. Transitive pins in
+    # requirements.lock: numpy, scipy, joblib (+ cloudpickle), narwhals,
+    # threadpoolctl. Experiment only — the production API path stays on
+    # the frozen rules classifier m2a-rules-2.
+    "scikit-learn==1.9.1",
 ]
 
 [project.optional-dependencies]

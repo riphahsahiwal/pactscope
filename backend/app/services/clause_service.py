@@ -12,6 +12,18 @@ rows and inserts the new ones in a single transaction, so a crash
 mid-write rolls back and the version never holds a half-old,
 half-new clause set.
 
+Parent invariant (M2-B workstream D, docs/m2/01 §13): a clause's
+parent, when set, must belong to the SAME document version. Parents
+are resolved from the rows inserted in this transaction
+(``parent_ordinal`` → new row id), and ``validate_parent_links``
+re-checks every resolved parent id against the database before
+commit — a parent from another version, contract, or tenant (or a
+dangling reference) rejects the whole operation with 422 and rolls
+back, leaving any prior segmentation intact. The error is the same
+generic 422 for a foreign parent, a missing parent, and a dangling
+reference, so the service never reveals whether another tenant's
+clause exists.
+
 Only ``ready`` / ``partial`` versions may be segmented (409
 otherwise — the version has no usable extracted text yet). The
 service never modifies the source document, its pages, or its
@@ -22,7 +34,7 @@ version) — never clause text.
 
 from uuid import UUID
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import CurrentUser
@@ -39,6 +51,30 @@ from app.services.segmentation import (
 )
 
 SEGMENTABLE_STATUSES = ("ready", "partial")
+
+INVALID_PARENT_MESSAGE = "The parent clause reference is invalid."
+
+
+def validate_parent_links(
+    db: Session, version_id: UUID, parent_clause_ids: list[UUID | None]
+) -> None:
+    """Enforce the parent invariant at the persistence boundary.
+
+    Every non-NULL parent id must resolve to a clause row whose
+    ``document_version_id`` is ``version_id``. A parent from another
+    version, contract, or tenant — or a parent id that resolves to no
+    row the caller can see — raises the same generic 422, so the
+    caller cannot learn which case failed or whether another tenant's
+    clause exists (RLS hides foreign rows from this lookup, so they
+    surface exactly like missing ids). No partial state is written:
+    callers run this inside the segment transaction, before commit.
+    """
+    ids = {pid for pid in parent_clause_ids if pid is not None}
+    if not ids:
+        return
+    found = db.execute(select(Clause.document_version_id).where(Clause.id.in_(ids))).scalars().all()
+    if len(found) != len(ids) or any(vid != version_id for vid in found):
+        raise ApiError(422, "INVALID_PARENT_CLAUSE", INVALID_PARENT_MESSAGE)
 
 
 def segment_version(
@@ -80,6 +116,10 @@ def segment_version(
         inserted: list[Clause] = []
         ordinal_to_id: dict[int, UUID] = {}
         for clause in segmented:
+            if clause.parent_ordinal is not None and clause.parent_ordinal not in ordinal_to_id:
+                # A parent reference outside this version's own clause
+                # set: reject the whole operation, nothing persists.
+                raise ApiError(422, "INVALID_PARENT_CLAUSE", INVALID_PARENT_MESSAGE)
             row = Clause(
                 document_version_id=version.id,
                 parent_clause_id=(
@@ -103,6 +143,12 @@ def segment_version(
             db.flush()
             ordinal_to_id[clause.ordinal] = row.id
             inserted.append(row)
+        # Persistence-boundary check: every resolved parent must be a
+        # clause row of THIS version (flushed rows are visible to this
+        # lookup in the same transaction). A cross-version /
+        # cross-contract / cross-tenant parent fails here and the
+        # transaction rolls back — no partial persist.
+        validate_parent_links(db, version.id, [row.parent_clause_id for row in inserted])
         audit_repo.record_event(
             db,
             organization_id=_organization_id(db, version.contract_id),

@@ -57,7 +57,7 @@ The diagram shows intended components, not deployed infrastructure. Supabase Aut
 | Vector search | pgvector | Proposed; enablement and index must be verified |
 | ORM/migrations | SQLAlchemy + Alembic, or Supabase CLI migrations | Choose one clear schema ownership workflow before first migration; avoid competing migration histories |
 | Parsing | pypdf 7.1.0 + python-docx 1.2.0 + python-magic 0.4.27 | **Selected and implemented (M1, 2026-11-18)**; pdfplumber deferred; PyMuPDF excluded (AGPL). See `docs/m1/03-extraction.md` for the verified comparison |
-| NLP / ML | scikit-learn, Sentence Transformers, optional spaCy | Benchmark before selection |
+| NLP / ML | scikit-learn 1.9.1 (M2-B, pinned, experiment-only — see `docs/m2/07`); Sentence Transformers, optional spaCy | Benchmark before selection |
 | Graph | NetworkX | Proposed in-memory graph analysis |
 | Local model | Ollama | Optional; model and CPU performance TBD |
 | Worker / queue | Background worker + durable job state | **M1: FastAPI BackgroundTasks + DB status machine + startup stale-job reset** (no durable queue infrastructure — the simplest sufficient approach for the 60 s extraction budget; queue technology for longer analyses still TBD) |
@@ -241,7 +241,7 @@ Use separate project credentials and storage for each environment. Project IDs, 
 Suggested experiment ladder:
 
 - **E1:** deterministic rules / keyword baseline.
-- **E2:** TF-IDF with Logistic Regression or Linear SVM for classification/retrieval tasks where appropriate.
+- **E2:** TF-IDF with Logistic Regression or Linear SVM for classification/retrieval tasks where appropriate. **Implemented in M2-B as an experiment (`m2a-tfidf-1`: TF-IDF word n-grams (1,2) + multinomial LogisticRegression, scikit-learn 1.9.1); verdict INCONCLUSIVE vs the rules baseline — production path stays E1 (`m2a-rules-2`). See `docs/m2/06` + `docs/m2/07`.**
 - **E3:** semantic embeddings and vector retrieval.
 - **E4:** hybrid lexical + semantic retrieval with risk reasoning.
 - **E5:** hybrid analysis plus clause dependency graph and evidence verification.
