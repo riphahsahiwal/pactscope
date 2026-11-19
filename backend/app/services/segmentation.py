@@ -65,6 +65,23 @@ attachment, preamble/signature handling, re-weighted scoring with
 phrase weight and heading tie-break, parent/section label
 inheritance).
 
+M2-C adds ``"m2c-rules-1"`` (docs/m2/01 §14, docs/m2/08 §2):
+lettered section numbering (``A.`` / ``a.`` / ``A.1`` /
+``A.1(a)``), title-case unnumbered headings, section headings
+with their own operative body text (the section-body clause),
+long single-line DOCX sub-clauses, parent-first label
+inheritance, and the keyword fixes the DEV / M2-B evidence
+required (``pay=``, ``interest=``, ``carry out``, ``availab``,
+``belong``, ``publish``, ``employ``, ``delivered by hand``;
+``provide`` no longer matches ``Provider`` or the ``provided``
+conjunction). ``segment_document`` takes a ``classifier_version``
+parameter: the default is the FROZEN ``"m2a-rules-2"`` so every
+existing evaluation harness keeps measuring the frozen baseline
+unchanged; the production service passes ``"m2c-rules-1"``
+explicitly (``ACTIVE_CLASSIFIER_VERSION``). The old rule set is
+never edited — new behaviour is branched on the version, and the
+baseline reproduction is pinned by test.
+
 Scoring (docs/m2/02 §3.4 — the heading is a hint, the body is the
 evidence): each keyword pattern that matches counts once per region
 — heading hits weigh 1, body single-word hits weigh 1, body
@@ -94,6 +111,16 @@ from dataclasses import dataclass
 from typing import Any
 
 CLASSIFIER_VERSION = "m2a-rules-2"
+
+#: Production (active) classifier version (M2-C, docs/m2/01 §14).
+#: The service passes this explicitly to ``segment_document``;
+#: the ``segment_document`` default stays ``CLASSIFIER_VERSION``
+#: (the frozen baseline) so the evaluation harnesses keep
+#: measuring ``m2a-rules-2`` unchanged unless they ask for the
+#: new rules by name.
+ACTIVE_CLASSIFIER_VERSION = "m2c-rules-1"
+
+KNOWN_CLASSIFIER_VERSIONS = (CLASSIFIER_VERSION, ACTIVE_CLASSIFIER_VERSION)
 
 #: The single separator between pages in the version-level
 #: concatenated text. See the module docstring / docs/m2/01 §1.
@@ -227,6 +254,124 @@ _KEYWORD_PATTERNS: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], .
     for clause_type, keywords in _KEYWORD_RULES
 )
 
+# --- m2c-rules-1 keyword changes (docs/m2/08 §2) -----------------------
+# Derived from the FROZEN rules by replacing whole type entries
+# only; the frozen tuple above is never edited. Evidence (DEV /
+# m2b gold texts — see §2 for the per-word audit):
+# - payment += "pay=" (whole word: "must pay", "pay rent" — the
+#   "pay" stem would also match "payment" and double-count it)
+#   and "interest=" ("bear interest", "charge interest" — the only
+#   payment signal in the M2-B supply/licence late-payment clauses;
+#   "paid" is deliberately NOT added: "fees paid" would flip the
+#   M2-B consult liability-cap clause to payment on a tie).
+# - delivery: "provide" is replaced by "provide=" + "provides" +
+#   "providing". The bare stem matched two things it must not:
+#   the defined party term "Provider" (in nearly every clause of
+#   a services agreement — the same trap as "service"/"services",
+#   docs/m2/01 §4) and the "provided that" conjunction (which
+#   flipped force-majeure, indemnity and ip clauses to delivery).
+#   += "carry out" (research 2.1's only delivery signal) and
+#   "availab" (service-availability clauses: SaaS Service
+#   Availability, support Support Hours).
+# - ip += "belong" (research 2.2's only ip signal: "the Project
+#   Results belong jointly to the parties") and "publish"
+#   (research 5.1: "may publish the Project Results"; the
+#   confidentiality clause that also contains "publish" still
+#   wins on its heading + body "confidential" hits). "licence" /
+#   "license" are WHOLE-WORD in v1 ("licence=" / "license="): the
+#   bare stems matched "Licensed Software" — a defined term that
+#   appears in nearly every clause of a licence agreement (the
+#   same defined-term trap as "Provider") — and the first wrapped
+#   line of a clause, which becomes its heading, double-counted
+#   it, flipping the M2-B licence 4.1/4.2 delivery clauses to ip
+#   (docs/m2/03 §13.5). The genuine grant word ("a licence to
+#   sell", "the right to license them") still matches whole-word;
+#   clauses whose only ip signal was "Licensed Software" now reach
+#   ip by inheritance from their section (licence 2.2/2.2(a)).
+#   += "trade mark" / "trademark" (the franchise grant clauses'
+#   only ip signal; the warranties clause that also mentions trade
+#   marks still wins via the "warrants that" phrase below).
+# - warranties += "warrants that" (phrase, weight 2: "The
+#   Manufacturer warrants that the Components will conform ..." —
+#   without it the trailing "from delivery" ties warranties 1–1
+#   with delivery and the taxonomy tie-break picks delivery;
+#   the phrase is the operative warranties signal in every
+#   DEV/m2b warranties clause).
+# - delivery += "install" (licence 4.2's only delivery signal:
+#   "shall install the Licensed Software ..."; "installation"
+#   likewise) and "fault" (support Service Levels' only delivery
+#   signal after the "provide" fix: "fix critical faults ...",
+#   "every fault raised"; the definitions clause that quotes
+#   "Critical Fault" still wins on its "means" hits). Caveat:
+#   the "install" stem also matches US "installment"; the
+#   DEV/m2b corpora spell it "instalment" (one L), so no clash
+#   was observed — a US-spelled instalment clause would score
+#   delivery 1, which the payment heading/body hits outweigh.
+# - non_solicitation += "employ" ("may employ any researcher /
+#   person" is the operative phrase of the research 4.2 and
+#   consult G.1 non-solicitation clauses; the definitions and
+#   confidentiality clauses that mention "employees" still win
+#   on their own heading/body hits or the taxonomy tie-break).
+# - notices += "delivered by hand" (phrase, weight 2: the
+#   service-of-notices phrase that the "deliver" stem otherwise
+#   scores for delivery — M2-B reseller 11.4).
+# NOT added: "funding" (would flip research 5.1, ip, to payment;
+#   research 3.2 reaches payment by inheritance from 3.1),
+#   "instalment" (every DEV/m2b instalment clause also carries
+#   "pay"/"interest"), "paid" (see above).
+_KEYWORD_RULES_V1: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    (
+        clause_type,
+        {
+            "payment": (
+                "payment",
+                "invoice",
+                "payable",
+                "late payment",
+                "fees",
+                "pay=",
+                "interest=",
+            ),
+            "delivery": (
+                "deliver",
+                "shipment",
+                "supply of",
+                "performance of the services",
+                "provide=",
+                "provides",
+                "providing",
+                "carry out",
+                "availab",
+                "install",
+                "fault",
+            ),
+            "warranties": ("warrant", "represent and warrant", "warrants that"),
+            "ip": (
+                "intellectual property",
+                "copyright",
+                "licence=",
+                "license=",
+                "ownership of",
+                "belong",
+                "publish",
+                "trade mark",
+                "trademark",
+            ),
+            "non_solicitation": ("non-solicit", "non-compete", "shall not solicit", "employ"),
+            "notices": ("notice", "notices shall", "delivered by hand"),
+        }.get(clause_type, keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES
+)
+
+_KEYWORD_PATTERNS_V1: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V1
+)
+
 _HEADING_WEIGHT = 1
 _BODY_WORD_WEIGHT = 1
 _BODY_PHRASE_WEIGHT = 2
@@ -255,6 +400,53 @@ _UNNUMBERED_RE = re.compile(r"^[A-Z][A-Z0-9 ,&/()'\-]{2,79}$")
 # A trailing signature block: "Signed for X Ltd: ____ Date: ____".
 # Signatures are not clauses (docs/m2/02 §3.2).
 _SIGNATURE_RE = re.compile(r"^(Signed for|Signed by|Signature|For and on behalf of)\b")
+# A lettered heading (m2c-rules-1 only): "A. Definitions",
+# "B. Grant of Franchise", "A.1 ...", "a.1 ...", "B.1(a) ...".
+# Group 1 is the section letter; group 2 (optional) is the dotted
+# sub-clause number, e.g. "1" / "1(a)".
+_LETTERED_RE = re.compile(r"^([A-Za-z])\.(\d+(?:\.\d+)*(?:\([a-z]\))?)?[.)]?\s+(.+)$")
+# Small words that may stay lowercase inside a title-case heading
+# ("Term and Renewal", "Limitation of Liability").
+_TITLE_SMALL_WORDS = frozenset(
+    {"of", "and", "the", "for", "to", "in", "on", "with", "by", "from", "at", "as"}
+)
+
+
+def _is_title_like(text: str) -> bool:
+    """True when ``text`` looks like a short section title rather
+    than a body sentence: 1–5 words, each word capitalized (or an
+    all-caps word, a small word, or a bare number), no terminal
+    punctuation, at most 80 characters. "Grant of Franchise",
+    "Term and Renewal", "Definitions" are title-like; "The
+    Franchisee must use the trade marks ..." is not (lowercase
+    content words), and neither is a sentence ending in ".".
+    """
+    stripped = text.strip()
+    if not stripped or len(stripped) > _MAX_UNNUMBERED_HEADING_CHARS:
+        return False
+    if stripped[-1] in ".,:;!?":
+        return False
+    words = stripped.split()
+    if not 1 <= len(words) <= 5:
+        return False
+    for word in words:
+        clean = word.strip("()'\"")
+        if not clean:
+            return False
+        if clean.lower() in _TITLE_SMALL_WORDS:
+            continue
+        if clean.isdigit():
+            continue
+        # Hyphenated words ("Non-Solicitation"): every part must
+        # be capitalized.
+        parts = clean.split("-")
+        if all(
+            part and part[0].isupper() and (len(part) == 1 or part[1:].islower() or part.isupper())
+            for part in parts
+        ):
+            continue
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -322,6 +514,12 @@ class _Boundary:
     # line and the heading becomes its heading.
     attached_start: int | None = None
     attached_heading: str | None = None
+    # True for a depth-1 boundary whose remainder is operative body
+    # text rather than a short title ("Article 4 The parties must
+    # keep ...", "B. The Franchisor grants ..."). In m2c-rules-1 a
+    # bare section heading attaches to such a following boundary
+    # with the same top-level number/letter (docs/m2/01 §14).
+    is_section_body: bool = False
 
     @property
     def effective_start(self) -> int:
@@ -392,7 +590,12 @@ def _split_heading_body(rest: str) -> str:
 
 
 def _detect_boundary(
-    line: str, line_start: int, line_index: int, first_content_idx: int | None
+    line: str,
+    line_start: int,
+    line_index: int,
+    first_content_idx: int | None,
+    new_rules: bool = False,
+    lines: list[tuple[int, int, str]] | None = None,
 ) -> _Boundary | None:
     """A strong structural boundary, or None when the line is body.
 
@@ -405,6 +608,12 @@ def _detect_boundary(
     An ALL-CAPS line on the document's first content line is the
     title ("MUTUAL NON-DISCLOSURE AGREEMENT"), not a section
     heading — titles are preamble, never clauses (docs/m2/02 §3.2).
+
+    ``new_rules`` selects the m2c-rules-1 additions (docs/m2/01
+    §14): lettered headings (``A.`` / ``a.`` / ``A.1`` /
+    ``A.1(a)``), title-case unnumbered headings, and long
+    single-line DOCX sub-clauses. With ``new_rules`` False the
+    function is exactly the frozen m2a-rules-2 detector.
     """
     stripped = line.strip()
     if not stripped:
@@ -412,7 +621,15 @@ def _detect_boundary(
     numbered = _NUMBERED_RE.match(stripped)
     if numbered:
         number, rest = numbered.group(1), numbered.group(2).strip()
-        if not rest or len(rest) > _MAX_HEADING_CHARS and ". " not in rest:
+        if not rest:
+            return None
+        if not new_rules and len(rest) > _MAX_HEADING_CHARS and ". " not in rest:
+            # Frozen rule: a long remainder with no sentence break
+            # is not a heading. In m2c-rules-1 this rejection is
+            # dropped for sub-clauses: DOCX flowing text puts a
+            # whole clause body on one line, so a long single
+            # sentence is the normal shape there (m2c DEV
+            # manufacturing §4/§5, §2, §7 — see docs/m2/08 §2).
             return None
         if rest[0] in ('"', "'"):
             # Quoted defined term: a definitions sub-clause.
@@ -435,7 +652,66 @@ def _detect_boundary(
             heading=_split_heading_body(rest),
             depth=depth,
             numbered=True,
+            # Section-body marking exists only in m2c-rules-1; the
+            # frozen path must not see the flag at all.
+            is_section_body=new_rules and depth == 1 and not _is_title_like(rest),
         )
+    if new_rules:
+        lettered = _LETTERED_RE.match(stripped)
+        if lettered:
+            letter, digits, rest = (
+                lettered.group(1),
+                lettered.group(2),
+                lettered.group(3).strip(),
+            )
+            if rest and (rest[0].isupper() or rest[0] in ('"', "'")):
+                if digits is not None:
+                    # Lettered sub-clause: "A.1 ...", "a.1 ...",
+                    # "B.1(a) ...". Depth counts the letter level
+                    # plus the dotted levels.
+                    number = f"{letter}.{digits}"
+                    if rest[0] in ('"', "'"):
+                        return _Boundary(
+                            line_start=line_start,
+                            clause_number=number,
+                            heading=None,
+                            depth=2 + digits.count(".") + (1 if "(" in digits else 0),
+                            numbered=True,
+                        )
+                    return _Boundary(
+                        line_start=line_start,
+                        clause_number=number,
+                        heading=_split_heading_body(rest),
+                        depth=2 + digits.count(".") + (1 if "(" in digits else 0),
+                        numbered=True,
+                    )
+                if _is_title_like(rest):
+                    # Lettered section heading: "A. Definitions",
+                    # "b. Sponsorship Fee and Rights".
+                    return _Boundary(
+                        line_start=line_start,
+                        clause_number=letter,
+                        heading=rest,
+                        depth=1,
+                        numbered=True,
+                    )
+                if letter.isupper():
+                    # Uppercase letter + body sentence: a section
+                    # with its own operative text ("B. The
+                    # Franchisor grants ..."). A lowercase letter
+                    # with a body sentence falls through to the
+                    # list-marker rule below — it is a sub-clause
+                    # marker, not a section.
+                    return _Boundary(
+                        line_start=line_start,
+                        clause_number=letter,
+                        heading=_split_heading_body(rest),
+                        depth=1,
+                        numbered=True,
+                        is_section_body=True,
+                    )
+                # Lowercase letter + body sentence: fall through to
+                # the marker rule (old behaviour).
     sub = _SUBCLAUSE_RE.match(stripped)
     if sub:
         marker = f"({sub.group(1)})" if sub.group(1) else f"{sub.group(2)}."
@@ -462,7 +738,55 @@ def _detect_boundary(
             depth=1,
             numbered=False,
         )
+    if new_rules and lines is not None and _is_title_case_heading(line, line_index, lines):
+        return _Boundary(
+            line_start=line_start,
+            clause_number=None,
+            heading=stripped,
+            depth=1,
+            numbered=False,
+        )
     return None
+
+
+def _is_title_case_heading(line: str, line_index: int, lines: list[tuple[int, int, str]]) -> bool:
+    """True for a title-case unnumbered section heading (m2c-rules-1
+    only): "Service Description", "Term", "General Notes".
+
+    Structural guards, because a wrapped body line can look
+    title-case in isolation: the line must be title-like, at most
+    60 characters, and short; the previous non-empty line must
+    end a sentence (or be blank — the DOCX paragraph gap), so the
+    heading never continues a sentence; and the next non-empty
+    line must be longer body text, not another heading-like line.
+    Table rows (``|``), signature lines, and lines starting with
+    a number are never headings.
+    """
+    stripped = line.strip()
+    if not stripped or len(stripped) > 60 or "|" in stripped:
+        return False
+    if stripped[0].isdigit() or _SIGNATURE_RE.match(stripped):
+        return False
+    if not _is_title_like(stripped):
+        return False
+    if line_index == 0:
+        return False
+    # The line directly before must be blank (the DOCX paragraph
+    # gap) or must end a sentence (PDF: the previous clause's last
+    # line). Anything else means this line continues a sentence.
+    prev_line = lines[line_index - 1][2].strip()
+    if prev_line and not prev_line.endswith((".", "!", "?", ":")):
+        return False
+    nxt: str | None = None
+    for _s, _e, text in lines[line_index + 1 :]:
+        if text.strip():
+            nxt = text.strip()
+            break
+    if nxt is None or len(nxt) <= len(stripped):
+        return False
+    if _is_title_like(nxt) or _UNNUMBERED_RE.match(nxt) or _NUMBERED_RE.match(nxt):
+        return False
+    return True
 
 
 def _is_weak_boundary_line(line: str) -> bool:
@@ -490,7 +814,10 @@ def _is_weak_boundary_line(line: str) -> bool:
 
 
 def _attach_section_headings(
-    boundaries: list[_Boundary], lines: list[tuple[int, int, str]], text: str
+    boundaries: list[_Boundary],
+    lines: list[tuple[int, int, str]],
+    text: str,
+    new_rules: bool = False,
 ) -> list[_Boundary]:
     """Attach bare section headings to the first sub-clause under
     them (docs/m2/02 §3.3) and drop them as separate boundaries.
@@ -502,6 +829,15 @@ def _attach_section_headings(
     and becomes its heading. A heading with body text of its own
     (non-whitespace between it and the next boundary) stays a clause
     in its own right.
+
+    In m2c-rules-1 a heading also attaches to a following
+    section-body boundary with the SAME top-level number or letter
+    ("Article 4: Sharing and Confidentiality" + "Article 4 The
+    parties must keep ..."; "B. Grant of Franchise" + "B. The
+    Franchisor grants ..."). Without this the duplicate-number
+    rule would treat the body line as a failed split attempt and
+    force the whole section to ``other``/low (the research
+    Article 4 / licence Article 4 case, docs/m2/03 §13.5).
     """
     line_end = {start: end for start, end, _line in lines}
     kept: list[_Boundary] = []
@@ -509,11 +845,28 @@ def _attach_section_headings(
     while index < len(boundaries):
         boundary = boundaries[index]
         nxt = boundaries[index + 1] if index + 1 < len(boundaries) else None
+        # A boundary that already carries an attached heading is a
+        # clause, never a heading for the next boundary: without
+        # this guard a depth-1 section-body clause ("B. The
+        # Franchisor grants ...") would attach the following
+        # sub-clause to itself and be dropped (m2c-rules-1).
         if (
             boundary.numbered
             and boundary.depth == 1
+            and boundary.attached_start is None
             and nxt is not None
-            and (nxt.depth > 1 or nxt.is_marker)
+            and (
+                nxt.depth > 1
+                or nxt.is_marker
+                or (
+                    new_rules
+                    and not boundary.is_section_body
+                    and nxt.is_section_body
+                    and nxt.depth == 1
+                    and _top_level_number(nxt.clause_number)
+                    == _top_level_number(boundary.clause_number)
+                )
+            )
             and text[line_end[boundary.line_start] : nxt.line_start].strip() == ""
         ):
             nxt.attached_start = boundary.line_start
@@ -525,23 +878,31 @@ def _attach_section_headings(
     return kept
 
 
-def _classify(heading: str | None, body: str) -> tuple[str, int]:
+def _classify(
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = _KEYWORD_PATTERNS,
+) -> tuple[str, int]:
     """(clause_type, score) by deterministic keyword matching.
 
     Heading hits weigh 1, body single-word hits weigh 1, body
     multi-word phrase hits weigh 2; each pattern counts at most once
     per region. Zero score → ``other``. Ties go to a type whose
     keyword matched in the heading, then to the earliest type in
-    taxonomy order.
+    taxonomy order. ``patterns`` defaults to the FROZEN
+    m2a-rules-2 matchers; m2c-rules-1 passes
+    ``_KEYWORD_PATTERNS_V1`` (the default must stay frozen: the
+    M2-B comparison harness calls ``_classify`` with two arguments
+    and checks the scorer against the stored frozen labels).
     """
     heading_text = (heading or "").lower()
     body_text = body.lower()
     best_type = "other"
     best_key: tuple[int, int, int] = (0, 0, 0)
-    for index, (clause_type, patterns) in enumerate(_KEYWORD_PATTERNS):
+    for index, (clause_type, type_patterns) in enumerate(patterns):
         score = 0
         heading_hit = 0
-        for pattern, is_phrase in patterns:
+        for pattern, is_phrase in type_patterns:
             if pattern.search(heading_text):
                 score += _HEADING_WEIGHT
                 heading_hit = 1
@@ -555,10 +916,11 @@ def _classify(heading: str | None, body: str) -> tuple[str, int]:
 
 
 def _top_level_number(clause_number: str | None) -> str | None:
-    """Top-level component of a number ("1" for "1", "1.1", "1.1(a)")."""
+    """Top-level component of a number ("1" for "1", "1.1", "1.1(a)";
+    "A" for "A", "A.1", "A.1(a)")."""
     if clause_number is None:
         return None
-    match = re.match(r"(\d+)", clause_number)
+    match = re.match(r"([A-Za-z]|\d+)", clause_number)
     return match.group(1) if match else None
 
 
@@ -575,7 +937,9 @@ def _is_heading_only_region(boundary: _Boundary | None, content: str) -> bool:
     return boundary.heading is not None and boundary.clause_number is None
 
 
-def segment_document(pages: list[Any]) -> list[SegmentedClause]:
+def segment_document(
+    pages: list[Any], classifier_version: str = CLASSIFIER_VERSION
+) -> list[SegmentedClause]:
     """Segment one document version's pages into clauses.
 
     Deterministic: the same pages always produce the same clauses.
@@ -583,7 +947,19 @@ def segment_document(pages: list[Any]) -> list[SegmentedClause]:
     recitals, and lone headings are not clauses and are dropped; a
     document with no boundaries at all is one clause covering the
     whole text.
+
+    ``classifier_version`` selects the rule set: ``"m2a-rules-2"``
+    (the default, FROZEN — every existing evaluation harness calls
+    with no argument and keeps measuring the frozen baseline) or
+    ``"m2c-rules-1"`` (``ACTIVE_CLASSIFIER_VERSION``; the
+    production service passes it explicitly). Any other value
+    raises ValueError. The frozen rule set is never edited: all
+    m2c-rules-1 behaviour is branched on ``new_rules`` below.
     """
+    if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
+        raise ValueError(f"unknown classifier version: {classifier_version!r}")
+    new_rules = classifier_version == ACTIVE_CLASSIFIER_VERSION
+    patterns = _KEYWORD_PATTERNS_V1 if new_rules else _KEYWORD_PATTERNS
     joined = join_pages(pages)
     text = joined.text
     if not text.strip():
@@ -596,12 +972,14 @@ def segment_document(pages: list[Any]) -> list[SegmentedClause]:
     raw_boundaries: list[_Boundary] = []
     ambiguous_lines: set[int] = set()  # line starts that failed to split
     for idx, (line_start, _line_end, line) in enumerate(lines):
-        boundary = _detect_boundary(line, line_start, idx, first_content_idx)
+        boundary = _detect_boundary(
+            line, line_start, idx, first_content_idx, new_rules=new_rules, lines=lines
+        )
         if boundary is not None:
             raw_boundaries.append(boundary)
         elif _is_weak_boundary_line(line):
             ambiguous_lines.add(line_start)
-    boundaries = _attach_section_headings(raw_boundaries, lines, text)
+    boundaries = _attach_section_headings(raw_boundaries, lines, text, new_rules=new_rules)
 
     # Duplicate top-level numbers (on the boundaries that will become
     # clauses): ambiguous, do not split — the whole region stays one
@@ -698,9 +1076,30 @@ def segment_document(pages: list[Any]) -> list[SegmentedClause]:
             numbered = boundary.numbered
             is_marker = False
 
-        # Parent: nearest earlier clause with a smaller depth.
+        # Parent: nearest earlier clause with a smaller depth, in
+        # the SAME section. In m2c-rules-1 a stack entry whose
+        # top-level number differs from this clause's is skipped:
+        # the depth stack otherwise makes the most recent depth-1
+        # clause the parent of every later depth-2 clause, even
+        # across sections (the M2-B licence 5.1–11.4 clauses all
+        # pointed at the Article 4 section-body clause; the m2a
+        # test-service-02 1.1–2.2 clauses all pointed at the
+        # unnumbered SERVICES clause — and parent-first inheritance
+        # then handed 2.2 the SERVICES delivery label). A clause
+        # whose section heading attached to it has no parent row
+        # (the heading is not a clause), so its parent is NULL —
+        # exactly the gold parent_number rule (docs/m2/03 §3.3).
+        # The frozen path keeps the old stack behaviour.
         while stack and stack[-1][0] >= depth:
             stack.pop()
+        if new_rules:
+            child_top = _top_level_number(clause_number)
+            while (
+                stack
+                and child_top is not None
+                and _top_level_number(clauses[stack[-1][1]].clause_number) != child_top
+            ):
+                stack.pop()
         parent_ordinal = stack[-1][1] if stack else None
 
         # A weak line only makes the region ambiguous when more
@@ -715,31 +1114,55 @@ def segment_document(pages: list[Any]) -> list[SegmentedClause]:
         region_ambiguous = any(
             region_start <= line_start < last_content_start for line_start in ambiguous_lines
         )
-        clause_type, score = _classify(heading, content)
+        clause_type, score = _classify(heading, content, patterns)
         if region_ambiguous:
             # Ambiguous region: do not split (already one region) and
             # do not force a label — one clause, low confidence, other.
             clause_type = "other"
             confidence = "low"
         elif score == 0:
-            # No keyword signal: inherit the label of the nearest
-            # earlier clause in the same section (docs/m2/02 §3.5) —
+            # No keyword signal: inherit a label (docs/m2/02 §3.5) —
             # a sub-clause that only elaborates its parent keeps the
-            # parent's label. Capped at medium: the evidence is
-            # second-hand.
+            # parent's label. In m2c-rules-1 the PARENT comes first:
+            # the frozen rule took the nearest earlier clause in the
+            # same section, which is often a sibling with a different
+            # label (research 4.2 inherited data_protection from its
+            # sibling 4.1 instead of confidentiality from its parent
+            # Article 4). A parent labelled ``other`` has no label
+            # to pass on, so it falls through to the sibling rule.
+            # Capped at medium: the evidence is second-hand.
             clause_type = "other"
             confidence = "low"
-            top = _top_level_number(clause_number)
-            if top is not None:
-                for earlier in reversed(clauses):
-                    if _top_level_number(earlier.clause_number) == top:
-                        clause_type = earlier.clause_type
-                        confidence = (
-                            "medium"
-                            if earlier.classification_confidence in ("high", "medium")
-                            else "low"
-                        )
-                        break
+            inherited_from: SegmentedClause | None = None
+            if new_rules and parent_ordinal is not None:
+                parent_clause = clauses[parent_ordinal]
+                parent_top = _top_level_number(parent_clause.clause_number)
+                child_top = _top_level_number(clause_number)
+                if (
+                    parent_clause.clause_type != "other"
+                    and parent_top is not None
+                    and parent_top == child_top
+                ):
+                    inherited_from = parent_clause
+            if inherited_from is not None:
+                clause_type = inherited_from.clause_type
+                confidence = (
+                    "medium"
+                    if inherited_from.classification_confidence in ("high", "medium")
+                    else "low"
+                )
+            else:
+                top = _top_level_number(clause_number)
+                if top is not None:
+                    for earlier in reversed(clauses):
+                        if _top_level_number(earlier.clause_number) == top:
+                            clause_type = earlier.clause_type
+                            confidence = (
+                                "medium"
+                                if earlier.classification_confidence in ("high", "medium")
+                                else "low"
+                            )
+                            break
         elif numbered:
             confidence = "high"
         else:
@@ -758,6 +1181,7 @@ def segment_document(pages: list[Any]) -> list[SegmentedClause]:
                 start_char=start,
                 end_char=end,
                 classification_confidence=confidence,
+                classifier_version=classifier_version,
                 parent_ordinal=parent_ordinal,
                 ambiguous=region_ambiguous,
             )

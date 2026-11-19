@@ -107,7 +107,9 @@ def test_segment_then_list_filter_paginate_and_read(client, token_a):
     body = resp.json()
     assert body["document_version_id"] == str(VERSION_A_ID)
     assert body["clause_count"] == 3
-    assert body["classifier_version"] == "m2a-rules-2"
+    # M2-C: the segment response reports the version actually used
+    # (m2c-rules-1, the active rules); m2a-rules-2 is frozen.
+    assert body["classifier_version"] == "m2c-rules-1"
 
     listed = client.get(f"/api/v1/documents/{VERSION_A_ID}/clauses", headers=_auth(token_a))
     assert listed.status_code == 200

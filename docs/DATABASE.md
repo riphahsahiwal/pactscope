@@ -133,7 +133,7 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `classifier_version TEXT NULL` — e.g. `m2a-rules-2` (M2-A)
 - `created_at TIMESTAMPTZ NOT NULL`
 - Unique `(document_version_id, ordinal)`; CHECKs for page/offset ranges; indexes `(document_version_id, ordinal)` and `(document_version_id, clause_type)`; RLS enabled with SELECT/INSERT/DELETE policies via `private.is_member` (migration 007, M2-A; no UPDATE policy — re-segmentation deletes + re-inserts in one transaction). **Implemented and applied** to the local dev/test databases (2026-11-18, founder-authorized M2-A); verified on a seeded scratch DB first (policy set 14 → 17 with zero drift on the old fourteen, upgrade/downgrade/upgrade round-trip, member/non-member writes).
-- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13):** a clause's `parent_clause_id`, when set, must resolve to a clause row in the SAME `document_version` (same contract, same tenant). Enforced in the service layer only — `clause_service.validate_parent_links`, called by `segment_version` before commit, the only write path for clause rows; a violation raises a generic 422 and rolls the whole operation back. NO migration 008 and NO database trigger (deliberate: a second enforcement site for an invariant the single write path already enforces; revisit if a second clause-writing path is ever added). Residual, stated explicitly: direct DB writes bypass service validation; mitigated by RLS + app-role-only access + no UPDATE policy.
+- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13):** a clause's `parent_clause_id`, when set, must resolve to a clause row in the SAME `document_version` (same contract, same tenant). Enforced in the service layer only — `clause_service.validate_parent_links`, called by `segment_version` before commit, the only write path for clause rows; a violation raises a generic 422 and rolls the whole operation back. NO migration 008 and NO database trigger (deliberate: a second enforcement site for an invariant the single write path already enforces; revisit if a second clause-writing path is ever added). Residual, stated explicitly: direct DB writes bypass service validation; mitigated by RLS + app-role-only access + no UPDATE policy. **M2-C reaffirmation (2026-11-19, workstream D):** the NO-migration-008 decision was re-examined against nested-hierarchy cases (mixed valid+foreign parent lists, nested chains, forward/self/3-cycle attempts, nonexistent parents at both layers, new-shape re-segmentation — 17 tests, all passing with no service change) and a full write-path enumeration (the only production write is `segment_version`; the repository has no insert/update functions; `delete_for_version` has no caller). It stands. The residual is now *demonstrated*, not just asserted: a direct app-role SQL INSERT of a child with a cross-version parent SUCCEEDS (FK checks existence only; the RLS INSERT policy checks only the new row's version membership), a direct INSERT with the row as its own parent SUCCEEDS, and a superuser UPDATE can create a 2-cycle. The app role cannot build a cycle by UPDATE (no UPDATE policy — refused with `InsufficientPrivilege`), a direct INSERT with a nonexistent parent fails on the FK, and `validate_parent_links` checks version membership only (it does not detect a self-parent or a cycle — the production segment path cannot produce either, since a parent ordinal is always strictly earlier). Detection: no runtime detector exists; the audit queries in `docs/m2/01` §13 (cross-version parents, self-parents, cycles via a recursive walk) find every violation class. Two tests pin the residual (`test_residual_direct_sql_bypass_cross_version_parent`, `test_validate_scope_self_parent_and_cycle_not_detected`) so it cannot be forgotten silently; if a trigger ever lands, those tests must be inverted and this note rewritten.
 
 ### `clause_embeddings`
 
@@ -283,6 +283,18 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
   the same version". No migration 008 was created; the residual (direct
   DB writes bypass service validation) is mitigated by RLS +
   app-role-only access + no UPDATE policy, and is recorded in §4.
+  **M2-C reaffirmation (2026-11-19, workstream D):** NO migration 008,
+  re-decided with evidence — nested-hierarchy regression coverage (17
+  tests), a full write-path enumeration (single production write path),
+  and a race analysis (validated properties are immutable: no UPDATE
+  grant/policy; FK `NO ACTION` blocks deleting a referenced parent;
+  validation runs in-transaction after flush, before commit). The
+  residual is demonstrated, not asserted: direct app-role SQL can
+  insert a cross-version parent and a self-parent; a superuser UPDATE
+  can create a 2-cycle; `validate_parent_links` checks membership
+  only, not acyclicity. Detection is by the audit queries in
+  `docs/m2/01` §13; no runtime detector exists. Full detail in §4
+  and `docs/m2/01` §13 (M2-C addendum).
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.
 - Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.

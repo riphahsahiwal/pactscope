@@ -97,7 +97,10 @@ def test_segment_persists_clauses_with_exact_spans(seeded_db):
         ]
         assert clauses[2].parent_clause_id == clauses[1].id
         assert clauses[4].parent_clause_id == clauses[3].id
-        assert all(c.classifier_version == "m2a-rules-2" for c in clauses)
+        # M2-C: the production segmenter now stores the active rules
+        # version m2c-rules-1 (docs/m2/01 §14); m2a-rules-2 is frozen
+        # and remains available only for evaluation baselines.
+        assert all(c.classifier_version == "m2c-rules-1" for c in clauses)
         # Span reconstruction against the concatenated text.
         joined = PAGE_1 + "\n" + PAGE_2
         for clause in clauses:

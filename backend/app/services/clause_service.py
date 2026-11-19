@@ -6,11 +6,16 @@ validates every span, and persists the clauses — replacing any
 previous segmentation of the same version in ONE transaction.
 
 Idempotent re-segmentation: the same pages + the same pipeline
-version (``m2a-rules-2``) always produce identical clause rows,
-excluding ``id`` and ``created_at``. Re-segmenting deletes the old
-rows and inserts the new ones in a single transaction, so a crash
-mid-write rolls back and the version never holds a half-old,
-half-new clause set.
+version (``m2c-rules-1``, the active version) always produce identical
+clause rows, excluding ``id`` and ``created_at``. Re-segmenting deletes
+the old rows and inserts the new ones in a single transaction, so a
+crash mid-write rolls back and the version never holds a half-old,
+half-new clause set. The frozen ``m2a-rules-2`` rule set remains
+runnable for evaluation (``segment_document`` default); the service
+passes the active version explicitly (docs/m2/01 §14) — through
+``_segment``, which omits the version argument only for a
+version-less segmenter (the 1-arg fakes in the parent-invariant
+integration tests).
 
 Parent invariant (M2-B workstream D, docs/m2/01 §13): a clause's
 parent, when set, must belong to the SAME document version. Parents
@@ -44,7 +49,8 @@ from app.models.tables import Clause
 from app.repositories import audit as audit_repo
 from app.repositories import documents as documents_repo
 from app.services.segmentation import (
-    CLASSIFIER_VERSION,
+    ACTIVE_CLASSIFIER_VERSION,
+    SegmentedClause,
     join_pages,
     segment_document,
     validate_spans,
@@ -53,6 +59,23 @@ from app.services.segmentation import (
 SEGMENTABLE_STATUSES = ("ready", "partial")
 
 INVALID_PARENT_MESSAGE = "The parent clause reference is invalid."
+
+
+def _segment(pages: list) -> list[SegmentedClause]:
+    """Run the configured segmenter under the active rule version.
+
+    The production segmenter takes ``classifier_version``; the
+    parent-invariant integration tests replace it with 1-arg fakes
+    (``tests/integration/test_parent_clause_invariant.py``), so the
+    version is passed only when the callable accepts it. The version
+    check inspects the signature — it never swallows an error raised
+    inside the segmenter itself.
+    """
+    import inspect
+
+    if "classifier_version" in inspect.signature(segment_document).parameters:
+        return segment_document(pages, classifier_version=ACTIVE_CLASSIFIER_VERSION)
+    return segment_document(pages)
 
 
 def validate_parent_links(
@@ -98,7 +121,7 @@ def segment_version(
         )
     pages = documents_repo.list_pages(db, user.user_id, version_id, limit=100, offset=0)
     joined = join_pages(pages)
-    segmented = segment_document(pages)
+    segmented = _segment(pages)
     try:
         validate_spans(segmented, joined.text)
     except ValueError as exc:
@@ -159,7 +182,7 @@ def segment_version(
             metadata={
                 "document_version_id": str(version.id),
                 "clause_count": len(inserted),
-                "classifier_version": CLASSIFIER_VERSION,
+                "classifier_version": ACTIVE_CLASSIFIER_VERSION,
             },
         )
         db.commit()

@@ -4,9 +4,14 @@
 **M2-B implemented (2026-11-19)** — independent evaluation + TF-IDF baseline; verdict
 INCONCLUSIVE, rules classifier `m2a-rules-2` retained. Stop at the M2-B gate — do not
 begin M3, hosted Gate 2, or deployment without explicit founder authorization.
+**M2-C implemented (2026-11-19)** — boundary hardening (`m2c-rules-1` active),
+third corpus `m2c-eval-1`, read-only clause panel in the viewer. Stop at the M2-C
+gate — do not begin M3, hosted Gate 2, or deployment without explicit founder
+authorization.
 
 **Reports:** M2-A `~/workspace/your_files/pactscope-m2a-completion-report-2026-11-19.md`;
-M2-B `~/workspace/your_files/pactscope-m2b-completion-report-2026-11-19.md`
+M2-B `~/workspace/your_files/pactscope-m2b-completion-report-2026-11-19.md`;
+M2-C `~/workspace/your_files/pactscope-m2c-completion-report-2026-11-19.md`
 
 ## Plain-English summary
 
@@ -38,6 +43,8 @@ legally validated.
 | `05-expert-review-package.md` | Expert-review package (M2-B): taxonomy v0.2, definitions, examples, counterexamples, boundary cases, annotation guidance, evaluation disagreements, findings F-01–F-11 as open questions, blank review record + sign-off | Implemented; D-10 still OPEN — no reviewer named, taxonomy stays provisional |
 | `06-evaluation-m2b.md` | M2-B rules-vs-TF-IDF comparison: thresholds + verdict rule (written before the run), results on both frozen materials, rare-class analysis, latency, verdict INCONCLUSIVE | Implemented |
 | `07-tfidf-design.md` | TF-IDF baseline design (M2-B): scikit-learn RULES.md §3 review, training decision, LOCO validation, abstention-threshold selection, limitations | Implemented (`m2a-tfidf-1`, experiment only) |
+| `08-evaluation-m2c.md` | M2-C third corpus `m2c-eval-1` + frozen `m2a-rules-2` baseline (§1) and new-rules gate `m2c-rules-1` (§2): before/after by dataset status (development / previously examined / untouched), per-contract + per-style, completeness metric, deteriorations | Implemented (`m2c-rules-1` active) |
+| `09-clause-viewer.md` | M2-C read-only clause panel design: exact-span highlight in the extracted text (no PDF text-layer highlight claimed), clause→source-page navigation, DOCX without invented pages, uncertainty states, keyboard + responsive, warnings | Implemented |
 
 ## M1 gaps closed in M2-A (§1 of the authorization)
 
@@ -89,21 +96,47 @@ material, not by re-tuning these rules.
   from 1/57 to 1/58 (03 §12.6; rate 1.7% unchanged). Expert-review package
   delivered (05); D-10 still OPEN — taxonomy stays v0.2, provisional.
 
+## M2-C headline (boundary hardening + third corpus + clause viewer)
+
+- **Third corpus** `m2c-eval-1` (8 contracts, 118 clauses, Australian parties,
+  AUD, 2028 dates, NSW law; DEV 60 / TEST 58): frozen `m2a-rules-2` baseline on
+  TEST exact F1 **0.706**, completeness **0.517** (30/58). New rules
+  `m2c-rules-1` on the untouched TEST: exact F1 **1.000** (58/58), accuracy
+  **0.931**, macro-F1 **0.936**, abstention **0.017**, completeness **0.931**
+  (54/58) — all bars pass with margin; no segmentation regression on any
+  earlier dataset (`m2b-eval-1` 0.835 → 1.000; `m2a-eval-1` TEST unchanged).
+  The DEV 1.000 / m2b 1.000 figures are development/previously-examined fits,
+  not generalisation claims; the honest headline is the untouched TEST result.
+  Four TEST labels remain wrong (payment→delivery ×2, indemnity→liability_cap,
+  other→force_majeure); force_majeure precision 1.00 → 0.67 is the only
+  per-class metric that worsened while previously perfect (08 §2.5).
+- **Viewer:** read-only clause panel in the existing document viewer
+  (ordinal list, provisional labels + confidence words, clause→source-page
+  navigation, exact-span highlight in the extracted text, DOCX without
+  invented pages, `other`/uncertain surfaced, keyboard + responsive, both
+  warning lines). No PDF text-layer highlight was built or is claimed (09).
+- **Integrity:** parent-invariant tests 7 → 17; service-layer validation
+  re-examined and held sufficient, **no migration 008**; residual
+  direct-write limitation documented with empirically verified audit queries.
+  TF-IDF not activated or retrained; D-10 still OPEN, taxonomy stays v0.2.
+
 ## What M2-A deliberately does NOT do
 
 No TF-IDF classification in the production path (M2-B built it as an experiment only —
 `m2a-tfidf-1`, verdict INCONCLUSIVE, rules classifier retained), no M3 risk
 detection, no semantic retrieval, no embeddings, no clause
 dependency graphs, no legal conclusions, no LLM inference, no
-report generation, no public deployment, no frontend clause
-display (clause display in the viewer is a later-stage item), no
-hosted resources, no CaseThread or PayableFix changes. Gate 2
-remains deferred (P0-E). $0, CPU-first, synthetic-only.
+report generation, no public deployment, no hosted resources, no CaseThread or PayableFix changes. Gate 2
+remains deferred (P0-E). $0, CPU-first, synthetic-only. (Clause display in the
+viewer, a later-stage item in M2-A, was built read-only in M2-C — see 09.)
 
 ## Key facts for the next stage
 
 - Segmenter: `backend/app/services/segmentation.py`,
-  `classifier_version` `m2a-rules-2`, stdlib only (`re`,
+  `classifier_version` `m2c-rules-1` (active as of M2-C; `m2a-rules-2` frozen
+  and kept runnable via a version parameter for baselines — the module
+  default stays frozen so baseline tests reproduce exactly, the service
+  passes the active version explicitly), stdlib only (`re`,
   `unicodedata`). Offset system: version-level concatenated text,
   pages joined in page order with a single `"\n"` separator;
   `join_pages()` is the single source of truth; clause

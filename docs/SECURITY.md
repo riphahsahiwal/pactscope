@@ -224,6 +224,30 @@ unchanged:
   supporting text, asserted in tests), and treats document text as
   untrusted data, never instructions. No new dependency, no change to
   the §8 accepted-vulnerability register.
+- **M2-C (2026-11-19, workstream D):** the parent-clause invariant
+  (`docs/m2/01` §13) was re-examined with nested-hierarchy regression
+  coverage (17 tests), a full write-path enumeration, and a race
+  analysis; the NO-migration-008 decision stands. The residual is now
+  demonstrated as the app role, not just asserted: direct app-role SQL
+  can insert a child whose parent is in another version (the FK checks
+  existence only; the RLS INSERT policy checks only the new row's
+  version membership) and can insert a row as its own parent, and a
+  superuser UPDATE can create a 2-cycle — while an app-role UPDATE is
+  refused (`InsufficientPrivilege`, no UPDATE policy/grant), a direct
+  INSERT with a nonexistent parent fails on the FK, and
+  `validate_parent_links` checks version membership only (no
+  acyclicity check). Who could cause it: anyone with database
+  credentials writing `clauses` rows outside `segment_version`, or a
+  future writer that forgets validation. Detection: no runtime
+  detector exists; the audit queries in `docs/m2/01` §13 (cross-version
+  parents, self-parents, cycles via a recursive walk) find every
+  violation class. Two tests pin the residual
+  (`test_residual_direct_sql_bypass_cross_version_parent`,
+  `test_validate_scope_self_parent_and_cycle_not_detected`); if a
+  trigger ever lands, those tests must be inverted and this note
+  rewritten. The tripwire is unchanged: a second clause-writing path
+  makes a trigger (or a validation call in the new path) required, not
+  optional. No new dependency, no change to the §8 register.
 
 ## 5. Known limitation (M0, not a vulnerability) — CLOSED in Phase L2
 

@@ -85,6 +85,37 @@ export interface DocumentPageList {
   total: number;
 }
 
+export type ClassificationConfidence = "high" | "medium" | "low";
+
+export interface Clause {
+  id: string;
+  document_version_id: string;
+  parent_clause_id: string | null;
+  clause_number: string | null;
+  heading: string | null;
+  clause_type: string;
+  text_content: string;
+  start_page: number;
+  end_page: number;
+  start_char: number;
+  end_char: number;
+  ordinal: number;
+  classification_confidence: ClassificationConfidence | string;
+  classifier_version: string;
+  created_at: string;
+}
+
+export interface ClauseList {
+  items: Clause[];
+  total: number;
+}
+
+export interface SegmentResult {
+  document_version_id: string;
+  clause_count: number;
+  classifier_version: string;
+}
+
 export interface UploadResult {
   document_version_id: string;
   status: string;
@@ -252,6 +283,61 @@ export function listPages(
   return request<DocumentPageList>(
     `/api/v1/documents/${versionId}/pages?limit=${limit}&offset=${offset}`,
     token,
+  );
+}
+
+/** One page of a version's clauses, in ordinal order (M2-A). */
+export function listClauses(
+  token: string,
+  versionId: string,
+  limit = 100,
+  offset = 0,
+): Promise<ClauseList> {
+  return request<ClauseList>(
+    `/api/v1/documents/${versionId}/clauses?limit=${limit}&offset=${offset}`,
+    token,
+  );
+}
+
+/**
+ * All clauses of a version, in ordinal order. The list endpoint is
+ * paginated (default limit 20 server-side), so this follows pages
+ * until `total` is reached instead of assuming one page covers a
+ * document. A version with no segmentation returns an empty list.
+ */
+export async function listAllClauses(
+  token: string,
+  versionId: string,
+): Promise<Clause[]> {
+  const all: Clause[] = [];
+  const limit = 100;
+  let offset = 0;
+  let total = Infinity;
+  while (all.length < total) {
+    const page = await listClauses(token, versionId, limit, offset);
+    total = page.total;
+    all.push(...page.items);
+    offset += page.items.length;
+    if (page.items.length === 0) break;
+  }
+  return all.sort((a, b) => a.ordinal - b.ordinal);
+}
+
+/** One clause with its exact source span (M2-A). */
+export function getClause(token: string, clauseId: string): Promise<Clause> {
+  return request<Clause>(`/api/v1/clauses/${clauseId}`, token);
+}
+
+/** Segment a version into clauses (M2-A; 409 unless ready/partial). */
+export function segmentDocument(
+  token: string,
+  versionId: string,
+): Promise<SegmentResult> {
+  return requestJson<SegmentResult>(
+    `/api/v1/documents/${versionId}/segment`,
+    token,
+    "POST",
+    {},
   );
 }
 

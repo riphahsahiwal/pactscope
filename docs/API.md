@@ -268,10 +268,12 @@ tenant's version/clause, 401 without a token. Clause fields: `id`,
 `heading`, `clause_type`, `text_content`, `start_page`, `end_page`,
 `start_char`, `end_char`, `ordinal`, `classification_confidence`
 (`high`/`medium`/`low` — a deterministic uncertainty label, not a
-probability), `classifier_version` (`m2a-rules-2`), `created_at`.
+probability), `classifier_version` (the active rules version —
+`m2c-rules-1` as of M2-C; rows segmented earlier carry
+`m2a-rules-2`), `created_at`.
 `text_content` always equals the version's concatenated page text
-at `[start_char:end_char]` (see `docs/m2/01`). No clause display in
-the frontend yet — viewer integration is a later-stage item.
+at `[start_char:end_char]` (see `docs/m2/01`). Clause display: a
+read-only clause panel in the document viewer (M2-C, `docs/m2/09`).
 
 ## 13. Rate limits and file limits
 

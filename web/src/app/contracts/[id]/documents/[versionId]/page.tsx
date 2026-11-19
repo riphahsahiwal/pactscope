@@ -1,9 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import {
+  ClausePanel,
+  pageStartOffsets,
+  splitTextForClause,
+} from "@/components/clause-panel";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +16,7 @@ import {
   downloadDocument,
   getVersion,
   listPages,
+  type Clause,
   type DocumentPage,
   type DocumentVersion,
 } from "@/lib/api";
@@ -54,6 +60,8 @@ export default function DocumentViewerPage({
   const [scale, setScale] = useState(1);
   const [tab, setTab] = useState<"document" | "pages">("document");
   const [downloading, setDownloading] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [activeClause, setActiveClause] = useState<Clause | null>(null);
 
   useEffect(() => {
     void params.then(setIds);
@@ -66,6 +74,7 @@ export default function DocumentViewerPage({
       setState({ kind: "no-token" });
       return;
     }
+    setToken(token);
     Promise.all([
       getVersion(token, ids.versionId),
       listPages(token, ids.versionId, 100, 0),
@@ -88,7 +97,10 @@ export default function DocumentViewerPage({
   }, [ids]);
 
   const version = state.kind === "ready" ? state.version : null;
-  const pages = state.kind === "ready" ? state.pages : [];
+  const pages = useMemo(
+    () => (state.kind === "ready" ? state.pages : []),
+    [state],
+  );
   const isPdf = version?.mime_type === "application/pdf";
   const isDocx =
     version?.mime_type ===
@@ -129,6 +141,29 @@ export default function DocumentViewerPage({
     },
     [totalPages],
   );
+
+  // Clause navigation: move the PDF viewer to the clause's first
+  // page (DOCX has no pages — the flowing text is the target) and
+  // mark the clause active so its exact span is highlighted in the
+  // extracted text and shown in the panel.
+  const onSelectClause = useCallback(
+    (clause: Clause) => {
+      setActiveClause(clause);
+      if (isPdf) goToPage(clause.start_page);
+    },
+    [goToPage, isPdf],
+  );
+
+  const onShowClauseInText = useCallback(() => {
+    if (window.innerWidth < 1024) setTab("pages");
+    document
+      .getElementById("clause-source-text")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+
+  // Offsets of each page in the joined page text, for the exact-span
+  // highlight (docs/m2/01 §1: pages joined with a single "\n").
+  const starts = useMemo(() => pageStartOffsets(pages), [pages]);
 
   // Arrow-key page navigation listens on the window: after the
   // "Open document" navigation, focus sits on <body>, so a handler
@@ -429,8 +464,30 @@ export default function DocumentViewerPage({
                           not rendered in M1.
                         </p>
                         <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">
-                          {selectedPage?.text_content ||
-                            "No text was extracted from this document."}
+                          {selectedPage?.text_content ? (
+                            activeClause ? (
+                              splitTextForClause(
+                                selectedPage.text_content,
+                                starts.get(selectedPage.page_number) ?? 0,
+                                activeClause,
+                              ).map((seg, i) =>
+                                seg.highlighted ? (
+                                  <mark
+                                    key={i}
+                                    className="bg-highlight-evidence"
+                                  >
+                                    {seg.text}
+                                  </mark>
+                                ) : (
+                                  <span key={i}>{seg.text}</span>
+                                ),
+                              )
+                            ) : (
+                              selectedPage.text_content
+                            )
+                          ) : (
+                            "No text was extracted from this document."
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -479,7 +536,7 @@ export default function DocumentViewerPage({
                       </ul>
                     )}
                     {selectedPage ? (
-                      <div className="mt-6">
+                      <div className="mt-6" id="clause-source-text">
                         <h3 className="text-sm font-semibold">
                           Page {selectedPage.page_number} —{" "}
                           {QUALITY_LABELS[selectedPage.extraction_quality ?? ""] ??
@@ -487,13 +544,49 @@ export default function DocumentViewerPage({
                             "—"}
                         </h3>
                         <pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface p-3 font-mono text-xs leading-relaxed">
-                          {selectedPage.text_content ||
-                            "No text was extracted from this page."}
+                          {selectedPage.text_content ? (
+                            activeClause ? (
+                              splitTextForClause(
+                                selectedPage.text_content,
+                                starts.get(selectedPage.page_number) ?? 0,
+                                activeClause,
+                              ).map((seg, i) =>
+                                seg.highlighted ? (
+                                  <mark
+                                    key={i}
+                                    className="bg-highlight-evidence"
+                                  >
+                                    {seg.text}
+                                  </mark>
+                                ) : (
+                                  <span key={i}>{seg.text}</span>
+                                ),
+                              )
+                            ) : (
+                              selectedPage.text_content
+                            )
+                          ) : (
+                            "No text was extracted from this page."
+                          )}
                         </pre>
                       </div>
                     ) : null}
                   </section>
                 </div>
+              </div>
+            ) : null}
+
+            {version.extraction_status !== "failed" && token ? (
+              <div className="mt-10 border-t border-border pt-6">
+                <ClausePanel
+                  token={token}
+                  versionId={version.id}
+                  isDocx={isDocx}
+                  pages={pages}
+                  activeClauseId={activeClause?.id ?? null}
+                  onSelectClause={onSelectClause}
+                  onShowInText={onShowClauseInText}
+                />
               </div>
             ) : null}
 

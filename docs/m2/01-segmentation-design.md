@@ -1,7 +1,7 @@
 # M2-A · 01 — Deterministic Clause Segmentation: Design
 
 - **Status:** implemented, DEV evaluation passing (see §11)
-- **Classifier version:** `m2a-rules-2` (`backend/app/services/segmentation.py`)
+- **Classifier version:** `m2c-rules-1` (active as of M2-C; `m2a-rules-2` frozen — see §14)
 - **Owner workstream:** C (segmentation baseline)
 - **References:** `docs/m1/06-taxonomy-risk-rubric.md` §2 (taxonomy v0.1, segmentation
   rules), `docs/DATABASE.md` §4/§6 (clauses table proposal, RLS),
@@ -186,7 +186,7 @@ ambiguous region is one clause, type `other`, low confidence.
   merged, signature blocks absorbed, weak-boundary rule fired on wrapped
   digits, no label inheritance. DEV evaluation: exact F1 0.355,
   classification accuracy 0.680 (fails the pre-set gates).
-- `m2a-rules-2` (current) — heading attachment, preamble/signature
+- `m2a-rules-2` (frozen — was current through M2-B; see §14) — heading attachment, preamble/signature
   dropping, quoted-term boundaries, weak-boundary rule restricted to
   genuine numbered lines, re-weighted scoring with phrase weight and
   heading tie-break, parent/section label inheritance. DEV evaluation:
@@ -334,7 +334,8 @@ Add to the clauses section of `docs/API.md`:
    `parent_clause_id`, `clause_number`, `heading`, `clause_type`,
    `text_content`, `start_page`, `end_page`, `start_char`, `end_char`,
    `ordinal`, `classification_confidence` (`high`/`medium`/`low`),
-   `classifier_version` (`m2a-rules-2`), `created_at`.
+   `classifier_version` (active rules version — `m2c-rules-1` as of
+   M2-C; earlier rows carry `m2a-rules-2`), `created_at`.
 
 ## 13. Parent-clause invariant (M2-B workstream D, 2026-11-19)
 
@@ -397,15 +398,304 @@ clause reconstructs exactly from the joined text
 (`text_content == joined[start_char:end_char]`), parents included.
 
 **Tests** (`backend/tests/integration/test_parent_clause_invariant.py`,
-7 tests; `test_clauses.py` unchanged, 6 tests): cross-version,
-cross-contract, and cross-tenant parents rejected with the identical
-generic 422 (cross-tenant asserted byte-identical to the
-nonexistent-parent error); same-version parent accepted; a dangling
+17 tests after the M2-C extension; `test_clauses.py` unchanged, 6 tests):
+cross-version, cross-contract, and cross-tenant parents rejected with
+the identical generic 422 (cross-tenant asserted byte-identical to the
+nonexistent-parent error), including mixed valid+foreign parent lists
+and nested-chain cases; same-version parent accepted; a dangling
 parent reference rejected with 422 and the prior segmentation
-preserved; re-segmentation re-links children to new parent rows;
-page-text hash unchanged + span reconstruction for every persisted
-clause. Red-green demonstrated 2026-11-19: before the fix the four
-validation tests failed (`AttributeError: validate_parent_links`
-missing; dangling parent surfaced as 500) and after it all 13 tests
-(7 new + 6 existing) pass; `ruff check` / `ruff format --check`
-clean, `mypy` clean on the service.
+preserved; forward/self parent references (the only way to express a
+cycle through the segment path) rejected with 422 and the prior
+segmentation preserved; deep nesting (4 levels) persists with its
+chain intact; re-segmentation with a new shape drops every old parent
+link; page-text hash unchanged through segment + re-segment + a
+differently-shaped re-segment. Red-green demonstrated 2026-11-19:
+before the fix the four validation tests failed (`AttributeError:
+validate_parent_links` missing; dangling parent surfaced as 500) and
+after it all 13 tests (7 new + 6 existing) pass; `ruff check` /
+`ruff format --check` clean, `mypy` clean on the service. The M2-C
+extension (10 more tests, 17 total) needed no service change — every
+new rejection and every new pass was already the behaviour of the
+M2-B code, which is itself evidence for the sufficiency conclusion
+in the M2-C addendum below.
+
+### M2-C addendum — parent-invariant sufficiency review (2026-11-19, workstream D)
+
+**Write-path enumeration (grep-verified at HEAD `3983c73`).** Every
+path that can create or modify a `clauses` row:
+
+| # | Path | Creates/modifies clauses? | `validate_parent_links` (or equivalent) runs? |
+|---|---|---|---|
+| 1 | `clause_service.segment_version` (only caller: `POST /documents/{version_id}/segment`) | YES — the only production write: inline `DELETE` of the version's old rows, then `Clause(...)` inserts in one transaction | YES — twice over: ordinal resolution rejects any `parent_ordinal` not yet inserted (forward/self reference) before the insert, and `validate_parent_links` re-checks every resolved parent id against the DB before commit |
+| 2 | `repositories/clauses.py` | NO — `get_clause` / `list_clauses` / `count_clauses` are reads; `delete_for_version` has NO caller (the service deletes inline) and deletes a whole version's rows, which cannot create a bad parent link | n/a |
+| 3 | API routes (`api/v1/clauses.py`) | NO — besides the POST above, only GET list/get | n/a |
+| 4 | `segmentation.py` | NO — builds in-memory `SegmentedClause` values, never DB rows | n/a (its parent ordinals are structurally earlier-only — see below) |
+| 5 | `ml/tfidf_classifier.py` | NO — classifies in-memory segments | n/a |
+| 6 | Migrations (001–007) | 007 creates the table + self-FK only; no migration writes clause rows | n/a — the FK checks parent *existence* only, not version match |
+| 7 | Seed scripts (`backend/app/seed/`, `scripts/seed*.py`) | NO — seed no clauses | n/a |
+| 8 | Eval dataset generators (`scripts/generate-m2*.py`, `train-tfidf.py`) | NO — in-memory expected clauses / model artifacts, never DB rows | n/a |
+| 9 | Retention/backup/restore scripts | NO clause writes (`restore.py` deletes version/page rows as superuser; it writes no `clauses` rows) | n/a |
+| 10 | Tests/fixtures (NOT production paths) | YES, by design, via superuser `_super_conn` or app-role direct SQL — only to create the foreign parents the invariant tests reject, and to probe what the DB itself enforces | NO — deliberately bypassed; that bypass is exactly what the residual tests pin |
+
+**Why the segment path cannot express a foreign parent or a cycle
+(structural, not just checked).** `segmentation.py` resolves a parent
+from a stack of *earlier* clauses only (`parent_ordinal` is always a
+strictly smaller ordinal; a sub-clause under an attached section
+heading has `parent_ordinal` NULL — §3/§10). `segment_version`
+resolves ordinals to ids in insert order, so a parent id can only
+ever be a row inserted earlier in the same transaction, in the same
+version. A foreign parent, a forward reference, a self reference,
+and any cycle are all unexpressible in that path; the resolution
+check and `validate_parent_links` are defence in depth on top of a
+shape that already excludes them. The M2-C tests prove each half:
+deep nesting passes, forward/self/3-cycle attempts fail with 422
+and the prior segmentation intact.
+
+**Race analysis.** The properties `validate_parent_links` checks are
+immutable for the lifetime of a row: `document_version_id` and
+`parent_clause_id` cannot change after insert — the app role has no
+UPDATE grant and no UPDATE policy on `clauses` (verified: an
+app-role UPDATE is refused with `InsufficientPrivilege`). A parent
+row cannot be deleted while a child references it (self-FK, default
+`NO ACTION`). The validation SELECT runs in the same transaction
+after the flush and before commit, so it sees exactly the rows being
+committed. A concurrent re-segmentation of the same version deletes
+then inserts in its own transaction; row locks serialize the two,
+and the worst case is a failed transaction, not a silently stored
+cross-version link. A concurrent re-segmentation of a *different*
+version cannot affect this version's parents (its delete is scoped
+by `document_version_id`). No race in the reviewed paths can store a
+cross-version parent through the service.
+
+**Decision: NO migration 008 (reaffirmed in M2-C).** The M2-B
+decision stands, now with the nested-hierarchy evidence behind it:
+the single production write path structurally excludes foreign
+parents and cycles, validation re-checks before commit, the whole
+operation rolls back on violation, and the new cases (mixed lists,
+nested chains, forward/self/3-cycle attempts, nonexistent parents at
+both layers, new-shape re-segmentation) add no failure mode the
+service does not already handle. A trigger would protect only
+against writers who already hold database credentials and bypass the
+API — and it would not stop a superuser at all (a superuser can
+drop or disable a trigger). Against that threat, a second enforcement
+site that must be kept in sync with the service's ordinal resolution
+is cost without proportionate protection. The tripwire is unchanged
+and now test-pinned: **if a second clause-writing path is ever
+added, a trigger (or a validation call in the new path) becomes
+required at that point, not optional** — and the residual tests
+below will fail loudly if the database ever gains that enforcement,
+forcing this section to be rewritten.
+
+**Residual (stated explicitly, demonstrated, test-pinned).** Direct
+database writes bypass service validation — demonstrated 2026-11-19
+as the app role, not just asserted: a direct app-role SQL INSERT of
+a child whose parent is in another version SUCCEEDS (the FK checks
+existence only; the RLS INSERT policy checks only the new row's
+version membership), a direct INSERT with the row as its own parent
+SUCCEEDS, and a superuser UPDATE can create a 2-cycle. The app role
+cannot create a cycle by UPDATE (no UPDATE policy — refused with
+`InsufficientPrivilege`), and a direct INSERT with a nonexistent
+parent fails on the FK. `validate_parent_links` itself checks
+version membership only: it does NOT detect a self-parent or a
+cycle (pinned by test — a same-version self-parent and 2-cycle
+validate cleanly), because the production path cannot produce
+either shape. Who could cause it: anyone with database credentials
+(superuser, or the app role via direct SQL) writing `clauses` rows
+outside `segment_version`, or a future writer that forgets
+validation. What would detect it: no runtime detector exists today;
+the audit query below finds every violation class (run as superuser
+against a suspect database):
+
+```sql
+-- Cross-version / cross-tenant parents:
+SELECT c.id, c.document_version_id, p.document_version_id AS parent_version
+FROM clauses c JOIN clauses p ON p.id = c.parent_clause_id
+WHERE p.document_version_id <> c.document_version_id;
+-- Self-parents:
+SELECT id FROM clauses WHERE parent_clause_id = id;
+-- Cycles (any length), via a recursive walk from each row:
+WITH RECURSIVE walk(id, parent_clause_id, depth, path) AS (
+  SELECT id, parent_clause_id, 1, ARRAY[id] FROM clauses
+  WHERE parent_clause_id IS NOT NULL
+  UNION ALL
+  SELECT c.id, c.parent_clause_id, w.depth + 1, w.path || c.id
+  FROM clauses c JOIN walk w ON w.parent_clause_id = c.id
+  WHERE NOT (c.id = ANY (w.path))
+)
+SELECT id FROM walk WHERE parent_clause_id = ANY (path);
+```
+
+Two tests pin the residual so it cannot be forgotten silently:
+`test_residual_direct_sql_bypass_cross_version_parent` (direct SQL
+bypass succeeds — invert it if a trigger ever lands) and
+`test_validate_scope_self_parent_and_cycle_not_detected` (validate
+passes a same-version self-parent and 2-cycle). Neither test is
+permission to write clauses outside `segment_version`.
+
+**Page-text immutability (M2-C extension).** The page-text test now
+covers the whole persistence path, not just one segmentation: page
+hash + per-page text are byte-identical before segmentation, after
+segmentation, after re-segmentation, and after a re-segmentation
+with a different clause shape — while the clause set itself changes
+(6 → 2), proving the re-segmentations ran. No contract text is
+fabricated or silently rewritten, and no page row is added or
+removed.
+
+## 14. M2-C rules `m2c-rules-1` (workstream B, 2026-11-19)
+
+M2-C hardened deterministic segmentation for numbering schemes the
+frozen rules could not see at all (lettered sections, title-case
+unnumbered headings) and for two structural shapes they mishandled
+(DOCX long single-line sub-clauses, section headings carrying
+their own operative text). Results, per-dataset before/after, and
+the audit trail are in docs/m2/08 §2; this section records the
+design decisions so a later reader can tell why each rule exists
+and what it deliberately does not do.
+
+### 14.1 Versioning decision (why the default stays frozen)
+
+`CLASSIFIER_VERSION = "m2a-rules-2"` is FROZEN and remains the
+default of `segment_document(pages,
+classifier_version=CLASSIFIER_VERSION)`. The new version is
+`ACTIVE_CLASSIFIER_VERSION = "m2c-rules-1"`, listed in
+`KNOWN_CLASSIFIER_VERSIONS`; any other version raises
+`ValueError`. The production service passes the active version
+explicitly (`clause_service._segment` → `segment_document(pages,
+classifier_version=ACTIVE_CLASSIFIER_VERSION)`), and stored rows
+carry `classifier_version` from the returned clauses, so the
+audit metadata names the rules that actually ran.
+
+The default stays old deliberately, against the task's suggestion
+to default to the new version: A's baseline test
+(`test_m2c_independent_eval.py::test_m2c_baseline_evaluation`)
+calls `segment_document(pages)` with no version through the M2-A
+harness `load_segmenter()`, and it must keep measuring the frozen
+baseline — silently redefining "baseline" to the new rules would
+make the comparison meaningless. Likewise `_classify(heading,
+body)` keeps the frozen `_KEYWORD_PATTERNS` as its default
+(`test_m2b_comparison.py` calls it with two arguments and asserts
+the scorer label equals the stored label); v1 passes
+`_KEYWORD_PATTERNS_V1` explicitly. All new behaviour is branched
+on a `new_rules` flag; the frozen code path is never edited, and
+the gate test proves it by reproducing A's baseline numbers
+exactly (docs/m2/08 §2.2). `SegmentedClause.classifier_version`
+is now set explicitly from the version argument.
+
+`clause_service._segment` passes the version only when the
+configured segmenter accepts it (checked by signature
+inspection): the parent-invariant integration tests replace the
+segmenter with 1-arg fakes, and a bare versioned call would raise
+`TypeError` in them. The real path was verified to store
+`classifier_version="m2c-rules-1"`; the signature check never
+swallows an error raised inside the segmenter itself.
+
+### 14.2 The new rules
+
+- **Long-remainder rejection dropped.** The frozen rule rejected a
+  numbered line as a boundary when its rest exceeded 200 chars
+  with no `". "` in it. DOCX flowing text puts a whole clause body
+  on one line, so long single-sentence sub-clauses were rejected
+  (manufacturing §4/§5 merges). Dropped in v1 only; PDF text is
+  wrapped at 78 chars, so the cap rarely fired there and its
+  removal changes nothing on PDF corpora.
+- **Lettered headings** (`_LETTERED_RE`). `A.`/`B.` with a
+  title-like rest → section heading (either case); `A.1` → depth-2
+  sub-clause; `A.1(a)` → depth 3; a quoted-term rest → heading
+  `None` (a definition, not a title). Uppercase letter + body
+  sentence → section-body clause (§14.3); lowercase letter + body
+  sentence falls through to the old list-marker rule (sponsorship
+  `a.` markers stay sub-clause markers, as under the frozen
+  rules).
+- **Title-case unnumbered headings** (`_is_title_case_heading` /
+  `_is_title_like`, hyphen-aware, e.g. `Non-Solicitation`). A
+  standalone short line (1–5 words, each capitalised or a small
+  word, ≤60–80 chars, no terminal punctuation, no `|`) is a
+  heading when the previous line is blank (DOCX) or
+  sentence-ending (PDF) and the next non-empty line is longer body
+  text — never the first content line. The previous-line guard is
+  what blocks wrapped continuation lines (e.g. `Schedule 1.`
+  ends with `.`; `as shown on the map in` has no terminal
+  punctuation on the line before it).
+- **Section-body clauses and same-top attachment.** A heading
+  line and a body line sharing one top number or letter now
+  attach: `_attach_section_headings` also attaches a bare section
+  heading to a following section-body boundary with the same
+  top-level number/letter, and numbered depth-1 boundaries carry
+  `is_section_body` in v1 only. Without this the duplicate-top
+  rule treated the body line as a failed split and forced the
+  whole section to `other`/low (research / licence Article 4).
+  **Attach-loop guard:** a boundary that already carries an
+  attached heading is a clause, never a heading for the next
+  boundary — otherwise a single-line section-body clause would
+  attach the following sub-clause to itself and be dropped. PDF
+  wrapping blocked this in all three corpora (diagnostic eval
+  identical before/after the guard); the guard protects DOCX
+  single-line section-body clauses.
+- **Same-top parent resolution and guarded parent-first
+  inheritance.** After the depth pop, stack entries whose
+  top-level number differs from the child's top are skipped (child
+  top `None` → old behaviour preserved), so a clause under an
+  attached section heading keeps parent NULL, matching the gold
+  `parent_number` rule, and cross-section parents (licence
+  5.1–11.4 → Article 4; test-service-02 1.1–2.2 → SERVICES)
+  disappear. Inheritance prefers the parent's label, but only
+  when the parent is not `other` and its top equals the child's
+  top; otherwise the frozen nearest-earlier-same-top sibling rule.
+  `_top_level_number` now returns `A` for `A`/`A.1`/`A.1(a)`;
+  `(a)` markers still return None as before.
+- **Keyword changes** (`_KEYWORD_RULES_V1`, whole-type
+  replacements, each with its DEV/m2b evidence in a code
+  comment): payment += `pay=`, `interest=`; delivery:
+  `provide` → `provide=` + `provides` + `providing`, +=
+  `carry out`, `availab`, `install`, `fault`; ip:
+  `licence`/`license` → whole-word `licence=`/`license=`, +=
+  `belong`, `publish`, `trade mark`, `trademark`;
+  non_solicitation += `employ`; notices += `delivered by hand`
+  (weight 2); warranties += `warrants that` (weight 2). The
+  whole-word change stops the defined term `Licensed Software`
+  from scoring ip; the `provide` change stops the defined party
+  term `Provider` and the conjunction `provided that` from
+  scoring delivery. Full evidence table: docs/m2/08 §2.1.
+
+### 14.3 What was deliberately not changed
+
+- **`funding`, `instalment`/`installment`, `paid` were not
+  added.** `funding` would flip research 5.1 ip → payment;
+  every DEV/m2b instalment clause also carries `pay`/`interest`
+  (and the `install` stem covers US `installment`, leaving a
+  UK/US spelling asymmetry documented in docs/m2/08 §2.5);
+  `paid` (`fees paid`) would flip consult F.1 liability_cap →
+  payment on a tie.
+- **Bare `event` kept.** It mislabels sponsorship c12
+  (`other` → force_majeure — the defined term `Event` is the
+  festival), but removing it would break DEV manufacturing 7.1
+  (force_majeure). Same defined-term trap class as
+  `Provider`/`Licensed`; the residual is recorded in docs/m2/08
+  §2.5, not tuned on TEST.
+- **No new rules for preambles, definitions, signature blocks,
+  tables, or page-spanning clauses.** None of the three corpora
+  produced a failure in those shapes that a new rule could fix
+  without inventing boundaries; the conservative rule stands
+  (preserve the source text, mark uncertainty — low confidence,
+  `other` where appropriate). Every stored span still
+  reconstructs exactly from the joined page text
+  (span-reconstruction invariant, unit-tested).
+- **No TF-IDF activation or retraining, no LLM, no training, no
+  embeddings, no new dependencies** (stdlib only). Taxonomy stays
+  v0.2 provisional (D-10 qualified expert review still OPEN).
+
+### 14.4 Verification
+
+- New unit tests: `backend/tests/unit/test_segmentation_m2c.py`
+  (19 tests) + the 19 existing `test_segmentation.py` tests: 38
+  passed.
+- Gate test
+  (`test_m2c_independent_eval.py::test_m2c_new_rules_gate`):
+  frozen baseline reproduced exactly; TEST thresholds and
+  completeness floors all pass (docs/m2/08 §2.3.3).
+- D's invariant tests (`test_parent_clause_invariant.py`): 17
+  passed after the `clause_service.py` change.
+- `test_m2b_comparison.py` passes unchanged (frozen `_classify`
+  default preserved).
+- `ruff check` + `ruff format --check` clean; `mypy` clean on
+  `segmentation.py` and `clause_service.py`.

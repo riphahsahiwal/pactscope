@@ -5,9 +5,10 @@
 complete (2026-11-17/18); A2 formally accepted (2026-11-18); A3
 complete (2026-11-18); M1 complete (2026-11-18) and formally
 accepted (2026-11-18); **M2-A complete (2026-11-18)** — see the
-M2-A completion report. **STOP at the M2-A gate:** the next M2
-stage (TF-IDF classification), M3, hosted Gate 2, and deployment
-all need separate founder approval. Gate 2 remains deferred (P0-E).
+M2-A completion report. **M2-B complete (2026-11-19)** and formally
+accepted (2026-11-19); **M2-C complete (2026-11-19)** — see the
+M2-C completion report. **STOP at the M2-C gate:** M3, hosted Gate 2,
+and deployment all need separate founder approval. Gate 2 remains deferred (P0-E).
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
 and security hardening verified (see §5); Phase L3 synthetic data and
@@ -30,7 +31,7 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 |---|---|---|---|
 | 0. Decisions and scaffold | Resolve major choices, create private repo, env, CI, Supabase isolation | Clean repo, pinned versions, isolated test services, migrations run in CI | **Done (M0 Gate 1, 2026-11-17)** — private repo `riphahsahiwal/pactscope`, pinned versions, separate local PostgreSQL 16 cluster (port 5433, pgvector 0.6.0), Alembic 001+002, 22 backend tests + 5 frontend tests pass, CI green (run 44014785023 — confirm final status in the M0 completion report). Supabase isolation is replaced in M0 by the local cluster + local JWT stub; hosted Supabase is Gate 2 (deferred). |
 | 1. Ingestion | PDF/DOCX upload, hash, private storage, page extraction | Synthetic test corpus passes; errors/warnings visible; source references retained | **Done (M1, 2026-11-18):** upload → validate → store → subprocess extract → viewer live on local dev; 45/45 acceptance criteria with test evidence; backend 219/219, frontend 21/21, Playwright 13/13; migrations 005 + 006 applied; see the M1 completion report |
-| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | **Done (M2-A, 2026-11-18):** deterministic rules baseline (`m2a-rules-2`), taxonomy v0.2 (provisional), evaluation dataset `m2a-eval-1`; held-out TEST exact F1 1.000, classification accuracy 0.983; see the M2-A completion report. TF-IDF classification is the proposed next stage, NOT implemented. |
+| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | **Done (M2-A, 2026-11-18):** deterministic rules baseline (`m2a-rules-2`), taxonomy v0.2 (provisional), evaluation dataset `m2a-eval-1`; held-out TEST exact F1 1.000, classification accuracy 0.983; see the M2-A completion report. **M2-B (2026-11-19):** independent corpus `m2b-eval-1` (rules exact F1 0.835), TF-IDF experiment `m2a-tfidf-1` verdict INCONCLUSIVE, rules retained. **M2-C (2026-11-19):** hardened rules `m2c-rules-1` (active), third corpus `m2c-eval-1` (untouched TEST exact F1 1.000, completeness 0.931), read-only clause panel in the viewer; see the M2-C completion report. |
 | 3. Retrieval and risk | Keyword/vector retrieval, deterministic risk checks, evidence linking | Retrieval metrics and evidence audit available | Planned |
 | 4. Dependency graph | Typed relationships, evidence, reviewer feedback | Graph benchmark and UI navigation; list alternative works | Planned |
 | 5. Review UX | Document viewer, findings, decisions, report export | End-to-end reviewer journey passes | Planned |
@@ -70,7 +71,9 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 - [ ] Audit dataset licenses, access terms, and provenance. — Synthetic dataset only in M2-A; no external dataset used.
 - [x] Prepare contract-level train/validation/test splits. — Contract-level DEV/TEST split in `m2a-eval-1` (M2-A).
 - [x] Implement rule/keyword baseline (E1). — Done in M2-A (`m2a-rules-2`, stdlib only).
-- [x] Implement TF-IDF baseline where appropriate (E2). — Implemented as an experiment in M2-B (`m2a-tfidf-1`, scikit-learn 1.9.1, multinomial LogisticRegression); compared against the rules baseline on both frozen test materials; verdict INCONCLUSIVE — rules classifier retained, production path unchanged (`m2a-rules-2`). See `docs/m2/06` + `docs/m2/07`.
+- [x] Implement TF-IDF baseline where appropriate (E2). — Implemented as an experiment in M2-B (`m2a-tfidf-1`, scikit-learn 1.9.1, multinomial LogisticRegression); compared against the rules baseline on both frozen test materials; verdict INCONCLUSIVE — rules classifier retained, production path unchanged (`m2a-rules-2`). See `docs/m2/06` + `docs/m2/07`. (M2-C: TF-IDF NOT activated or retrained; production path now uses hardened rules `m2c-rules-1`.)
+- [x] Harden deterministic segmentation against independently authored structures (M2-C). — `m2c-rules-1` (lettered headings, title-case unnumbered headings, section-body clauses, nested parents); third corpus `m2c-eval-1` (8 contracts, 118 clauses, DEV 60 / TEST 58); untouched TEST exact F1 1.000, completeness 0.931 (baseline 0.517); no segmentation regression on any earlier dataset. See `docs/m2/08`.
+- [x] Add a read-only clause panel to the document viewer (M2-C). — `web/src/components/clause-panel.tsx`: ordinal list, provisional labels + confidence words, clause→source-page navigation, exact-span highlight in the extracted text, DOCX without invented pages, `other`/uncertain surfaced, keyboard navigation, responsive 360–1280, both warning lines; consumes the existing clause APIs only. See `docs/m2/09`.
 - [ ] Evaluate embedding model(s) and vector retrieval (E3).
 - [ ] Implement hybrid retrieval (E4) only after baseline metrics exist.
 - [x] Track model/config/version provenance. — M2-B: classifier versions recorded (`m2a-rules-2`, `m2a-tfidf-1`); TF-IDF config saved at `backend/tests/evaluation/m2b-tfidf-config.json`; deterministic training script `scripts/train-tfidf.py` (seed 42); datasets versioned (`m2a-eval-1`, `m2b-eval-1`).
@@ -474,6 +477,66 @@ report (`~/workspace/your_files/pactscope-m2b-completion-report-2026-11-19.md`):
    servers, quota window open; earlier cold-start failures + quota
    429 diagnosed as environment — see report §6).
    **STOP at the M2-B gate** — M3, hosted Gate 2, and deployment
+   need explicit founder authorization.
+
+M2-C complete (2026-11-19), with evidence in the M2-C completion
+report (`~/workspace/your_files/pactscope-m2c-completion-report-2026-11-19.md`):
+
+1. Independent evaluation controls (§1): `m2a-rules-2` frozen hash
+   re-verified unchanged (`8175e735…26d24`) before any rule change;
+   third corpus `m2c-eval-1` (8 contracts, 118 clauses, all 21
+   labels; Australian parties, AUD, 2028 dates, NSW law; DEV 60 /
+   TEST 58 at contract level); frozen baseline run once —
+   `m2a-rules-2` on TEST exact F1 **0.706** (P 0.818 / R 0.621),
+   accuracy 0.833, macro-F1 0.815, completeness **0.517** (30/58);
+   DEV F1 0.660 (below the bar — DEV is diagnostic, thresholds
+   apply to the held-out TEST split per `docs/m2/03` §6).
+   `m2b-eval-1` relabelled previously examined once used for
+   development; only `m2c-eval-1` TEST is untouched.
+2. Segmentation hardening (§2): `m2c-rules-1` (stdlib only) —
+   lettered headings, title-case unnumbered headings, section-body
+   clauses, nested parents; frozen `m2a-rules-2` path kept runnable
+   (version parameter; default stays frozen so baselines reproduce
+   exactly; service passes the active version explicitly).
+   Untouched TEST: exact F1 **1.000** (58/58), accuracy 0.931,
+   macro-F1 0.936, abstention 0.017, completeness **0.931**
+   (54/58) — all bars pass with margin. No segmentation regression
+   anywhere (old TP sets are subsets of new TP sets; zero missed
+   and zero extra segments on every dataset/split); `m2b-eval-1`
+   0.835 → 1.000, `m2a-eval-1` TEST unchanged (same single
+   renewal→term error). One newly visible wrong label
+   (sponsorship c12 `other`→force_majeure) and one worsened
+   per-class metric (force_majeure precision 1.00 → 0.67) are
+   documented; three TEST wrong labels persist (payment→delivery
+   ×2, indemnity→liability_cap).
+3. Clause viewer (§4): read-only panel in the existing viewer
+   (ordinal list, provisional labels + confidence words,
+   clause→source-page navigation, exact-span `<mark>` highlight in
+   the extracted text — no PDF text-layer highlight claimed,
+   multi-page ranges, DOCX without invented pages, `other`/low
+   surfaced, keyboard + responsive, both warning lines); existing
+   clause APIs only, no new endpoints, no editing workflows.
+4. Structural integrity (§5): parent-invariant tests 7 → 17
+   (nested hierarchy, cycles, cross-version/contract/tenant,
+   re-segmentation, page-text immutability); service-layer
+   validation re-examined and held sufficient — **no migration
+   008** (single write path; a trigger would protect only
+   credential-holding direct writers, not superuser); residual
+   limitation documented with empirically verified audit queries
+   (`docs/m2/01` §13, `docs/DATABASE.md`, `docs/SECURITY.md`).
+   Integration fix: `POST /segment` now returns the active
+   version (`m2c-rules-1`) — the route had returned the frozen
+   constant while rows carried the active one; two stale test
+   assertions updated to the intended version.
+5. TF-IDF / expert review (§6): TF-IDF NOT activated or retrained
+   (M2-B comparison tests pass unchanged); D-10 still OPEN, no
+   taxonomy finding in M2-C, taxonomy stays v0.2 provisional.
+6. Regression evidence: backend **337/337** (305 M2-B + 32 new;
+   0 skipped with all three gate variables set), ruff + mypy
+   clean, pip-audit clean, frontend typecheck/lint clean, Vitest
+   **36/36**, production build passes, Playwright **18/18**
+   (13 existing + 5 new clause-panel, first run).
+   **STOP at the M2-C gate** — M3, hosted Gate 2, and deployment
    need explicit founder authorization.
 
 ## 6. Initial ingestion milestone acceptance checklist

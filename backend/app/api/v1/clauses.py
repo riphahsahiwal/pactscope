@@ -24,7 +24,7 @@ from app.repositories import clauses as clauses_repo
 from app.repositories import documents as documents_repo
 from app.schemas.clauses import ClauseListOut, ClauseOut, SegmentOut
 from app.services import clause_service
-from app.services.segmentation import CLASSIFIER_VERSION, CLAUSE_TYPES
+from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION, CLAUSE_TYPES
 
 router = APIRouter()
 
@@ -62,7 +62,11 @@ def segment_document_version(
     return SegmentOut(
         document_version_id=version_id,
         clause_count=len(clauses),
-        classifier_version=CLASSIFIER_VERSION,
+        # M2-C: report the version actually used to segment (the
+        # service stores ACTIVE_CLASSIFIER_VERSION on every row).
+        # CLASSIFIER_VERSION is the frozen m2a-rules-2 baseline and
+        # must NOT be returned here — it would misreport the run.
+        classifier_version=ACTIVE_CLASSIFIER_VERSION,
     )
 
 
