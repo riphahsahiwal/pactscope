@@ -25,6 +25,7 @@ from tests.integration.test_migration_compatibility import (
     _drop_db,
     _policy_snapshot,
     _seed_minimal,
+    _url_for,
 )
 
 DB = "pactscope_migration_006"
@@ -47,9 +48,14 @@ EXPECTED_14 = {
 }
 
 
-def _app_conn(user_id: uuid.UUID):
-    """App-role connection with tenant context set (RLS applies)."""
-    url = TEST_APP_URL.replace("postgresql+psycopg", "postgresql")
+def _app_conn(dbname: str, user_id: uuid.UUID):
+    """App-role connection to the SCRATCH database with tenant context
+    set (RLS applies). Takes the database name: connecting to
+    pactscope_test (the old behaviour) made the battery depend on
+    leftover seed data from other test files instead of the scratch
+    seed — it failed with a UniqueViolation on a leftover version row
+    once 008 landed (M3-A workstream B fix)."""
+    url = _url_for(dbname, base=TEST_APP_URL).replace("postgresql+psycopg", "postgresql")
     conn = psycopg.connect(url, autocommit=False)
     with conn.cursor() as cur:
         cur.execute("SELECT set_config('app.current_user_id', %s, true)", (str(user_id),))
@@ -65,8 +71,8 @@ def test_006_adds_four_write_policies_zero_drift():
         before = _policy_snapshot(DB)
         assert len(before) == 10
 
-        _alembic(DB, "upgrade", "head")
-        assert _alembic_version(DB) == "007_m2a_clauses"
+        _alembic(DB, "upgrade", "006_m1_write_policies")
+        assert _alembic_version(DB) == "006_m1_write_policies"
         after = _policy_snapshot(DB)
         assert {name for _, name in after} == EXPECTED_14
         assert len(after) == 14
@@ -89,11 +95,11 @@ def test_006_member_writes_succeed_non_member_writes_fail():
 
     _create_db(DB)
     try:
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "006_m1_write_policies")
         _seed_minimal(DB)
 
         # --- Member writes (user A, org A) ---
-        conn = _app_conn(USER_A_ID)
+        conn = _app_conn(DB, USER_A_ID)
         try:
             with conn.cursor() as cur:
                 cur.execute(
@@ -124,7 +130,7 @@ def test_006_member_writes_succeed_non_member_writes_fail():
             conn.close()
 
         # --- Non-member writes (user B, not in org A) ---
-        conn = _app_conn(USER_B_ID)
+        conn = _app_conn(DB, USER_B_ID)
         try:
             with conn.cursor() as cur:
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -167,15 +173,15 @@ def test_006_upgrade_downgrade_upgrade_round_trip():
     re-upgrade restores all fourteen."""
     _create_db(DB)
     try:
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "006_m1_write_policies")
         assert len(_policy_snapshot(DB)) == 14
 
         _alembic(DB, "downgrade", "005_m1_extraction_metadata")
         assert _alembic_version(DB) == "005_m1_extraction_metadata"
         assert len(_policy_snapshot(DB)) == 10
 
-        _alembic(DB, "upgrade", "head")
-        assert _alembic_version(DB) == "007_m2a_clauses"
+        _alembic(DB, "upgrade", "006_m1_write_policies")
+        assert _alembic_version(DB) == "006_m1_write_policies"
         assert len(_policy_snapshot(DB)) == 14
     finally:
         _drop_db(DB)

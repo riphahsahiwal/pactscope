@@ -72,6 +72,7 @@ All routes are relative to `/api/v1`.
 | GET | `/documents/{document_version_id}/clauses` | List clauses for a version, paginated, `clause_type` filter — **implemented (M2-A)** |
 | GET | `/contracts/{contract_id}/clauses` | List extracted clauses — not implemented (contract-level clause listing is not part of M2-A; use the version endpoint) |
 | GET | `/clauses/{clause_id}` | Clause details and source location — **implemented (M2-A)** |
+| GET | `/documents/{document_version_id}/clauses/search` | Search clauses of a version by keyword/exact text, ranked deterministically (exact phrase > all terms > any term, ordinal tie-break); version-scoped only — **implemented (M3-A)** |
 | GET | `/contracts/{contract_id}/findings` | List risk findings — not implemented (M2+) |
 | GET | `/findings/{finding_id}` | Finding and evidence details — not implemented (M2+) |
 | POST | `/findings/{finding_id}/decisions` | Record human review decision — not implemented (M2+) |
@@ -274,6 +275,10 @@ probability), `classifier_version` (the active rules version —
 `text_content` always equals the version's concatenated page text
 at `[start_char:end_char]` (see `docs/m2/01`). Clause display: a
 read-only clause panel in the document viewer (M2-C, `docs/m2/09`).
+
+## 12b. Clause search (M3-A)
+
+`GET /documents/{id}/clauses/search?q=...&limit=20&offset=0` returns 200 with `document_version_id`, the echoed `query`, ranked `items`, `total`, and `message` (set only on zero matches: "No clauses in this document version match the query."). Each hit is a clause plus `score` (integer ranking signal, not a probability), `match_kind` (`exact_phrase` / `all_terms` / `any_term`), `matched_terms`, absolute `match_start_char` / `match_end_char` (same coordinate system as `start_char` / `end_char`), and `snippet` (always an exact substring of `text_content`). 404 for another tenant's version, 401 without a token, 422 for a blank query. Version-scoped only; no contract-scoped search. Full definition: `docs/m3/05`.
 
 ## 13. Rate limits and file limits
 

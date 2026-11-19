@@ -1,11 +1,19 @@
 """Integration tests for the parent_clause_id invariant (M2-B workstream D,
-extended in M2-C workstream D).
+extended in M2-C workstream D, enforced at the database level by
+migration 008 in M3-A workstream B).
 
 A clause's parent (when set) must belong to the SAME ``document_version``
-(hence same contract, same tenant). Enforcement is service-layer
-validation in ``clause_service.validate_parent_links`` (docs/m2/01 §13),
-called by ``segment_version`` before commit — the only production write
-path for clause rows (see the write-path enumeration in docs/m2/01 §13).
+(hence same contract, same tenant). Enforcement is now TWO layers:
+``clause_service.validate_parent_links`` (docs/m2/01 §13) at the
+service boundary, AND migration 008 in the database — the same-version
+composite FK (deferred), the self-parent CHECK, and the deferred
+acyclic trigger. The database layer binds every writer, including
+direct SQL as the app role; the service layer keeps the generic 422
+and the pre-commit check. The two M2-C residual pins are INVERTED
+here (direct SQL now fails); the service layer itself is unchanged —
+``validate_parent_links`` still checks version membership only, and
+still does not need to detect self-parents or cycles, because the
+database now rejects those shapes before they can be stored.
 
 Covers: cross-version / cross-contract / cross-tenant parents rejected
 with the same generic 422 as a nonexistent parent (no leak), including
@@ -17,19 +25,18 @@ only way to express a parent cycle through the segment path — are
 rejected the same way; deep nesting (4 levels) persists through the
 segment path; re-segmentation with a new shape drops every old parent
 link; segmentation + re-segmentation leave page text byte-identical.
-Two tests pin the KNOWN SCOPE LIMITS of the service-only enforcement
-rather than hiding them: direct app-role SQL can insert a cross-version
-parent (the database FK checks existence only), and
-``validate_parent_links`` checks version membership only — it does not
-detect a self-parent or a cycle, which the production segment path
-cannot produce (a parent ordinal is always strictly earlier). All
-checks run as ``pactscope_app``, never superuser, except fixture setup
-via ``_super_conn``. Fixture text is synthetic.
+Direct app-role SQL is now rejected by the database for every invalid
+parent shape (cross-version, cross-tenant, nonexistent, self-parent,
+2-cycle, 3-cycle — the full battery lives in
+``test_migration_008.py``). All checks run as ``pactscope_app``,
+never superuser, except fixture setup via ``_super_conn``. Fixture
+text is synthetic.
 """
 
 import hashlib
 import uuid
 
+import psycopg
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -427,7 +434,11 @@ def test_nonexistent_parent_rejected_at_both_layers(seeded_db):
     validation rejects it with the generic 422, and the database
     itself rejects a direct insert with a foreign-key violation —
     so a dangling parent cannot be stored at either layer, and no
-    partial rows are written."""
+    partial rows are written. TIMING NOTE (migration 008): the
+    composite FK is DEFERRABLE INITIALLY DEFERRED, so the violation
+    surfaces at COMMIT, not at flush — the old existence-only FK was
+    immediate, and a test expecting a flush-time error would now be
+    wrong. The service-layer half is unchanged."""
     missing_id = uuid.uuid4()
     db = _app_session()
     try:
@@ -435,8 +446,10 @@ def test_nonexistent_parent_rejected_at_both_layers(seeded_db):
         with pytest.raises(ApiError) as excinfo:
             clause_service.validate_parent_links(db, VERSION_A_ID, [missing_id])
         _same_generic_422(excinfo)
+        # Flush succeeds (deferred FK); the commit rejects the row.
+        _insert_clause_as_app(db, VERSION_A_ID, missing_id, 0)
         with pytest.raises(IntegrityError):
-            _insert_clause_as_app(db, VERSION_A_ID, missing_id, 0)
+            db.commit()
         db.rollback()
         assert _count_clauses(db, VERSION_A_ID) == 0
     finally:
@@ -614,56 +627,75 @@ def test_page_text_unchanged_through_segment_and_resegment(seeded_db, monkeypatc
         db.close()
 
 
-def test_residual_direct_sql_bypass_cross_version_parent(seeded_db):
-    """RESIDUAL PIN (not a rejection test): direct app-role SQL can
-    insert a child whose parent is in ANOTHER version — the database
-    FK checks existence only, and the RLS INSERT policy checks only
-    the NEW row's version membership. Service validation is the only
-    enforcement; this test pins that fact so a future migration 008
-    (trigger) or a second write path forces this test — and the docs
-    in docs/m2/01 §13, DATABASE.md §4/§6, SECURITY.md §4 — to be
-    revisited. It must NOT be read as permission to write clauses
-    outside ``segment_version``."""
+def test_direct_sql_cross_version_parent_rejected_by_database(seeded_db):
+    """INVERTED M2-C RESIDUAL PIN (migration 008, M3-A): direct
+    app-role SQL can NO LONGER insert a child whose parent is in
+    ANOTHER version — the same-version composite FK rejects the row
+    at commit, and nothing persists. The old version of this test
+    asserted the insert SUCCEEDED (the 007 FK checked existence
+    only); that behaviour is gone, and this test now pins the
+    closed residual. It must NOT be read as permission to write
+    clauses outside ``segment_version``."""
     foreign_id = _insert_version_and_clause(VERSION_A2_ID, CONTRACT_A_ID, version_number=2)
     db = _app_session()
     try:
-        child_id = _insert_clause_as_app(db, VERSION_A_ID, foreign_id, 0)
-        db.commit()
+        _insert_clause_as_app(db, VERSION_A_ID, foreign_id, 0)
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
         set_tenant_context(db, USER_A_ID)
-        row = db.execute(select(Clause).where(Clause.id == child_id)).scalars().first()
-        assert row is not None
-        assert row.parent_clause_id == foreign_id
-        assert row.document_version_id == VERSION_A_ID
-        assert _count_clauses(db, VERSION_A_ID) == 1
+        assert _count_clauses(db, VERSION_A_ID) == 0
     finally:
         db.close()
 
 
-def test_validate_scope_self_parent_and_cycle_not_detected(seeded_db):
-    """SCOPE PIN (not a rejection test): ``validate_parent_links``
-    checks version membership ONLY — it does not detect a self-parent
-    or a parent cycle. A self-parent row and a 2-cycle (A parent of B,
-    B parent of A), built by superuser fixture SQL, both validate
-    cleanly because every id is in the same version. This is accepted
-    scope, not a bug: the production segment path cannot produce
-    either shape (a parent ordinal is always strictly earlier; forward
-    and self references are rejected at resolution — see
-    ``test_forward_and_self_parent_references_rejected_by_segment``),
-    and the app role has no UPDATE on ``clauses``, so it cannot build
-    a cycle by update either. If a second clause-writing path is ever
-    added, acyclicity must be enforced there or by a trigger — this
-    test exists so that gap is not assumed away."""
-    self_id, cycle_a, cycle_b = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+def test_database_rejects_self_parent_and_cycle(seeded_db):
+    """INVERTED M2-C SCOPE PIN (migration 008, M3-A): the database now
+    rejects the shapes ``validate_parent_links`` never detected — a
+    self-parent row fails the immediate self-parent CHECK, and a
+    2-cycle (A parent of B, B parent of A) fails the deferred
+    acyclic trigger. The service layer is UNCHANGED: it still checks
+    version membership only, and still does not need its own
+    acyclicity check, because the database rejects these rows before
+    they can be stored. A superuser's accidental bad write fails
+    while the trigger stands (a superuser can still disable or drop
+    the trigger — no DB constraint binds a superuser; see
+    docs/m3/02-database-parent-integrity.md)."""
+    # Self-parent, app role: the CHECK fires at the statement.
+    self_id = uuid.uuid4()
+    db = _app_session()
+    try:
+        with pytest.raises(IntegrityError):
+            _insert_clause_as_app(db, VERSION_A_ID, self_id, 0, clause_id=self_id)
+        db.rollback()
+        assert _count_clauses(db, VERSION_A_ID) == 0
+    finally:
+        db.close()
+    # Self-parent, superuser fixture path: same rejection. (Raw
+    # psycopg raises psycopg.errors.IntegrityError, not SQLAlchemy's —
+    # the app-role path above goes through the session and raises the
+    # SQLAlchemy one; both are integrity errors.)
+    self_id = uuid.uuid4()
     conn = _super_conn()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO clauses (id, document_version_id, parent_clause_id, "
-                "clause_type, text_content, start_page, end_page, start_char, "
-                "end_char, ordinal, classification_confidence) VALUES "
-                "(%s, %s, %s, 'term', 'x', 1, 1, 0, 1, 0, 'low')",
-                (str(self_id), str(VERSION_A_ID), str(self_id)),
-            )
+            with pytest.raises(psycopg.errors.IntegrityError):
+                cur.execute(
+                    "INSERT INTO clauses (id, document_version_id, parent_clause_id, "
+                    "clause_type, text_content, start_page, end_page, start_char, "
+                    "end_char, ordinal, classification_confidence) VALUES "
+                    "(%s, %s, %s, 'term', 'x', 1, 1, 0, 1, 0, 'low')",
+                    (str(self_id), str(VERSION_A_ID), str(self_id)),
+                )
+    finally:
+        conn.close()
+    # 2-cycle via superuser UPDATE (the app role has no UPDATE):
+    # A and B insert cleanly, then closing the cycle fails — and the
+    # failed UPDATE leaves the prior state intact.
+    cycle_a, cycle_b = uuid.uuid4(), uuid.uuid4()
+    conn = _super_conn()
+    try:
+        with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO clauses (id, document_version_id, clause_type, "
                 "text_content, start_page, end_page, start_char, end_char, "
@@ -678,25 +710,18 @@ def test_validate_scope_self_parent_and_cycle_not_detected(seeded_db):
                 "(%s, %s, %s, 'term', 'x', 1, 1, 0, 1, 2, 'low')",
                 (str(cycle_b), str(VERSION_A_ID), str(cycle_a)),
             )
+            with pytest.raises(psycopg.errors.IntegrityError):
+                cur.execute(
+                    "UPDATE clauses SET parent_clause_id = %s WHERE id = %s",
+                    (str(cycle_b), str(cycle_a)),
+                )
             cur.execute(
-                "UPDATE clauses SET parent_clause_id = %s WHERE id = %s",
-                (str(cycle_b), str(cycle_a)),
+                "SELECT id, parent_clause_id FROM clauses "
+                "WHERE document_version_id = %s ORDER BY ordinal",
+                (str(VERSION_A_ID),),
             )
+            rows = {str(r[0]): (str(r[1]) if r[1] else None) for r in cur.fetchall()}
+            assert rows[str(cycle_a)] is None
+            assert rows[str(cycle_b)] == str(cycle_a)
     finally:
         conn.close()
-    db = _app_session()
-    try:
-        # No raise: same-version ids pass, cycle and self-parent included.
-        clause_service.validate_parent_links(db, VERSION_A_ID, [self_id, cycle_a, cycle_b])
-        set_tenant_context(db, USER_A_ID)
-        rows = {
-            c.id: c
-            for c in db.execute(select(Clause).where(Clause.document_version_id == VERSION_A_ID))
-            .scalars()
-            .all()
-        }
-        assert rows[self_id].parent_clause_id == self_id
-        assert rows[cycle_a].parent_clause_id == cycle_b
-        assert rows[cycle_b].parent_clause_id == cycle_a
-    finally:
-        db.close()

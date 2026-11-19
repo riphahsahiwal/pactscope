@@ -34,7 +34,10 @@ otherwise — the version has no usable extracted text yet). The
 service never modifies the source document, its pages, or its
 stored bytes. Audit event ``clauses.segmented`` carries
 content-free metadata only (version id, clause count, classifier
-version) — never clause text.
+version, plus the previous clause count / classifier version and a
+``resegmentation`` flag, so the event records the version change —
+M3-A coordinator integration, workstream C's enrichment proposal)
+— never clause text.
 """
 
 from uuid import UUID
@@ -131,6 +134,20 @@ def segment_version(
         raise ApiError(500, "INTERNAL_ERROR", "An unexpected error occurred.") from exc
 
     try:
+        # M3-A (coordinator integration, workstream C's enrichment
+        # proposal, docs/m3/04 §4): record what is being replaced
+        # BEFORE the delete, so the audit event records the version
+        # change, not just the new state. Content-free only.
+        previous_versions = (
+            db.execute(
+                select(Clause.classifier_version).where(Clause.document_version_id == version.id)
+            )
+            .scalars()
+            .all()
+        )
+        previous_clause_count = len(previous_versions)
+        distinct_previous = sorted({v for v in previous_versions if v is not None})
+        previous_classifier_version = distinct_previous[0] if len(distinct_previous) == 1 else None
         # One transaction: delete the previous segmentation (if any)
         # and insert the new rows. Parent ids are resolved in ordinal
         # order — a parent always precedes its children — so a flush
@@ -183,6 +200,9 @@ def segment_version(
                 "document_version_id": str(version.id),
                 "clause_count": len(inserted),
                 "classifier_version": ACTIVE_CLASSIFIER_VERSION,
+                "previous_clause_count": previous_clause_count,
+                "previous_classifier_version": previous_classifier_version,
+                "resegmentation": previous_clause_count > 0,
             },
         )
         db.commit()

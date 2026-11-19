@@ -36,11 +36,36 @@ editing, no approve/reject, and no reviewer workflow of any kind.
   already carries `text_content` and the span), so it makes no
   per-clause request.
 - `POST /api/v1/documents/{versionId}/segment` — typed helper
-  `segmentDocument()` exists for tests and tooling. **The panel has
-  no "Segment" button**: segmentation is an explicit API action,
-  not a viewer action, and the empty state says in plain words that
-  clauses appear after the document has been segmented. (Deliberate
-  omission; see §9.)
+  `segmentDocument()` exists for tests and tooling. **M3-A (workstream E) added a "Segment clauses" action to the viewer** (see §1a): the panel itself stays read-only; the action is a version-level control mounted above it.
+
+## 1a. Segment action (M3-A workstream E — reverses the §9 deliberate omission)
+
+- The viewer now has a "Segment clauses" action directly above
+  the panel (`web/src/components/segment-action.tsx`, mounted in
+  the viewer page; the panel itself is untouched and stays
+  read-only). It calls the existing `POST /documents/{id}/segment`
+  via `segmentDocument()` in `web/src/lib/api.ts` — no new
+  endpoint, no `api.ts` change.
+- First segmentation runs immediately. A second segmentation
+  requires explicit confirmation in an inline `role="alertdialog"`
+  (never `window.confirm`) explaining in plain words that the
+  current clauses — including their clause IDs — will be replaced
+  and previously verified evidence references will become stale.
+  Cancel sends no request; "Replace clauses" sends one.
+- States: checking (button disabled until the clause count is
+  known), processing (button disabled + in-flight ref guard, so a
+  double-click issues exactly one request), success ("Segmented N
+  clauses using {classifier_version}."), error (plain-language
+  reason via `segmentErrorMessage()` — the 409 reuses the server's
+  "Only a ready or partially extracted document version can be
+  segmented." — plus a Retry button). After success the page
+  remounts the panel (new `key`) and clears the active clause,
+  because re-segmentation replaces every clause ID.
+- The section is labelled "Segmentation", not "Segment clauses":
+  accessible-name matching is substring-based, and a region named
+  "Segment clauses" made `getByRole("region", { name: "Clauses" })`
+  resolve to two elements in the M2-C E2E spec.
+- Full detail: `docs/m3/06-viewer-segment-action.md`.
 
 ## 2. Highlight mechanism — what was actually built
 
@@ -195,9 +220,9 @@ renders nothing.
   annotated; the extracted text is the highlight surface (§2).
   Annotating the react-pdf text layer would be a separate
   workstream (text-layer span mapping + re-render on page change).
-- **No "Segment" button in the panel.** Segmentation is a
-  deliberate API action; the viewer does not trigger it. E2E
-  segments via the API before opening the panel.
+- ~~**No "Segment" button in the panel.** Segmentation is a~~
+  ~~deliberate API action; the viewer does not trigger it. E2E~~
+  ~~segments via the API before opening the panel.~~ **Reversed in M3-A (workstream E):** the viewer now has a "Segment clauses" action above the panel (see §1a); the panel itself stays read-only.
 - **No clause editing, approve/reject, or reviewer workflow**
   (founder §4). The panel is read-only by design; a test asserts
   no such control exists.

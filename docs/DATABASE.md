@@ -133,7 +133,7 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `classifier_version TEXT NULL` — e.g. `m2a-rules-2` (M2-A)
 - `created_at TIMESTAMPTZ NOT NULL`
 - Unique `(document_version_id, ordinal)`; CHECKs for page/offset ranges; indexes `(document_version_id, ordinal)` and `(document_version_id, clause_type)`; RLS enabled with SELECT/INSERT/DELETE policies via `private.is_member` (migration 007, M2-A; no UPDATE policy — re-segmentation deletes + re-inserts in one transaction). **Implemented and applied** to the local dev/test databases (2026-11-18, founder-authorized M2-A); verified on a seeded scratch DB first (policy set 14 → 17 with zero drift on the old fourteen, upgrade/downgrade/upgrade round-trip, member/non-member writes).
-- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13):** a clause's `parent_clause_id`, when set, must resolve to a clause row in the SAME `document_version` (same contract, same tenant). Enforced in the service layer only — `clause_service.validate_parent_links`, called by `segment_version` before commit, the only write path for clause rows; a violation raises a generic 422 and rolls the whole operation back. NO migration 008 and NO database trigger (deliberate: a second enforcement site for an invariant the single write path already enforces; revisit if a second clause-writing path is ever added). Residual, stated explicitly: direct DB writes bypass service validation; mitigated by RLS + app-role-only access + no UPDATE policy. **M2-C reaffirmation (2026-11-19, workstream D):** the NO-migration-008 decision was re-examined against nested-hierarchy cases (mixed valid+foreign parent lists, nested chains, forward/self/3-cycle attempts, nonexistent parents at both layers, new-shape re-segmentation — 17 tests, all passing with no service change) and a full write-path enumeration (the only production write is `segment_version`; the repository has no insert/update functions; `delete_for_version` has no caller). It stands. The residual is now *demonstrated*, not just asserted: a direct app-role SQL INSERT of a child with a cross-version parent SUCCEEDS (FK checks existence only; the RLS INSERT policy checks only the new row's version membership), a direct INSERT with the row as its own parent SUCCEEDS, and a superuser UPDATE can create a 2-cycle. The app role cannot build a cycle by UPDATE (no UPDATE policy — refused with `InsufficientPrivilege`), a direct INSERT with a nonexistent parent fails on the FK, and `validate_parent_links` checks version membership only (it does not detect a self-parent or a cycle — the production segment path cannot produce either, since a parent ordinal is always strictly earlier). Detection: no runtime detector exists; the audit queries in `docs/m2/01` §13 (cross-version parents, self-parents, cycles via a recursive walk) find every violation class. Two tests pin the residual (`test_residual_direct_sql_bypass_cross_version_parent`, `test_validate_scope_self_parent_and_cycle_not_detected`) so it cannot be forgotten silently; if a trigger ever lands, those tests must be inverted and this note rewritten.
+- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13; enforced in the database by migration 008, M3-A, 2026-11-19):** a clause's `parent_clause_id`, when set, must resolve to a clause row in the SAME `document_version` (same contract, same tenant). Enforced at TWO layers: the service layer — `clause_service.validate_parent_links`, called by `segment_version` before commit, the only write path for clause rows; a violation raises a generic 422 and rolls the whole operation back — and the database layer (migration 008): the same-version composite FK `(document_version_id, parent_clause_id)` REFERENCES `clauses (document_version_id, id)` (DEFERRABLE INITIALLY DEFERRED, replacing 007's existence-only self-FK), the self-parent CHECK (`parent_clause_id IS NULL OR parent_clause_id <> id`), and the deferred constraint trigger `trg_clauses_parent_acyclic` with a recursive ancestor walk (plain invoker-rights function, not SECURITY DEFINER, so RLS applies to its reads; a cross-tenant parent is rejected by the FK, whose check bypasses RLS). Direct app-role SQL is now rejected for every invalid parent shape (cross-version, cross-contract, cross-tenant, nonexistent parent, self-parent, 2-cycle, 3-cycle — battery in `backend/tests/integration/test_migration_008.py`); the M2-C residual pins in `test_parent_clause_invariant.py` were inverted when 008 landed. The upgrade refuses invalid existing data loudly (pre-checks raise before any DDL; never repairs or deletes). Residual, stated explicitly: no DB constraint binds a superuser — a superuser can disable or drop the trigger (and the FK); a superuser's accidental bad write fails while they stand. No runtime detector exists; the audit queries in `docs/m2/01` §13 (cross-version parents, self-parents, cycles via a recursive walk) find every violation class. Full detail in `docs/m3/02-database-parent-integrity.md`.
 
 ### `clause_embeddings`
 
@@ -277,24 +277,7 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
   `private.is_member` predicate via the version→contract join. No
   clause UPDATE policy exists: re-segmentation deletes and re-inserts
   in one transaction, so UPDATE is never needed.
-- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13):** enforced
-  in the service layer (`clause_service.validate_parent_links`), not
-  by a policy or trigger — RLS alone cannot express "parent row is in
-  the same version". No migration 008 was created; the residual (direct
-  DB writes bypass service validation) is mitigated by RLS +
-  app-role-only access + no UPDATE policy, and is recorded in §4.
-  **M2-C reaffirmation (2026-11-19, workstream D):** NO migration 008,
-  re-decided with evidence — nested-hierarchy regression coverage (17
-  tests), a full write-path enumeration (single production write path),
-  and a race analysis (validated properties are immutable: no UPDATE
-  grant/policy; FK `NO ACTION` blocks deleting a referenced parent;
-  validation runs in-transaction after flush, before commit). The
-  residual is demonstrated, not asserted: direct app-role SQL can
-  insert a cross-version parent and a self-parent; a superuser UPDATE
-  can create a 2-cycle; `validate_parent_links` checks membership
-  only, not acyclicity. Detection is by the audit queries in
-  `docs/m2/01` §13; no runtime detector exists. Full detail in §4
-  and `docs/m2/01` §13 (M2-C addendum).
+- **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13; database-enforced by migration 008, M3-A, 2026-11-19):** enforced in the service layer (`clause_service.validate_parent_links`) AND in the database (same-version composite FK, self-parent CHECK, deferred acyclic trigger) — RLS alone cannot express "parent row is in the same version", and service validation alone does not bind direct database writers. No policy was added, removed, or changed by 008: the policy set stays seventeen, verified byte-identical. The M2-C residual (direct app-role SQL could insert a cross-version parent and a self-parent; a superuser UPDATE could create a 2-cycle) is CLOSED for every non-superuser writer; the superuser caveat remains (a superuser can disable or drop the trigger). Detection is by the audit queries in `docs/m2/01` §13; no runtime detector exists. Full detail in §4 and `docs/m3/02-database-parent-integrity.md`.
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.
 - Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.
@@ -319,7 +302,7 @@ policy sets compared with zero drift, upgrade/downgrade/upgrade
 round-trips). Migration 007 (M2-A: `clauses` table + three RLS
 policies, see §4) is **implemented and applied** the same way
 (2026-11-18, founder-authorized M2-A; scratch-verified first, policy
-set 14 → 17 with zero drift on the old fourteen). Alembic is the sole migration authority.
+set 14 → 17 with zero drift on the old fourteen). Migration 008 (M3-A: same-version composite FK + self-parent CHECK + deferred acyclic trigger for the parent invariant, see §4) is **implemented and applied** the same way (2026-11-19, founder-authorized M3-A; scratch-verified first — 16/16 invalid/valid-fixture battery, policy set 17 → 17 byte-identical, upgrade/downgrade/upgrade round-trip). Alembic is the sole migration authority.
 
 ## 8. Concurrency and analysis history
 

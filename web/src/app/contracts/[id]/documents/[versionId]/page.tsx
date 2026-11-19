@@ -10,6 +10,7 @@ import {
   splitTextForClause,
 } from "@/components/clause-panel";
 import { PdfViewer } from "@/components/pdf-viewer";
+import { SegmentAction } from "@/components/segment-action";
 import { Button } from "@/components/ui/button";
 import {
   ApiError,
@@ -62,6 +63,10 @@ export default function DocumentViewerPage({
   const [downloading, setDownloading] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [activeClause, setActiveClause] = useState<Clause | null>(null);
+  // Bumped on every successful segmentation: the clause panel
+  // remounts (new key) and refetches, because re-segmentation
+  // replaces every clause ID — the old list is never patched.
+  const [segmentationRefresh, setSegmentationRefresh] = useState(0);
 
   useEffect(() => {
     void params.then(setIds);
@@ -577,8 +582,20 @@ export default function DocumentViewerPage({
             ) : null}
 
             {version.extraction_status !== "failed" && token ? (
-              <div className="mt-10 border-t border-border pt-6">
+              <div className="mt-10 space-y-8 border-t border-border pt-6">
+                <SegmentAction
+                  token={token}
+                  versionId={version.id}
+                  onSegmented={() => {
+                    // The old clause IDs no longer exist after a
+                    // re-segmentation, so drop the active clause
+                    // as well as remounting the panel below.
+                    setActiveClause(null);
+                    setSegmentationRefresh((n) => n + 1);
+                  }}
+                />
                 <ClausePanel
+                  key={segmentationRefresh}
                   token={token}
                   versionId={version.id}
                   isDocx={isDocx}

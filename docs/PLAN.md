@@ -7,8 +7,7 @@ complete (2026-11-18); M1 complete (2026-11-18) and formally
 accepted (2026-11-18); **M2-A complete (2026-11-18)** — see the
 M2-A completion report. **M2-B complete (2026-11-19)** and formally
 accepted (2026-11-19); **M2-C complete (2026-11-19)** — see the
-M2-C completion report. **STOP at the M2-C gate:** M3, hosted Gate 2,
-and deployment all need separate founder approval. Gate 2 remains deferred (P0-E).
+M2-C completion report. **M2-C formally accepted (2026-11-19 19:48 PKT); M3-A authorized same message** — see the M3-A completion report. **STOP after M3-A:** no M3-B, hosted Gate 2, or deployment without separate founder approval. Gate 2 remains deferred (P0-E).
 **Implementation status:** M0 scaffold verified (see §2, Phase 0);
 Phase L1 migration compatibility verified (see §5); Phase L2 identity
 and security hardening verified (see §5); Phase L3 synthetic data and
@@ -31,7 +30,7 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 |---|---|---|---|
 | 0. Decisions and scaffold | Resolve major choices, create private repo, env, CI, Supabase isolation | Clean repo, pinned versions, isolated test services, migrations run in CI | **Done (M0 Gate 1, 2026-11-17)** — private repo `riphahsahiwal/pactscope`, pinned versions, separate local PostgreSQL 16 cluster (port 5433, pgvector 0.6.0), Alembic 001+002, 22 backend tests + 5 frontend tests pass, CI green (run 44014785023 — confirm final status in the M0 completion report). Supabase isolation is replaced in M0 by the local cluster + local JWT stub; hosted Supabase is Gate 2 (deferred). |
 | 1. Ingestion | PDF/DOCX upload, hash, private storage, page extraction | Synthetic test corpus passes; errors/warnings visible; source references retained | **Done (M1, 2026-11-18):** upload → validate → store → subprocess extract → viewer live on local dev; 45/45 acceptance criteria with test evidence; backend 219/219, frontend 21/21, Playwright 13/13; migrations 005 + 006 applied; see the M1 completion report |
-| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | **Done (M2-A, 2026-11-18):** deterministic rules baseline (`m2a-rules-2`), taxonomy v0.2 (provisional), evaluation dataset `m2a-eval-1`; held-out TEST exact F1 1.000, classification accuracy 0.983; see the M2-A completion report. **M2-B (2026-11-19):** independent corpus `m2b-eval-1` (rules exact F1 0.835), TF-IDF experiment `m2a-tfidf-1` verdict INCONCLUSIVE, rules retained. **M2-C (2026-11-19):** hardened rules `m2c-rules-1` (active), third corpus `m2c-eval-1` (untouched TEST exact F1 1.000, completeness 0.931), read-only clause panel in the viewer; see the M2-C completion report. |
+| 2. Clause layer | Segmentation, hierarchy, taxonomy, classifier baseline | Annotated evaluation set; baseline metrics and error analysis | **Done (M2-A, 2026-11-18):** deterministic rules baseline (`m2a-rules-2`), taxonomy v0.2 (provisional), evaluation dataset `m2a-eval-1`; held-out TEST exact F1 1.000, classification accuracy 0.983; see the M2-A completion report. **M2-B (2026-11-19):** independent corpus `m2b-eval-1` (rules exact F1 0.835), TF-IDF experiment `m2a-tfidf-1` verdict INCONCLUSIVE, rules retained. **M2-C (2026-11-19):** hardened rules `m2c-rules-1` (active), third corpus `m2c-eval-1` (untouched TEST exact F1 1.000, completeness 0.931), read-only clause panel in the viewer; see the M2-C completion report. **M3-A workstream A (2026-11-19):** independent corpus `m2d-eval-1` (118 clauses, DEV 60 / TEST 58); frozen `m2c-rules-1` TEST exact F1 0.966, accuracy 0.839, macro-F1 0.739, abstention 8.6%, completeness 0.810; new finding: date-at-line-start false boundaries (5 misses). |
 | 3. Retrieval and risk | Keyword/vector retrieval, deterministic risk checks, evidence linking | Retrieval metrics and evidence audit available | Planned |
 | 4. Dependency graph | Typed relationships, evidence, reviewer feedback | Graph benchmark and UI navigation; list alternative works | Planned |
 | 5. Review UX | Document viewer, findings, decisions, report export | End-to-end reviewer journey passes | Planned |
@@ -81,6 +80,7 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 ### Risk, evidence, and graph
 
 - [ ] Define initial risk categories and severity rubric.
+- [ ] M3-B risk-detection design (planning only) — `docs/m3/07-m3b-risk-design.md` (M3-A workstream F, 2026-11-19): 11 provisional risk categories restated unchanged from `docs/m1/06` §3 (taxonomy v0.2, rubric v0.1, D-10 OPEN); deterministic rule shapes per category (`m3b-rules-1`, proposed); evidence-verification-before-persistence gate; abstention recording/reporting per `docs/m2/03` §5.4; explicit `STALE`/invalidation on re-segmentation with no silent transfer; proposed DB/API changes (migration number TBD, not 009); false-positive/adjudication methodology with acceptance bar PROPOSED for the founder to set. No M3-B implementation authorised.
 - [ ] Implement deterministic checks with tests.
 - [ ] Add optional local LLM behind a feature flag after CPU benchmark.
 - [ ] Implement evidence-span validation and hard report gate.
@@ -111,7 +111,7 @@ Dates are intentionally TBD because the delivery deadline and available weekly c
 | Clause segmentation | MVP | **Done (M2-A)** | Deterministic rules baseline `m2a-rules-2`; held-out exact F1 1.000 |
 | Clause classification | MVP research | **Done — baseline only (M2-A)** | Keyword rules, accuracy 0.983 held-out; TF-IDF is the proposed next stage |
 | Hybrid retrieval | MVP research | Planned | Baselines, embeddings, pgvector |
-| Evidence-backed risk findings | MVP | Planned | Risk rubric and evidence verifier |
+| Evidence-backed risk findings | MVP | Design only (M3-B design, docs/m3/07) | Risk rubric and evidence verifier. Design complete 2026-11-19 (M3-A workstream F); implementation needs separate founder authorisation at the M3-B gate; D-10 review still OPEN. |
 | Clause dependency graph | MVP research core | Planned | Relationship taxonomy and evidence |
 | Human review decisions | MVP | Planned | Auth and immutable output model |
 | Report export | MVP | Planned | Review workflow and disclaimers |

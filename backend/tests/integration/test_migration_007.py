@@ -31,6 +31,7 @@ from tests.integration.test_migration_compatibility import (
     _drop_db,
     _policy_snapshot,
     _seed_minimal,
+    _url_for,
 )
 
 DB = "pactscope_migration_007"
@@ -82,9 +83,13 @@ def _policy_snapshot_with_clauses(dbname: str) -> dict:
     return snapshot
 
 
-def _app_conn(user_id: uuid.UUID):  # type: ignore[no-untyped-def]
-    """App-role connection with tenant context set (RLS applies)."""
-    url = TEST_APP_URL.replace("postgresql+psycopg", "postgresql")
+def _app_conn(dbname: str, user_id: uuid.UUID):  # type: ignore[no-untyped-def]
+    """App-role connection to the SCRATCH database with tenant context
+    set (RLS applies). Takes the database name: connecting to
+    pactscope_test (the old behaviour) made the battery depend on
+    leftover seed data from other test files instead of the scratch
+    seed (M3-A workstream B fix; same correction as 006)."""
+    url = _url_for(dbname, base=TEST_APP_URL).replace("postgresql+psycopg", "postgresql")
     conn = psycopg.connect(url, autocommit=False)
     _set_tenant(conn, user_id)
     return conn
@@ -135,7 +140,7 @@ def test_007_adds_clauses_table_and_three_policies_zero_drift():
         before = _policy_snapshot(DB)
         assert len(before) == 14
 
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "007_m2a_clauses")
         assert _alembic_version(DB) == "007_m2a_clauses"
         after = _policy_snapshot_with_clauses(DB)
         assert {name for _, name in after} == EXPECTED_17
@@ -193,11 +198,11 @@ def test_007_member_writes_succeed_non_member_writes_fail():
     affects zero rows). SELECT is invisible cross-tenant too."""
     _create_db(DB)
     try:
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "007_m2a_clauses")
         _seed_version_with_pages(DB)
 
         # --- Member writes (user A, org A) ---
-        conn = _app_conn(USER_A_ID)
+        conn = _app_conn(DB, USER_A_ID)
         try:
             with conn.cursor() as cur:
                 cur.execute(
@@ -219,7 +224,7 @@ def test_007_member_writes_succeed_non_member_writes_fail():
             conn.close()
 
         # --- Non-member writes (user B, not in org A) ---
-        conn = _app_conn(USER_B_ID)
+        conn = _app_conn(DB, USER_B_ID)
         try:
             with conn.cursor() as cur:
                 cur.execute("SELECT id FROM clauses")
@@ -254,9 +259,9 @@ def test_007_checks_reject_invalid_offsets_and_values():
     version — RLS passes, the CHECK fires)."""
     _create_db(DB)
     try:
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "007_m2a_clauses")
         _seed_version_with_pages(DB)
-        conn = _app_conn(USER_A_ID)
+        conn = _app_conn(DB, USER_A_ID)
         try:
             bad_rows = [
                 # end_char <= start_char
@@ -315,7 +320,7 @@ def test_007_upgrade_downgrade_upgrade_round_trip():
     the table; re-upgrade restores all seventeen."""
     _create_db(DB)
     try:
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "007_m2a_clauses")
         assert _alembic_version(DB) == "007_m2a_clauses"
         assert len(_policy_snapshot_with_clauses(DB)) == 17
 
@@ -332,7 +337,7 @@ def test_007_upgrade_downgrade_upgrade_round_trip():
                 )
                 assert cur.fetchone()[0] == 0
 
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "007_m2a_clauses")
         assert _alembic_version(DB) == "007_m2a_clauses"
         assert len(_policy_snapshot_with_clauses(DB)) == 17
     finally:
@@ -364,7 +369,7 @@ def test_007_backward_compat_seed_and_pages_untouched():
                     return [versions, pages]
 
         before = _dump()
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "007_m2a_clauses")
         assert _dump() == before
         assert _alembic_version(DB) == "007_m2a_clauses"
     finally:

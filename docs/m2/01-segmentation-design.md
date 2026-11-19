@@ -344,8 +344,7 @@ to a clause row in the SAME `document_version` (hence the same
 contract and the same tenant). A parent from another version, another
 contract, or another tenant is never stored.
 
-**Enforcement mechanism chosen: service-layer validation only — NO
-migration 008, NO database trigger.** Decided and recorded here
+**Enforcement mechanism chosen: service-layer validation AND database enforcement (migration 008, M3-A).** Decided and recorded here
 because the choice is deliberate, not an omission:
 
 - The only write path for clause rows is
@@ -371,13 +370,7 @@ because the choice is deliberate, not an omission:
   The raise happens inside the segment transaction, so the whole
   operation rolls back: no partial persist, and a prior good
   segmentation survives intact.
-- A trigger was evaluated and rejected: it would need migration 008
-  for an invariant the single write path already enforces, and it
-  would add a second enforcement site that must be kept in sync with
-  the service's ordinal resolution. If a second clause-writing path
-  is ever added, this decision must be revisited — a trigger (or a
-  validation call in the new path) becomes required at that point,
-  not optional.
+- Database enforcement (migration 008, M3-A, 2026-11-19): the invariant is now also enforced in the database — same-version composite FK `(document_version_id, parent_clause_id)` REFERENCES `clauses (document_version_id, id)` (DEFERRABLE INITIALLY DEFERRED, replacing 007's existence-only self-FK), self-parent CHECK, and deferred constraint trigger `trg_clauses_parent_acyclic` with a recursive ancestor walk (plain invoker-rights function, not SECURITY DEFINER, so RLS applies to its reads; a cross-tenant parent is rejected by the FK, whose check bypasses RLS). The trigger judges the final state at commit, so forward references within one re-segmentation transaction commit. Full detail in `docs/m3/02-database-parent-integrity.md`. The service validation stays as defence in depth at the persistence boundary and as the source of the generic 422 (a DB-level failure at commit would otherwise surface as a 500).
 
 **Residual (stated explicitly).** Direct database writes bypass
 service validation: a superuser, or any future writer that inserts
@@ -467,44 +460,9 @@ version cannot affect this version's parents (its delete is scoped
 by `document_version_id`). No race in the reviewed paths can store a
 cross-version parent through the service.
 
-**Decision: NO migration 008 (reaffirmed in M2-C).** The M2-B
-decision stands, now with the nested-hierarchy evidence behind it:
-the single production write path structurally excludes foreign
-parents and cycles, validation re-checks before commit, the whole
-operation rolls back on violation, and the new cases (mixed lists,
-nested chains, forward/self/3-cycle attempts, nonexistent parents at
-both layers, new-shape re-segmentation) add no failure mode the
-service does not already handle. A trigger would protect only
-against writers who already hold database credentials and bypass the
-API — and it would not stop a superuser at all (a superuser can
-drop or disable a trigger). Against that threat, a second enforcement
-site that must be kept in sync with the service's ordinal resolution
-is cost without proportionate protection. The tripwire is unchanged
-and now test-pinned: **if a second clause-writing path is ever
-added, a trigger (or a validation call in the new path) becomes
-required at that point, not optional** — and the residual tests
-below will fail loudly if the database ever gains that enforcement,
-forcing this section to be rewritten.
+**Decision: migration 008 LANDED (M3-A, 2026-11-19, workstream B).** The M2-C NO-008 decision was revisited because the founder ordered the demonstrated residual addressed before persistent risk findings exist. The new decision: enforce the invariant in the database with the smallest combination that covers all three properties — composite FK (same-version) + self-parent CHECK + deferred acyclic trigger (cycles). The trigger protects against writers who hold database credentials and bypass the API; it does not stop a superuser (a superuser can drop or disable a trigger — stated as the remaining caveat). The cost argument from M2-C (a second enforcement site) was accepted as proportionate once the residual was a demonstrated bypass rather than a theoretical one: the trigger judges only the final committed state and needs no knowledge of the service's ordinal resolution. The tripwire is now satisfied by construction: any writer — including a second clause-writing path — is bound by the database. The two M2-C residual-pinning tests were inverted when 008 landed (direct SQL now fails); this section was rewritten accordingly.
 
-**Residual (stated explicitly, demonstrated, test-pinned).** Direct
-database writes bypass service validation — demonstrated 2026-11-19
-as the app role, not just asserted: a direct app-role SQL INSERT of
-a child whose parent is in another version SUCCEEDS (the FK checks
-existence only; the RLS INSERT policy checks only the new row's
-version membership), a direct INSERT with the row as its own parent
-SUCCEEDS, and a superuser UPDATE can create a 2-cycle. The app role
-cannot create a cycle by UPDATE (no UPDATE policy — refused with
-`InsufficientPrivilege`), and a direct INSERT with a nonexistent
-parent fails on the FK. `validate_parent_links` itself checks
-version membership only: it does NOT detect a self-parent or a
-cycle (pinned by test — a same-version self-parent and 2-cycle
-validate cleanly), because the production path cannot produce
-either shape. Who could cause it: anyone with database credentials
-(superuser, or the app role via direct SQL) writing `clauses` rows
-outside `segment_version`, or a future writer that forgets
-validation. What would detect it: no runtime detector exists today;
-the audit query below finds every violation class (run as superuser
-against a suspect database):
+**Residual (stated explicitly).** The M2-C demonstrated residual is CLOSED for every non-superuser writer: direct app-role SQL is now rejected for cross-version, cross-contract, cross-tenant, nonexistent, self-parent, 2-cycle, and 3-cycle parents (battery in `backend/tests/integration/test_migration_008.py`). What remains: no DB constraint binds a superuser — a superuser can disable or drop the trigger (and the FK); a superuser's accidental bad write fails while they stand. `validate_parent_links` still checks version membership only (it does not detect a self-parent or a cycle — the production path cannot produce either shape, and the DB now enforces both). What would detect a violation: no runtime detector exists today; the audit query below finds every violation class (run as superuser against a suspect database):
 
 ```sql
 -- Cross-version / cross-tenant parents:
@@ -525,12 +483,7 @@ WITH RECURSIVE walk(id, parent_clause_id, depth, path) AS (
 SELECT id FROM walk WHERE parent_clause_id = ANY (path);
 ```
 
-Two tests pin the residual so it cannot be forgotten silently:
-`test_residual_direct_sql_bypass_cross_version_parent` (direct SQL
-bypass succeeds — invert it if a trigger ever lands) and
-`test_validate_scope_self_parent_and_cycle_not_detected` (validate
-passes a same-version self-parent and 2-cycle). Neither test is
-permission to write clauses outside `segment_version`.
+Two tests previously pinned the residual; both were inverted when migration 008 landed (`test_direct_sql_cross_version_parent_rejected_by_database`, `test_database_rejects_self_parent_and_cycle`): direct SQL now fails at the database, and the inversion is itself the proof the enforcement is live. Neither test is permission to write clauses outside `segment_version`.
 
 **Page-text immutability (M2-C extension).** The page-text test now
 covers the whole persistence path, not just one segmentation: page
