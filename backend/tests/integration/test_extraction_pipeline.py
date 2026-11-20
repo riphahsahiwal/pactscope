@@ -155,7 +155,7 @@ def test_extraction_pdf_happy_path(seeded_db, tmp_path):
     row = _version_row(version_id)
     assert row["status"] == "ready"
     assert row["page_count"] == 2
-    assert row["metadata"]["pipeline_version"] == "m1-extraction-1"
+    assert row["metadata"]["pipeline_version"] == "m3c-extraction-1"
     assert row["metadata"]["parser"]["name"] == "pypdf"
     assert row["metadata"]["duration_ms"] >= 0
     pages = _page_texts(version_id)

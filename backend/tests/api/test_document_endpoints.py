@@ -159,7 +159,7 @@ def test_upload_pdf_reaches_ready(upload_client, token_a):
     assert version["original_filename"] == "contract.pdf"
     assert "storage" not in str(version).lower() or "storage_object_key" not in version
     assert "storage_object_key" not in version
-    assert version["extraction_metadata"]["pipeline_version"] == "m1-extraction-1"
+    assert version["extraction_metadata"]["pipeline_version"] == "m3c-extraction-1"
 
 
 def test_upload_docx_reaches_ready_single_page(upload_client, token_a):
