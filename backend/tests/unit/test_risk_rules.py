@@ -2200,3 +2200,153 @@ def test_r1_is02_cross_ref_in_cap_clause_abstains():
     )
     found = _candidates(result, "m3b-indemnity_scope-02")
     assert len(found) == 1 and found[0].severity == "high"
+
+
+def test_r1_ip03_statements_not_party_count():
+    """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-c08: one ownership
+    statement ("packing designs ... belong to the Customer") plus
+    a different work ("keeps ownership of its earlier templates")
+    is NOT a conflict — IP-03 compares the WORK owned, not the
+    parties named. The same-clause branch is strict: no
+    party-count fallback."""
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All packing designs made under this agreement belong to "
+                "the Customer once paid for. The Supplier keeps ownership "
+                "of its earlier templates and gives the Customer a licence "
+                "to use them for the Customer's own business.",
+            )
+        ]
+    )
+    assert "m3b-ip_ownership-03" not in _rule_ids(result)
+    # A denial is not a second ownership statement (fresh
+    # m3b-r1-supply-01-c10 as a single clause: "belong to the
+    # Customer, and the Supplier has no right in them").
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All delivery dockets made under this agreement belong to "
+                "the Customer, and the Supplier has no right in them.",
+            )
+        ]
+    )
+    assert "m3b-ip_ownership-03" not in _rule_ids(result)
+    # Genuine same-clause conflict still fires (m3b-supply-01-c13):
+    # the same work ("packaging designs") belongs to the Customer
+    # and is retained by the Supplier.
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All packaging designs created under this Agreement shall "
+                "belong to the Customer. The Supplier shall retain ownership "
+                "of all packaging designs created under this Agreement, and "
+                "the Customer shall have no right in them.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-ip_ownership-03")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert len(found[0].evidence) == 1
+
+
+def test_r1_ip03_cross_clause_head_noun_conflict():
+    """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-r08: two clauses
+    giving the SAME work ("delivery dockets") to different parties
+    conflict; two clauses giving DIFFERENT works ("packing
+    designs" vs "earlier templates") do not."""
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All delivery dockets made under this agreement belong to "
+                "the Supplier as soon as they are made.",
+            ),
+            _clause(
+                "ip",
+                "All delivery dockets made under this agreement belong to "
+                "the Customer, and the Supplier has no right in them.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-ip_ownership-03")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert len(found[0].evidence) == 2
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All packing designs made under this agreement belong to "
+                "the Customer once paid for.",
+            ),
+            _clause(
+                "ip",
+                "The Supplier keeps ownership of its earlier templates and "
+                "gives the Customer a licence to use them for the "
+                "Customer's own business.",
+            ),
+        ]
+    )
+    assert "m3b-ip_ownership-03" not in _rule_ids(result)
+    # Grant/retain conflict across clauses (docs/m3/14 §6.2.10,
+    # m3b-service-02-r11 shape): "grants the Customer ownership
+    # of the maintenance reports" vs "retain ownership of the
+    # same reports".
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "The Supplier grants the Customer ownership of the "
+                "maintenance reports.",
+            ),
+            _clause(
+                "ip",
+                "The Supplier shall retain ownership of the same reports.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-ip_ownership-03")
+    assert len(found) == 1 and found[0].severity == "high"
+
+
+def test_r1_ip01_keeps_ownership_is_pre_existing():
+    """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-c08: "keeps
+    ownership of its earlier templates" states the
+    pre-existing-material pattern (as "retains ownership"
+    already does), so IP-01 must not fire on the clause."""
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All packing designs made under this agreement belong to "
+                "the Customer once paid for. The Supplier keeps ownership "
+                "of its earlier templates and gives the Customer a licence "
+                "to use them for the Customer's own business.",
+            )
+        ]
+    )
+    assert "m3b-ip_ownership-01" not in _rule_ids(result)
+
+
+def test_r1_is01_quoted_broad_trigger_fires():
+    """docs/m3/14 §6.2 (P2-12, documented limitation, no code
+    change): the quoted wording "any and all losses, howsoever
+    arising" ALREADY matches the broad-trigger vocabulary ("any
+    and all losses" and "howsoever arising" are both listed), so
+    IS-01 fires on it. DEV has no IS-01 false negative, so no
+    vocabulary change is safely derivable — see docs/m3/17."""
+    result = _run(
+        [
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against any and "
+                "all losses, howsoever arising, from the Customer's use of "
+                "the Products.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-indemnity_scope-01")
+    assert len(found) == 1 and found[0].severity == "high"

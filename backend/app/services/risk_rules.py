@@ -2461,6 +2461,220 @@ def _rule_confidentiality_survival_03(ctx: _Ctx) -> Outcome:
 
 _OWNERSHIP_PHRASES = ("belong to", "belongs to", "owned by", "vests in", "shall be owned by")
 
+#: Qualifier markers that end a work noun phrase ("packaging
+#: designs created under this Agreement" -> "packaging designs").
+_HEAD_NOUN_CUT_MARKERS = (
+    " created",
+    " made",
+    " as soon as",
+    " for ",
+    " under ",
+    " before ",
+    " that ",
+    " which ",
+    " it makes",
+    " it made",
+    " once paid",
+    # A following clause ("... and gives the Customer a licence")
+    # ends the work phrase.
+    " and ",
+)
+
+#: Leading words stripped from a work noun phrase.
+_HEAD_NOUN_DETERMINERS = (
+    "all",
+    "the",
+    "its",
+    "their",
+    "same",
+    "any",
+    "each",
+    "every",
+    "this",
+    "that",
+    "these",
+    "those",
+    "a",
+    "an",
+)
+
+#: Trailing auxiliaries left over when the work phrase precedes
+#: "shall be owned by" / "is owned by".
+_HEAD_NOUN_AUXILIARIES = (
+    "shall",
+    "be",
+    "is",
+    "are",
+    "was",
+    "were",
+    "will",
+    "would",
+    "must",
+    "should",
+)
+
+
+def _head_noun(work: str) -> str | None:
+    """The head noun of a work noun phrase, lightly singularised
+    ("packaging designs" -> "design", "earlier templates" ->
+    "template"). None when the phrase is a pronoun ("them"/"it")
+    or empty — a pronoun work cannot be compared, so the
+    statement is unextractable and callers fall back."""
+    text = _norm(work).strip()
+    cut_at = len(text)
+    for marker in _HEAD_NOUN_CUT_MARKERS:
+        at = text.find(marker)
+        if 0 <= at < cut_at:
+            cut_at = at
+    text = text[:cut_at]
+    words = [word for word in text.split() if word]
+    while words and words[0] in _HEAD_NOUN_DETERMINERS + ("and", "or", "but"):
+        words.pop(0)
+    while words and words[-1] in _HEAD_NOUN_AUXILIARIES:
+        words.pop()
+    if not words:
+        return None
+    head = words[-1]
+    if head in ("them", "it", "they", "those", "these"):
+        return None
+    if head.endswith("s") and not head.endswith(("ss", "us", "is")):
+        head = head[:-1]
+    return head
+
+
+#: Single-word role names, for party phrases whose first word
+#: is a qualifier ("the service provider" -> "the provider").
+#: The global party vocabulary deliberately has no "the service
+#: provider" entry (adding it would change _parties_in, and
+#: hence TR-01 holders, everywhere); statement extraction maps
+#: the qualified form to the role word locally.
+_PARTY_ROLE_WORDS = (
+    "company",
+    "customer",
+    "supplier",
+    "provider",
+    "client",
+    "licensor",
+    "licensee",
+    "seller",
+    "buyer",
+    "franchisor",
+    "franchisee",
+    "manufacturer",
+    "distributor",
+    "contractor",
+    "consultant",
+)
+
+
+def _party_after(text: str, start: int) -> str | None:
+    """The party phrase at ``start`` in normalised ``text``
+    ("the customer", "the service provider"): longest match
+    first, so "the service provider" wins over "the service",
+    and a qualified two-word role falls back to its role word
+    ("the service provider" -> "the provider")."""
+    rest = _norm(text)[start:]
+    match = re.match(r"the\s+([a-z]+)(?:\s+([a-z]+))?", rest)
+    if match is None:
+        return None
+    candidates = []
+    if match.group(2):
+        candidates.append(f"the {match.group(1)} {match.group(2)}")
+    candidates.append(f"the {match.group(1)}")
+    if match.group(2):
+        candidates.append(f"the {match.group(2)}")
+    for candidate in candidates:
+        if candidate in _PARTY_PHRASES:
+            return candidate
+    return None
+
+
+def _nearest_party_before(text: str, end: int) -> str | None:
+    """The party phrase nearest before ``end`` in normalised
+    ``text`` (the subject of the verb that follows), including
+    qualified role names ("the service provider")."""
+    before = _norm(text)[:end]
+    best: str | None = None
+    best_index = -1
+    for phrase in _PARTY_PHRASES:
+        index = before.rfind(phrase)
+        if index > best_index:
+            best_index = index
+            best = phrase
+    for match in re.finditer(r"\bthe\s+[a-z]+\s+([a-z]+)\b", before):
+        if match.group(1) in _PARTY_ROLE_WORDS and match.start() > best_index:
+            best_index = match.start()
+            best = f"the {match.group(1)}"
+    return best
+
+
+def _ownership_statements(text: str) -> list[tuple[str, str | None]]:
+    """(party, head noun) for every ownership statement in
+    ``text`` (docs/m3/14 §6.2, P2-11/P2-13): the work and the
+    party who owns it. Shapes: "<work> belong(s) to <party>",
+    "<work> (shall be) owned by <party>", "<work> vests in
+    <party>", "<party> keep(s)/retain(s) ownership of <work>",
+    "<party> grant(s) ... ownership of <work>" (the grantee
+    owns). A statement whose work is a pronoun yields head
+    None and is unextractable. Bare "owns"/"keeps ownership"
+    without a statement shape are deliberately NOT statements:
+    "owns" alone would make IP-01 fire on fresh
+    m3b-r1-franchise-01-c15, a hard negative."""
+    lowered = _norm(text)
+    statements: list[tuple[str, str | None]] = []
+    for sentence in re.split(r"[.;]", lowered):
+        if not sentence.strip():
+            continue
+        # "<work> belong(s)/owned by/vests in <party>". Matches
+        # are walked in order: the work of a later match is the
+        # segment since the previous statement's party ("X belong
+        # to A and belong to B" — the second work is the same X,
+        # elided, so an empty segment reuses the previous head).
+        last_head: str | None = None
+        segment_start = 0
+        for pattern in (
+            r"\bbelongs?\s+to\s+",
+            r"\bowned by\s+",
+            r"\bvests?\s+in\s+",
+        ):
+            for match in re.finditer(pattern, sentence):
+                party = _party_after(sentence, match.end())
+                if party is None:
+                    continue
+                head = _head_noun(sentence[segment_start : match.start()])
+                if head is None:
+                    head = last_head
+                statements.append((party, head))
+                last_head = head
+                # The next work segment starts after this party
+                # phrase (it begins at match.end()).
+                segment_start = match.end() + len(party)
+        # "<party> keep(s)/retain(s) ownership of <work>".
+        for match in re.finditer(
+            r"\b(?:retain|retains|keep|keeps)\s+ownership of\b\s+(.+)$", sentence
+        ):
+            party = _nearest_party_before(sentence, match.start())
+            if party is None:
+                continue
+            statements.append((party, _head_noun(match.group(1))))
+        # "<party> grant(s) ... ownership of <work>".
+        for match in re.finditer(
+            r"\bgrants?\b([^.;]{0,40}?)\bownership of\b\s+(.+)$", sentence
+        ):
+            party = _nearest_party_before(match.group(1), len(match.group(1)))
+            if party is None:
+                continue
+            statements.append((party, _head_noun(match.group(2))))
+    return statements
+
+
+def _has_ownership_content(text: str) -> bool:
+    """True when ``text`` states ownership — a listed ownership
+    phrase or an ownership statement ("retain ownership",
+    "grants ... ownership" are statement shapes, not listed
+    phrases)."""
+    return _has(text, *_OWNERSHIP_PHRASES) or bool(_ownership_statements(text))
+
 
 def _rule_ip_ownership_01(ctx: _Ctx) -> Outcome:
     candidates: list[RuleCandidate] = []
@@ -2480,6 +2694,10 @@ def _rule_ip_ownership_01(ctx: _Ctx) -> Outcome:
             "background ip",
             "background intellectual property",
             "retains ownership",
+            # "keeps ownership" is the plain synonym the fresh
+            # corpus uses for the same pattern ("keeps ownership
+            # of its earlier templates", m3b-r1-supply-01-c08).
+            "keeps ownership",
         ):
             candidate = _make_candidate(
                 "m3b-ip_ownership-01",
@@ -2551,7 +2769,34 @@ def _rule_ip_ownership_02(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
+def _ownership_conflict(
+    first: list[tuple[str, str | None]], second: list[tuple[str, str | None]]
+) -> bool:
+    """True when two ownership-statement lists conflict: two
+    statements, different parties, the SAME work head noun.
+    A statement with an unextractable head (a pronoun work)
+    never conflicts — it cannot be compared."""
+    for party_a, head_a in first:
+        if head_a is None:
+            continue
+        for party_b, head_b in second:
+            if party_a != party_b and head_a == head_b:
+                return True
+    return False
+
+
 def _rule_ip_ownership_03(ctx: _Ctx) -> Outcome:
+    """Conflicting ownership (design §2.1 rule -03): two
+    ownership statements, different parties, the same work.
+    The old implementation counted parties named anywhere in
+    the clause, which reads a denial ("the Supplier has no right
+    in them") or a different work ("keeps ownership of its
+    earlier templates") as a second owner (docs/m3/14 §6.2,
+    P2-11/P2-13). The same-clause branch is STRICT — only a
+    statement conflict fires, with no party-count fallback. The
+    cross-clause branch falls back to the old test (ownership
+    phrase + party difference) when extraction fails on either
+    side, so unparseable statements still surface."""
     candidates: list[RuleCandidate] = []
     abstentions: list[RuleAbstention] = []
     ips = ctx.of_type("ip")
@@ -2562,12 +2807,12 @@ def _rule_ip_ownership_03(ctx: _Ctx) -> Outcome:
             abstentions.append(_abstain("m3b-ip_ownership-03", "ip_ownership", clause, reason))
             continue
         body = _operative_text(clause)
-        if not _has(body, *_OWNERSHIP_PHRASES):
+        if not _has_ownership_content(body):
             abstentions.append(_abstain("m3b-ip_ownership-03", "ip_ownership", clause, "A-02"))
             continue
-        parties = _parties_in(body)
-        if len(parties) >= 2:
-            # Same clause names both parties as owner.
+        statements = _ownership_statements(body)
+        if _ownership_conflict(statements, statements):
+            # Same clause states both parties own the same work.
             key = frozenset({clause.id})
             if key in emitted:
                 continue
@@ -2577,8 +2822,8 @@ def _rule_ip_ownership_03(ctx: _Ctx) -> Outcome:
                 "ip_ownership",
                 "high",
                 "ownership appears to name both parties",
-                "state an ownership pattern naming both parties for the same work",
-                "The same clause names both parties as owner of the created work.",
+                "state ownership statements naming both parties for the same work",
+                "The same clause states both parties own the same work.",
                 "conflicting ownership in one clause",
                 [ctx.evidence(clause)],
                 clause,
@@ -2586,14 +2831,27 @@ def _rule_ip_ownership_03(ctx: _Ctx) -> Outcome:
             if candidate is not None:
                 candidates.append(candidate)
             continue
+        parties = _parties_in(body)
         partner = None
         for other in ips:
             if ctx.ordinal_by_id[other.id] <= ctx.ordinal_by_id[clause.id]:
                 continue
             if _exclusion_reason(other, ctx, "ip_ownership") is not None:
                 continue
-            other_parties = _parties_in(_operative_text(other))
-            if _has(_operative_text(other), *_OWNERSHIP_PHRASES) and any(
+            other_body = _operative_text(other)
+            if not _has_ownership_content(other_body):
+                continue
+            other_statements = _ownership_statements(other_body)
+            if statements and other_statements:
+                if _ownership_conflict(statements, other_statements):
+                    partner = other
+                    break
+                continue
+            # Extraction failed on at least one side: fall back
+            # to the old test (ownership phrase + party
+            # difference) rather than dropping the pair silently.
+            other_parties = _parties_in(other_body)
+            if _has(other_body, *_OWNERSHIP_PHRASES) and any(
                 p not in parties for p in other_parties
             ):
                 partner = other
