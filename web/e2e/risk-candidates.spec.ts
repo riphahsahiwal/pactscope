@@ -15,11 +15,11 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  *
  * Grounded expectations (verified live 2026-11-20 via the API):
  * gold-nda.pdf segments to 15 clauses with classifier
- * `m2c-rules-1`; analyzing it returns a completed run with 12
- * candidates (all `confidentiality_survival`, medium/low), 14
+ * `m2c-rules-1`; analyzing it returns a completed run with 11
+ * candidates (all `confidentiality_survival`, medium/low), 15
  * abstentions, 0 rejected verification. Re-analysis returns the
  * SAME run id (idempotent). Re-segmentation stales the old
- * candidates (default findings list → 0, stale list → 12) and a
+ * candidates (default findings list → 0, stale list → 11) and a
  * re-analysis produces a NEW run id with NEW finding ids.
  * Unsegmented analyze is refused with 409 NOT_SEGMENTED and the
  * message "The document version has not been segmented."
@@ -154,7 +154,7 @@ async function diagnosticsRunId(page: Page): Promise<string> {
   // then run + outcomes), so wait for the run-metadata line before
   // reading the id — otherwise this races the async load.
   await expect(
-    section.getByText(/Rule set m3b-rules-1 · Classifier/),
+    section.getByText(/Rule set m3b-rules-2 · Classifier/),
   ).toBeVisible({ timeout: 15_000 });
   const text = (await section.textContent()) ?? "";
   const match = /Run ([0-9a-f-]{36})/.exec(text);
@@ -203,7 +203,7 @@ test.describe("risk candidates", () => {
     }
   });
 
-test("happy path: analyze gold NDA → 12 candidates with evidence + diagnostics, no decision controls", async ({
+test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics, no decision controls", async ({
   page,
 }) => {
   await signIn(page, EMAILS[0]);
@@ -230,10 +230,10 @@ test("happy path: analyze gold NDA → 12 candidates with evidence + diagnostics
   // Confirm step, then the run completes and the list refreshes.
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const items = section.locator("[data-finding-item]");
-  await expect(items).toHaveCount(12, { timeout: 30_000 });
+  await expect(items).toHaveCount(11, { timeout: 30_000 });
   // Every candidate shows its review priority as text, its rule,
   // and verified evidence.
   await expect(items.first()).toContainText("Review priority: medium");
@@ -248,10 +248,10 @@ test("happy path: analyze gold NDA → 12 candidates with evidence + diagnostics
   ).toBeVisible();
   // Diagnostics: counts with abstentions visible, run metadata.
   await expect(
-    section.getByText(/Candidates: 12 · Abstentions: 14 · Rejected verification: 0/),
+    section.getByText(/Candidates: 11 · Abstentions: 15 · Rejected verification: 0/),
   ).toBeVisible();
   await expect(
-    section.getByText(/Rule set m3b-rules-1 · Classifier m2c-rules-1 · Purpose evaluation/),
+    section.getByText(/Rule set m3b-rules-2 · Classifier m2c-rules-1 · Purpose evaluation/),
   ).toBeVisible();
   // Full disclaimer behind the toggle, marked PROVISIONAL, verbatim.
   await section
@@ -272,7 +272,7 @@ test("happy path: analyze gold NDA → 12 candidates with evidence + diagnostics
   ).toHaveCount(0);
 });
 
-test("idempotent re-run: analyzing again returns the same run, still 12 candidates", async ({
+test("idempotent re-run: analyzing again returns the same run, still 11 candidates", async ({
   page,
 }) => {
   await signIn(page, EMAILS[1]);
@@ -285,7 +285,7 @@ test("idempotent re-run: analyzing again returns the same run, still 12 candidat
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const firstRunId = await diagnosticsRunId(page);
   const firstIds = await findingIds(page, idsFromUrl(page.url()).contractId);
@@ -298,7 +298,7 @@ test("idempotent re-run: analyzing again returns the same run, still 12 candidat
   expect(await findingIds(page, idsFromUrl(page.url()).contractId)).toEqual(
     firstIds,
   );
-  await expect(section.locator("[data-finding-item]")).toHaveCount(12);
+  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
 });
 
 test("re-segmentation stales old candidates; re-analysis shows the new run's candidates", async ({
@@ -314,12 +314,12 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const { contractId } = idsFromUrl(page.url());
   const oldRunId = await diagnosticsRunId(page);
   const oldIds = await findingIds(page, contractId);
-  expect(oldIds).toHaveLength(12);
+  expect(oldIds).toHaveLength(11);
 
   // Re-segment (confirm the replacement): the panel remounts and
   // the current list is empty — the old candidates never reappear.
@@ -342,13 +342,13 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   // Re-analysis produces a new run with new candidate ids.
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   expect(await diagnosticsRunId(page)).not.toBe(oldRunId);
   const newIds = await findingIds(page, contractId);
-  expect(newIds).toHaveLength(12);
+  expect(newIds).toHaveLength(11);
   expect(newIds.filter((id) => oldIds.includes(id))).toHaveLength(0);
-  await expect(section.locator("[data-finding-item]")).toHaveCount(12);
+  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
 });
 
 test("NOT_SEGMENTED: button disabled before segmentation; a 409 surfaces its code, retry succeeds", async ({
@@ -402,10 +402,10 @@ test("NOT_SEGMENTED: button disabled before segmentation; a 409 surfaces its cod
   // Retry re-issues the request and succeeds against the real API.
   await section.getByRole("button", { name: "Retry analysis" }).click();
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   expect(attempts).toBe(2);
-  await expect(section.locator("[data-finding-item]")).toHaveCount(12);
+  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
   await page.unroute("**/api/v1/contracts/*/analyze");
 });
 
@@ -469,7 +469,7 @@ test("cross-tenant: another user's contract shows no candidates section", async 
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const viewerUrl = page.url();
 
@@ -502,9 +502,9 @@ test("no horizontal overflow at 390, 768, 1024, 1280 px, including with the conf
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 12 potential issues identified in run /),
+    section.getByText(/Analysis complete — 11 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(section.locator("[data-finding-item]")).toHaveCount(12);
+  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
 
   const viewerUrl = page.url();
   for (const width of [390, 768, 1024, 1280]) {

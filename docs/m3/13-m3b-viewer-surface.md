@@ -159,14 +159,23 @@ double-submit (disabled button + in-flight ref guard).
 | Playwright full suite, re-run | 28 passed / 3 failed (2026-11-20 01:15–01:24 UTC, `tmp/e2e-full-rerun.log`). All 7 `risk-candidates` tests pass; all 3 failures are pre-existing tests hitting the 30 s per-test timeout on `waitForLoadState("networkidle")` after a reload/goto — clause-panel test 1 (PDF list), clause-panel overflow test, upload-viewer overflow test. **No overflow assertion ever ran in any of the three** — every failure is a timeout while waiting for network idle, after slow upload + segmentation steps under VM contention (two VM replacements that night). A same-night diagnostic (temporary spec, deleted after use) proved the viewer page with this panel mounted reaches networkidle in 3.7 s on reload / 12 s on a cold goto, and the same goto+networkidle sequence passes in segment-action's overflow test (360 px) and in all 7 `risk-candidates` tests — so the panel is not keeping the network busy. The findings fetch count (5–12 hits per contract in the API log) is StrictMode double-mounting plus the tests' own reloads/gotos, not a refetch loop: `loadFindings` is a stable `useCallback` run once per mount. A targeted re-run of the 2 clause-panel tests at 01:26 UTC failed the same way (`tmp/e2e-flaky-rerun.log`) — consistent with the 30 s test budget being consumed by slow pre-steps, not with an assertion. Final targeted re-run of all 3 tests at 02:18 UTC (`tmp/e2e-flaky-rerun2.log`): **3 passed / 0 failed** (clause-panel PDF list 25.8 s, clause-panel overflow 23.9 s, upload-viewer overflow 27.5 s) — the flake determination is confirmed. Combined verdict: the full suite is effectively green (28 passed in the 01:15 full re-run + these 3 passing in isolation at 02:18, with no code change in between). |
 
 E2E ground truth (verified live 2026-11-20 against the local
-API before writing the spec): gold-nda.pdf → 15 clauses →
-analyze → completed run, 12 candidates (all
-`confidentiality_survival`, medium/low), 14 abstentions, 0
-rejected verification; re-analysis returns the same run id;
-re-segmentation → default list 0, stale list 12, re-analysis →
-new run id + 12 new finding ids; unsegmented analyze → 409
-`NOT_SEGMENTED` ("The document version has not been segmented.");
-cross-tenant findings → 404 `RESOURCE_NOT_FOUND`. No fixture in
+API before writing the spec; counts updated for M3-B-R1):
+gold-nda.pdf → 15 clauses → analyze → completed run, 11
+candidates (all `confidentiality_survival`, medium/low), 15
+abstentions, 0 rejected verification; re-analysis returns the
+same run id; re-segmentation → default list 0, stale list 11,
+re-analysis → new run id + 11 new finding ids; unsegmented
+analyze → 409 `NOT_SEGMENTED` ("The document version has not
+been segmented."); cross-tenant findings → 404
+`RESOURCE_NOT_FOUND`. M3-B-R1 moved the count 12 → 11 under
+`m3b-rules-2`: the removed candidate was a `CS-03` false positive
+on clause 3.2 — the old heading strip deleted "required by law"
+from the clause's own first line, so the exceptions-pattern check
+missed it; the title-only heading interface keeps that text and
+CS-03 now correctly abstains (A-02). Verified by running both
+rule versions over the same segmented gold-NDA rows (old 12
+candidates / 14 abstentions, new 11 / 15; the single difference
+is CS-03 on clause 3.2) — see the M3-B-R1 completion report. No fixture in
 the repo produces a natural zero-candidate run, so the E2E empty
 state intercepts the findings-list GET to return zero current
 candidates on a real segmented version (documented in the spec);
