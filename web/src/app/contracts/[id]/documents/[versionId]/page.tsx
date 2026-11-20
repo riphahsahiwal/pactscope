@@ -14,6 +14,7 @@ import {
 } from "@/components/clause-panel";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { SegmentAction } from "@/components/segment-action";
+import { SegmentationQualityWarning } from "@/components/segmentation-quality-warning";
 import { Button } from "@/components/ui/button";
 import {
   ApiError,
@@ -596,6 +597,11 @@ export default function DocumentViewerPage({
                     setActiveClause(null);
                     setSegmentationRefresh((n) => n + 1);
                   }}
+                />
+                <SegmentationQualityWarning
+                  key={`quality-${segmentationRefresh}`}
+                  token={token}
+                  versionId={version.id}
                 />
                 <ClausePanel
                   key={segmentationRefresh}
