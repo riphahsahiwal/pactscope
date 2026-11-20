@@ -466,3 +466,202 @@ keyword traps (5), overlaps (2), reason-code validity (1).
    check to live only in the gate, it may call
    `evaluate_rules` with the defaults and enforce versions
    itself — the engine's check is additive, not load-bearing.
+
+## 13. M3-B-R1 pattern-gap fixes — workstream C (2026-11-20)
+
+Rule-set version stays `m3b-rules-2`. Each fix below was
+developed red-green (a regression test failing on the pre-fix
+code first), measured on `m3b-eval-1` DEV and on the fresh
+`m3b-r1-eval-1` DEV after every group, and committed on
+`work/m3b-r1` in five parts. No gold label was changed, no
+threshold was moved. Full before/after numbers per group are in
+`docs/m3/17-m3b-r1-pattern-fixes.md` — including a disclosure
+(§17 §7) that the final full-suite run accidentally executed
+the two ungated m3b TEST tests; fresh TEST never ran, and
+nothing was tuned against TEST.
+Final DEV numbers: `m3b-eval-1` gold 66/4/2 (P 0.943, R 0.971),
+e2e 62/6/6 (P 0.912, R 0.912); `m3b-r1-eval-1` gold 78/0/0
+(P 1.000, R 1.000), e2e 62/5/16 (P 0.925, R 0.795 — the e2e
+FNs are upstream/segmentation, see §17).
+
+- **Group 1 — currency audit + "days'" possessive.** `_find_amounts`
+  recognises a curated set of 60 ISO 4217 codes (SGD, NZD, AUD
+  and majors; codes colliding with ordinary English words — ALL,
+  BOB, MAD, PEN, SOS, TOP, TRY, RON, GEL, COP, … — are excluded)
+  plus spelled names ("Singapore dollars") and symbols. The cap
+  fallback covers "Neither … shall exceed", "(must|may|shall
+  not) exceed", "no more than", "not (be) more than". Every
+  number+days+notice/duration pattern allows a possessive
+  apostrophe after the unit ("90 days' written notice").
+- **Group 8 — termination negation + holders (done second: Group 1
+  unmasked it).** TR-01/TR-02/TR-03 use negation-aware exit-right
+  detection (`_has_exit_right`: "shall have no right to end" is
+  a denial, not a right). TR-01 counts exit-right *holders*
+  (the party subject of an un-negated exit phrase), not all
+  parties named — the other party is routinely the notice
+  recipient. **Documented deviation from design §2.4 letter**
+  ("one party-name pattern present, the other absent"): the
+  corpora name the other party as recipient, which the letter
+  misreads as two-sided. NDA role names ("the disclosing party",
+  "the receiving party") join the party vocabulary. TR-03 gains
+  "shall pay" as a consequence phrase and drops negated-duty
+  spans ("no duty to refund") from its party window.
+- **Group 2 — LP-01 deadline forms + LP-02 "after posting".**
+  `_deadlines_in` gains hours (N/24 days) and months (N×30),
+  the notice-period form ("giving N days' written notice"),
+  the effectiveness form ("shall be effective / takes effect N
+  days after it is sent"), and the notice-within form ("a
+  notice … shall be given … within N days"); verb keys stay
+  distinct, and renewal opt-out deadlines are excluded.
+  **Documented deviations:** a "give notice" pair fires only
+  period-vs-effective — two notice-period forms are different
+  duties when their triggers differ (fresh franchise-01 c08
+  90 days vs c10 30 days is not a pair); and an effectiveness
+  period that agrees with a stated notice period is explained
+  by that route and pairs with none (fresh franchise-01 c23
+  effective 30 agrees with c10's 30). LP-02 recognises
+  "counts as received N days after posting".
+- **Group 3 — PT-01 timing + "levy".** `_TIMING_RES` gains
+  month-end timing ("within 14 days after the end of each
+  month") and remainder-of-period timing ("for the remainder of
+  the … Subscription Period"); "levy" joins the PT-01 fee list.
+- **Group 4 — PT-04 bare currency.** PT-04 compares currencies
+  from amounts *and* bare mentions ("invoiced in USD", "billed
+  in USD"), requiring at least one actual amount in the pair.
+  **Documented deviation from design §2.6 letter** ("states an
+  amount in a currency token"): gold treats a bare currency
+  mention as the second currency token.
+- **Group 5 — AR "notice of non-renewal".** Opt-out patterns C
+  ("notice of non-renewal … N days") and D ("N days … notice of
+  non-renewal") join A/B in `_OPT_OUT_RES`, used by AR-01/02/03
+  alike; "continue for successive periods" joins the
+  automatic-renewal phrases (same automatic extension as "shall
+  renew").
+- **Group 6 — CoC-01 consent adjacency + CoC-03 notice duty.**
+  CoC-01 uses `_has_assignment_restriction`: the adjacent
+  phrases, plus a prohibition-gated non-adjacent "consent"
+  ("Neither Party may assign … without the other Party's written
+  consent"), "only … with … consent" / "requires … consent" with
+  intervening words, and group-only assignment ("may assign …
+  to a company in the same group" with no general assignee). A
+  permission to assign "without the consent" with NO prohibition
+  marker is still unrestricted. CoC-03 gains "company in the
+  same group" / "in the same group" vocabulary and a
+  negation-aware notice duty (`_has_notice_duty`: notify, give
+  notice, inform, tell(s); "need not tell" is no duty).
+- **Group 7 — IS-02 reverse cross-reference (only).** IS-02
+  abstains when the *cap* clause cites the indemnity clause's
+  number ("The cap in this Clause 4.1 applies to the indemnity
+  in Clause 5.1"), not only when the indemnity cites the cap.
+  IS-03 is deliberately UNCHANGED — see §14.4.
+- **Group 9 — IP-03 statement comparison.** IP-03 compares
+  ownership *statements* (party + work head noun) instead of
+  parties named anywhere in the clause: a denial ("the Supplier
+  has no right in them") and a different work ("keeps ownership
+  of its earlier templates") are not second owners. The
+  same-clause branch is strict (no party-count fallback); the
+  cross-clause branch falls back to the old test only when
+  extraction fails on either side. "keeps ownership" joins
+  IP-01's pre-existing-material patterns (the plain synonym of
+  "retains ownership"). Residual limitation: the same head noun
+  for different deliverables (e.g. "packaging designs" vs
+  "product designs") still counts as a conflict.
+- **Group 10 — IS-01 (no code change).** The quoted wording "any
+  and all losses, howsoever arising" already matches the
+  broad-trigger vocabulary; DEV has no IS-01 false negative, so
+  no vocabulary change is derivable. A unit test proves the
+  wording fires.
+- **Group 11 — LP-03 guard (attempted, rejected).** The fresh
+  manifest annotates the LP-03 emissions on deadline clauses as
+  gold positives (upstream-error positives at e2e), so a guard
+  abstaining LP-03 on deadline clauses would create false
+  negatives. No guard was implemented.
+
+## 14. Disputed cases
+
+These are disagreements between the design, the gold
+annotations, or the two corpora — recorded, not resolved by
+code. No label was changed and no rule was bent to fit either
+side; resolution needs a D-10 reviewer or a founder ruling.
+
+### 14.1 CoC-02 — design vs gold scope (D-10)
+
+Design §2.11 rule -02: an `assignment` clause whose body
+contains a change-of-control pattern AND "no exit-right pattern
+for the other party ('may end', 'may terminate' + '30 days' /
+a notice pattern) in the same span or in a `termination` clause
+of the same version". The implementation follows the design's
+letter: a general termination clause in the same version
+containing "may end" counts as the exit right.
+
+Gold wants a CoC-*specific* exit — an exit right that answers
+the change of control itself. The two DEV cases
+(`m3b-service-01-c15`, `m3b-franchise-01-c16`: "If the
+Customer's/Franchisee's ownership changes, the Service
+Provider/Franchisor shall be told at once, but [it] shall have
+no right to end this Agreement because of the change") are gold
+CoC-02 positives, and TEST adds three more of the same shape.
+The implementation abstains on them because the version's
+general termination clause contains "may end" — so they are
+DEV gold FNs (2) and the rule is unchanged. This is a scope
+question (what "exit-right pattern for the other party" means),
+not a deviation: the design text and the gold author's
+position genuinely disagree, and only a D-10 reviewer or the
+founder can rule which reading governs.
+
+### 14.2 Evidence-shape convention — "checked" second span
+
+Design §2.7 (CS-01) and §2.3 (IS-02) say the evidence includes
+a second span that was checked ("+ the survival span if one
+exists and was checked"; IS-02 likewise). Gold annotates the
+primary clause alone. Under the binding SET-equal match, the
+extra span makes the key a false positive although the category
+and the primary clause are right (`docs/m3/14` §6.4).
+
+- CS-01 on (`m3b-supply-01-c12`, `m3b-supply-01-c18`); gold is
+  (`c12`) alone. Still an FP after R1 (the same gold annotation
+  is matched by CS-03 on (`c12`) as a TP).
+- IS-02 on (`m3b-saas-01-c05`, `m3b-saas-01-c06`); gold is
+  (`c06`) alone — RESOLVED by the R1 IS-02 fix (§13 Group 7),
+  which abstains the rule entirely when the cap clause
+  cross-references the indemnity.
+
+Numbers are reported as measured under the SET-equal rule, not
+adjusted. Whether the "checked" span belongs in evidence is a
+design/gold convention question for the coordinator.
+
+### 14.3 Suspected `governing_law-03` DEV gold omission
+
+`m3b-service-01` (c11 + c13): governing law "The courts of
+Singapore shall have exclusive jurisdiction"; dispute
+resolution "either Party may refer the dispute to arbitration
+in Hong Kong". The rule fires (forums differ). Gold carries no
+GL-03 annotation for this pair — yet the TEST split annotates
+the identical shape as GL-03 positives (Kuala Lumpur courts vs
+Hong Kong arbitration; Singapore courts vs Hong Kong
+arbitration, with the same permissive "may refer" wording).
+The DEV gold label looks like an omission (`docs/m3/14`
+§6.1.4). The label is NOT changed and the manifest is frozen;
+the FP stands in the numbers.
+
+### 14.4 IS-03 — the two corpora disagree on caps and conditions
+
+The M3-B corpus does NOT annotate IS-03 on a capped,
+third-party-only, notice-and-control indemnity
+(`m3b-service-01-c09`, `m3b-supply-01-c20`: "limited to SGD
+200,000 / SGD 50,000 under Clause 7.1", "provided the Customer
+tells the Supplier promptly and lets the Supplier control the
+defence"). The fresh corpus DOES annotate IS-03 on materially
+identical clauses (`m3b-r1-service-01-c10`, `m3b-r1-saas-01-c09`,
+`m3b-r1-distribution-01-c10`), with the note "The cap and
+conditions on the clause do not change the one-sidedness."
+Gold also annotates IS-03 on the same conditioned shape in
+`m3b-saas-01-c06` (r02).
+
+Any code change fixes one corpus and breaks the other: cap/limit
+awareness in IS-03 would remove 2 M3-B FPs and create 3 fresh
+FNs (plus break the `m3b-saas-01` TP). So IS-03 is unchanged in
+R1, and the 2 M3-B FPs stand. This is a gold-consistency
+question for the coordinator: either the M3-B annotations or the
+fresh annotations (or the rule's trigger) need a ruling before
+IS-03 can be "fixed" without trading corpora.

@@ -686,9 +686,7 @@ _MULTIWORD_CURRENCY_NAMES = {
     "us": "USD",
     "nz": "NZD",
 }
-_MULTIWORD_NAME_ALT = "|".join(
-    sorted(_MULTIWORD_CURRENCY_NAMES, key=len, reverse=True)
-)
+_MULTIWORD_NAME_ALT = "|".join(sorted(_MULTIWORD_CURRENCY_NAMES, key=len, reverse=True))
 _MULTIWORD_AMOUNT_RES = (
     re.compile(
         r"(" + _MULTIWORD_NAME_ALT + r")\s+dollars?\s*(\d+(?:,\d+)*(?:\.\d+)?)",
@@ -1155,9 +1153,7 @@ _OPT_OUT_RE_B = re.compile(
 #: number adjacent to "notice" plus a separate opt-out phrase,
 #: so neither shape matches them.
 _OPT_OUT_RE_C = re.compile(
-    r"\bnotice of non-renewal\b[^.;]{0,60}?"
-    + _NUMBER_TOKEN
-    + r"\s*(days?|months?)['\u2019]?\b",
+    r"\bnotice of non-renewal\b[^.;]{0,60}?" + _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\b",
     re.IGNORECASE,
 )
 _OPT_OUT_RE_D = re.compile(
@@ -1189,9 +1185,7 @@ def _opt_out_days(text: str) -> float | None:
 
 
 def _has_opt_out(text: str) -> bool:
-    return _opt_out_days(text) is not None or any(
-        pattern.search(text) for pattern in _OPT_OUT_RES
-    )
+    return _opt_out_days(text) is not None or any(pattern.search(text) for pattern in _OPT_OUT_RES)
 
 
 #: Survival/duration pattern (design §2.7): a number + years/
@@ -1693,9 +1687,7 @@ def _exit_phrase_matches(text: str) -> list[tuple[int, int, bool]]:
             # A trailing "no" belongs to the phrase itself ("shall
             # have no right to terminate" — the "no" precedes
             # "right to terminate", so it is not inside `before`).
-            negated = _has(before, *_EXIT_NEGATION_PHRASES) or bool(
-                re.search(r"\bno\s*$", before)
-            )
+            negated = _has(before, *_EXIT_NEGATION_PHRASES) or bool(re.search(r"\bno\s*$", before))
             matches.append((match.start(), match.end(), negated))
     return matches
 
@@ -1936,7 +1928,7 @@ _CURE_RES = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:remedy|cure|rectify)\b[^.;]{0,40}?" + _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\b",
+        r"\b(?:remedy|cure|rectify)\b[^.;]{0,40}?" + _NUMBER_TOKEN + r"\s*(days?|months?)[’]?\b",
         re.IGNORECASE,
     ),
 )
@@ -2658,9 +2650,7 @@ def _ownership_statements(text: str) -> list[tuple[str, str | None]]:
                 continue
             statements.append((party, _head_noun(match.group(1))))
         # "<party> grant(s) ... ownership of <work>".
-        for match in re.finditer(
-            r"\bgrants?\b([^.;]{0,40}?)\bownership of\b\s+(.+)$", sentence
-        ):
+        for match in re.finditer(r"\bgrants?\b([^.;]{0,40}?)\bownership of\b\s+(.+)$", sentence):
             party = _nearest_party_before(match.group(1), len(match.group(1)))
             if party is None:
                 continue
@@ -2990,7 +2980,8 @@ _DEADLINE_WITHIN_RE = re.compile(
 #: m3b-nda-01-r13, m3b-supply-01-r12 state the termination
 #: notice as "giving 30 days' written notice" in one clause).
 _DEADLINE_NOTICE_PERIOD_RE = re.compile(
-    r"\b(?:giving|give|gives|given)\s+" + _NUMBER_TOKEN
+    r"\b(?:giving|give|gives|given)\s+"
+    + _NUMBER_TOKEN
     + r"\s*(days?|months?)['\u2019]?\s+(?:written\s+)?notice\b",
     re.IGNORECASE,
 )
@@ -3015,8 +3006,7 @@ _DEADLINE_EFFECTIVE_RE = re.compile(
 #: ... shall be given in writing within 30 days" against c07
 #: "shall notify the Party in breach within 14 days").
 _DEADLINE_NOTICE_WITHIN_RE = re.compile(
-    r"\bnotice\b[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN
-    + r"\s*(days?|hours?|months?)['\u2019]?\b",
+    r"\bnotice\b[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN + r"\s*(days?|hours?|months?)['\u2019]?\b",
     re.IGNORECASE,
 )
 
@@ -3088,13 +3078,17 @@ def _deadlines_in(text: str) -> list[tuple[str, float, str]]:
         value = _parse_number_token(match.group(1))
         if value is None or _is_opt_out(match.start(), match.end()):
             continue
-        found.append(("give notice", _deadline_unit_days(value, match.group(2).lower()), "effective"))
+        found.append(
+            ("give notice", _deadline_unit_days(value, match.group(2).lower()), "effective")
+        )
 
     for match in _DEADLINE_NOTICE_WITHIN_RE.finditer(lowered):
         value = _parse_number_token(match.group(1))
         if value is None or _is_opt_out(match.start(), match.end()):
             continue
-        found.append(("notify", _deadline_unit_days(value, match.group(2).lower()), "notice-within"))
+        found.append(
+            ("notify", _deadline_unit_days(value, match.group(2).lower()), "notice-within")
+        )
 
     return found
 

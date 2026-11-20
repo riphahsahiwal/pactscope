@@ -334,7 +334,7 @@ POSITIVE_FIXTURES: dict[str, list[Any]] = {
 # ---------------------------------------------------------------------------
 
 
-def test_registry_counts_and_dormant_rules():
+def test_registry_counts_and_dormant_rules() -> None:
     """32 active + 2 dormant = 34 registry entries (design §2.2–
     §2.11 lists 33 rules; governing_law-01 is dormant, so 32 are
     active — the brief's "33 active" over-counts by one; see
@@ -354,7 +354,7 @@ def test_registry_counts_and_dormant_rules():
     assert len({d.rule_id for d in RULE_REGISTRY}) == len(RULE_REGISTRY)
 
 
-def test_registry_implementation_correspondence():
+def test_registry_implementation_correspondence() -> None:
     """Every active rule id has exactly one implementation; no
     implementation exists for a dormant rule."""
     active_ids = {d.rule_id for d in RULE_REGISTRY if d.status == "active"}
@@ -363,7 +363,7 @@ def test_registry_implementation_correspondence():
     assert not (set(_RULE_FUNCTIONS) & dormant_ids)
 
 
-def test_every_active_rule_is_reachable_by_a_positive_fixture():
+def test_every_active_rule_is_reachable_by_a_positive_fixture() -> None:
     """Each active rule fires at least once on its positive
     fixture (registry ↔ implementation ↔ test correspondence)."""
     assert set(POSITIVE_FIXTURES) == {d.rule_id for d in RULE_REGISTRY if d.status == "active"}
@@ -372,7 +372,7 @@ def test_every_active_rule_is_reachable_by_a_positive_fixture():
         assert rule_id in _rule_ids(result), f"{rule_id} did not fire on its fixture"
 
 
-def test_dormant_rules_never_fire():
+def test_dormant_rules_never_fire() -> None:
     """Inputs that would trigger the dormant rules if they
     existed produce no candidate with those rule ids."""
     # No governing_law clause at all (would trigger -01) and a
@@ -387,7 +387,7 @@ def test_dormant_rules_never_fire():
     assert "m3b-missing_provision-01" not in _rule_ids(result)
 
 
-def test_thresholds_recorded_in_registry():
+def test_thresholds_recorded_in_registry() -> None:
     assert OPT_OUT_DAYS == 30
     assert SURVIVAL_MONTHS == 12
     auto_02 = next(d for d in RULE_REGISTRY if d.rule_id == "m3b-auto_renewal-02")
@@ -401,7 +401,7 @@ def test_thresholds_recorded_in_registry():
 # ---------------------------------------------------------------------------
 
 
-def test_empty_pages_raises_value_error():
+def test_empty_pages_raises_value_error() -> None:
     with pytest.raises(ValueError):
         evaluate_rules(
             [_clause("payment", "The fee is USD 100.")],
@@ -411,7 +411,7 @@ def test_empty_pages_raises_value_error():
         )
 
 
-def test_empty_classifier_version_raises_value_error():
+def test_empty_classifier_version_raises_value_error() -> None:
     with pytest.raises(ValueError):
         evaluate_rules(
             [],
@@ -421,7 +421,7 @@ def test_empty_classifier_version_raises_value_error():
         )
 
 
-def test_unknown_classifier_version_raises_value_error():
+def test_unknown_classifier_version_raises_value_error() -> None:
     with pytest.raises(ValueError):
         evaluate_rules(
             [],
@@ -431,7 +431,7 @@ def test_unknown_classifier_version_raises_value_error():
         )
 
 
-def test_taxonomy_and_rubric_mismatch_raise_value_error():
+def test_taxonomy_and_rubric_mismatch_raise_value_error() -> None:
     with pytest.raises(ValueError):
         evaluate_rules(
             [],
@@ -450,7 +450,7 @@ def test_taxonomy_and_rubric_mismatch_raise_value_error():
         )
 
 
-def test_empty_clauses_yields_empty_evaluation():
+def test_empty_clauses_yields_empty_evaluation() -> None:
     result = _run([])
     assert result.candidates == ()
     assert result.abstentions == ()
@@ -461,7 +461,7 @@ def test_empty_clauses_yields_empty_evaluation():
 # ---------------------------------------------------------------------------
 
 
-def test_liability_cap_01_fires_and_negative():
+def test_liability_cap_01_fires_and_negative() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-liability_cap-01"])
     found = _candidates(result, "m3b-liability_cap-01")
     assert len(found) == 1
@@ -476,7 +476,7 @@ def test_liability_cap_01_fires_and_negative():
     assert "m3b-liability_cap-01" not in _rule_ids(result)
 
 
-def test_liability_cap_02_fires_and_negative():
+def test_liability_cap_02_fires_and_negative() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-liability_cap-02"])
     found = _candidates(result, "m3b-liability_cap-02")
     assert len(found) == 1
@@ -494,7 +494,7 @@ def test_liability_cap_02_fires_and_negative():
     assert "m3b-liability_cap-02" not in _rule_ids(result)
 
 
-def test_liability_cap_03_fires_and_negative_with_cross_reference():
+def test_liability_cap_03_fires_and_negative_with_cross_reference() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-liability_cap-03"])
     found = _candidates(result, "m3b-liability_cap-03")
     assert len(found) == 1
@@ -522,7 +522,7 @@ def test_liability_cap_03_fires_and_negative_with_cross_reference():
     assert "A-02" in _abstention_reasons(result, "m3b-liability_cap-03")
 
 
-def test_liability_cap_04_critical_three_spans():
+def test_liability_cap_04_critical_three_spans() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-liability_cap-04"])
     found = _candidates(result, "m3b-liability_cap-04")
     assert len(found) == 1
@@ -542,7 +542,7 @@ def test_liability_cap_04_critical_three_spans():
     assert "m3b-liability_cap-04" not in _rule_ids(result)
 
 
-def test_liability_cap_04_mixed_currency_abstains_a06():
+def test_liability_cap_04_mixed_currency_abstains_a06() -> None:
     result = _run(
         [
             _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
@@ -554,7 +554,7 @@ def test_liability_cap_04_mixed_currency_abstains_a06():
     assert "A-06" in _abstention_reasons(result, "m3b-liability_cap-04")
 
 
-def test_indemnity_scope_01_fires_and_negative_with_limit():
+def test_indemnity_scope_01_fires_and_negative_with_limit() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-indemnity_scope-01"])
     found = _candidates(result, "m3b-indemnity_scope-01")
     assert len(found) == 1 and found[0].severity == "high"
@@ -570,7 +570,7 @@ def test_indemnity_scope_01_fires_and_negative_with_limit():
     assert "m3b-indemnity_scope-01" not in _rule_ids(result)
 
 
-def test_indemnity_scope_02_fires_with_one_span_and_no_cap_clause():
+def test_indemnity_scope_02_fires_with_one_span_and_no_cap_clause() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-indemnity_scope-02"])
     found = _candidates(result, "m3b-indemnity_scope-02")
     assert len(found) == 1
@@ -587,7 +587,7 @@ def test_indemnity_scope_02_fires_with_one_span_and_no_cap_clause():
     assert len(found) == 1 and len(found[0].evidence) == 2
 
 
-def test_indemnity_scope_03_fires_and_negative_reciprocal():
+def test_indemnity_scope_03_fires_and_negative_reciprocal() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-indemnity_scope-03"])
     found = _candidates(result, "m3b-indemnity_scope-03")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -606,7 +606,7 @@ def test_indemnity_scope_03_fires_and_negative_reciprocal():
     assert "m3b-indemnity_scope-03" not in _rule_ids(result)
 
 
-def test_termination_rights_01_fires_and_negative_both_parties():
+def test_termination_rights_01_fires_and_negative_both_parties() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-termination_rights-01"])
     found = _candidates(result, "m3b-termination_rights-01")
     assert len(found) == 1 and found[0].severity == "high"
@@ -621,7 +621,7 @@ def test_termination_rights_01_fires_and_negative_both_parties():
     assert "m3b-termination_rights-01" not in _rule_ids(result)
 
 
-def test_termination_rights_02_fires_and_negative_with_notice():
+def test_termination_rights_02_fires_and_negative_with_notice() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-termination_rights-02"])
     found = _candidates(result, "m3b-termination_rights-02")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -636,7 +636,7 @@ def test_termination_rights_02_fires_and_negative_with_notice():
     assert "m3b-termination_rights-02" not in _rule_ids(result)
 
 
-def test_termination_rights_03_fires_and_negative():
+def test_termination_rights_03_fires_and_negative() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-termination_rights-03"])
     found = _candidates(result, "m3b-termination_rights-03")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -652,7 +652,7 @@ def test_termination_rights_03_fires_and_negative():
     assert "m3b-termination_rights-03" not in _rule_ids(result)
 
 
-def test_termination_rights_04_fires_and_negative_with_cure_period():
+def test_termination_rights_04_fires_and_negative_with_cure_period() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-termination_rights-04"])
     found = _candidates(result, "m3b-termination_rights-04")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -668,7 +668,7 @@ def test_termination_rights_04_fires_and_negative_with_cure_period():
     assert "m3b-termination_rights-04" not in _rule_ids(result)
 
 
-def test_auto_renewal_01_fires_and_negative_with_opt_out():
+def test_auto_renewal_01_fires_and_negative_with_opt_out() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-01"])
     found = _candidates(result, "m3b-auto_renewal-01")
     assert len(found) == 1 and found[0].severity == "high"
@@ -676,7 +676,7 @@ def test_auto_renewal_01_fires_and_negative_with_opt_out():
     assert "m3b-auto_renewal-01" not in _rule_ids(result)
 
 
-def test_auto_renewal_02_threshold_boundary():
+def test_auto_renewal_02_threshold_boundary() -> None:
     # 29 days fires; 30 days does not (boundary asserted exactly).
     result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-02"])
     found = _candidates(result, "m3b-auto_renewal-02")
@@ -705,7 +705,7 @@ def test_auto_renewal_02_threshold_boundary():
     assert len(_candidates(result, "m3b-auto_renewal-02")) == 1
 
 
-def test_auto_renewal_03_fires_and_negative_written_notice():
+def test_auto_renewal_03_fires_and_negative_written_notice() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-03"])
     found = _candidates(result, "m3b-auto_renewal-03")
     assert len(found) == 1 and found[0].severity == "low"
@@ -713,7 +713,7 @@ def test_auto_renewal_03_fires_and_negative_written_notice():
     assert "m3b-auto_renewal-03" not in _rule_ids(result)
 
 
-def test_payment_terms_01_fires_and_negative_with_timing():
+def test_payment_terms_01_fires_and_negative_with_timing() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-payment_terms-01"])
     found = _candidates(result, "m3b-payment_terms-01")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -727,7 +727,7 @@ def test_payment_terms_01_fires_and_negative_with_timing():
     assert "m3b-payment_terms-01" not in _rule_ids(result)
 
 
-def test_payment_terms_02_fires_and_negative_with_interest():
+def test_payment_terms_02_fires_and_negative_with_interest() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-payment_terms-02"])
     found = _candidates(result, "m3b-payment_terms-02")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -742,7 +742,7 @@ def test_payment_terms_02_fires_and_negative_with_interest():
     assert "m3b-payment_terms-02" not in _rule_ids(result)
 
 
-def test_payment_terms_03_fires_and_negative_with_limit():
+def test_payment_terms_03_fires_and_negative_with_limit() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-payment_terms-03"])
     found = _candidates(result, "m3b-payment_terms-03")
     assert len(found) == 1 and found[0].severity == "low"
@@ -758,7 +758,7 @@ def test_payment_terms_03_fires_and_negative_with_limit():
     assert "m3b-payment_terms-03" not in _rule_ids(result)
 
 
-def test_payment_terms_04_two_clauses_and_same_clause():
+def test_payment_terms_04_two_clauses_and_same_clause() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-payment_terms-04"])
     found = _candidates(result, "m3b-payment_terms-04")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -791,7 +791,7 @@ def test_payment_terms_04_two_clauses_and_same_clause():
     assert "m3b-payment_terms-04" not in _rule_ids(result)
 
 
-def test_confidentiality_survival_01_fires_and_negative_with_survival_clause():
+def test_confidentiality_survival_01_fires_and_negative_with_survival_clause() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-confidentiality_survival-01"])
     found = _candidates(result, "m3b-confidentiality_survival-01")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -811,7 +811,7 @@ def test_confidentiality_survival_01_fires_and_negative_with_survival_clause():
     assert "m3b-confidentiality_survival-01" not in _rule_ids(result)
 
 
-def test_confidentiality_survival_02_threshold_boundary():
+def test_confidentiality_survival_02_threshold_boundary() -> None:
     # 11 months fires; 12 months does not (boundary asserted exactly).
     result = _run(POSITIVE_FIXTURES["m3b-confidentiality_survival-02"])
     found = _candidates(result, "m3b-confidentiality_survival-02")
@@ -838,7 +838,7 @@ def test_confidentiality_survival_02_threshold_boundary():
     assert "m3b-confidentiality_survival-02" not in _rule_ids(result)
 
 
-def test_confidentiality_survival_03_fires_and_negative_with_exceptions():
+def test_confidentiality_survival_03_fires_and_negative_with_exceptions() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-confidentiality_survival-03"])
     found = _candidates(result, "m3b-confidentiality_survival-03")
     assert len(found) == 1 and found[0].severity == "low"
@@ -854,7 +854,7 @@ def test_confidentiality_survival_03_fires_and_negative_with_exceptions():
     assert "m3b-confidentiality_survival-03" not in _rule_ids(result)
 
 
-def test_ip_ownership_01_fires_and_negative_with_pre_existing():
+def test_ip_ownership_01_fires_and_negative_with_pre_existing() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-ip_ownership-01"])
     found = _candidates(result, "m3b-ip_ownership-01")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -870,7 +870,7 @@ def test_ip_ownership_01_fires_and_negative_with_pre_existing():
     assert "m3b-ip_ownership-01" not in _rule_ids(result)
 
 
-def test_ip_ownership_02_fires_and_negative_with_scope():
+def test_ip_ownership_02_fires_and_negative_with_scope() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-ip_ownership-02"])
     found = _candidates(result, "m3b-ip_ownership-02")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -886,7 +886,7 @@ def test_ip_ownership_02_fires_and_negative_with_scope():
     assert "m3b-ip_ownership-02" not in _rule_ids(result)
 
 
-def test_ip_ownership_03_fires_two_spans_and_same_clause():
+def test_ip_ownership_03_fires_two_spans_and_same_clause() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-ip_ownership-03"])
     found = _candidates(result, "m3b-ip_ownership-03")
     assert len(found) == 1 and found[0].severity == "high"
@@ -903,7 +903,7 @@ def test_ip_ownership_03_fires_two_spans_and_same_clause():
     assert len(found) == 1 and len(found[0].evidence) == 1
 
 
-def test_governing_law_02_fires_and_negative_with_forum():
+def test_governing_law_02_fires_and_negative_with_forum() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-governing_law-02"])
     found = _candidates(result, "m3b-governing_law-02")
     assert len(found) == 1 and found[0].severity == "low"
@@ -919,7 +919,7 @@ def test_governing_law_02_fires_and_negative_with_forum():
     assert "m3b-governing_law-02" not in _rule_ids(result)
 
 
-def test_governing_law_03_fires_and_negative_same_forum():
+def test_governing_law_03_fires_and_negative_same_forum() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-governing_law-03"])
     found = _candidates(result, "m3b-governing_law-03")
     assert len(found) == 1 and found[0].severity == "high"
@@ -940,7 +940,7 @@ def test_governing_law_03_fires_and_negative_same_forum():
     assert "m3b-governing_law-03" not in _rule_ids(result)
 
 
-def test_limitation_period_01_fires_on_inconsistent_deadlines():
+def test_limitation_period_01_fires_on_inconsistent_deadlines() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-limitation_period-01"])
     found = _candidates(result, "m3b-limitation_period-01")
     assert len(found) == 1 and found[0].severity == "high"
@@ -959,7 +959,7 @@ def test_limitation_period_01_fires_on_inconsistent_deadlines():
     assert "m3b-limitation_period-01" not in _rule_ids(result)
 
 
-def test_limitation_period_02_fires_and_negative():
+def test_limitation_period_02_fires_and_negative() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-limitation_period-02"])
     found = _candidates(result, "m3b-limitation_period-02")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -976,7 +976,7 @@ def test_limitation_period_02_fires_and_negative():
     assert "m3b-limitation_period-02" not in _rule_ids(result)
 
 
-def test_limitation_period_03_fires_and_negative_with_email():
+def test_limitation_period_03_fires_and_negative_with_email() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-limitation_period-03"])
     found = _candidates(result, "m3b-limitation_period-03")
     assert len(found) == 1 and found[0].severity == "low"
@@ -991,7 +991,7 @@ def test_limitation_period_03_fires_and_negative_with_email():
     assert "m3b-limitation_period-03" not in _rule_ids(result)
 
 
-def test_change_of_control_01_fires_and_negative_with_consent():
+def test_change_of_control_01_fires_and_negative_with_consent() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-change_of_control-01"])
     found = _candidates(result, "m3b-change_of_control-01")
     assert len(found) == 1 and found[0].severity == "high"
@@ -1006,7 +1006,7 @@ def test_change_of_control_01_fires_and_negative_with_consent():
     assert "m3b-change_of_control-01" not in _rule_ids(result)
 
 
-def test_change_of_control_02_fires_and_negative_with_exit_right():
+def test_change_of_control_02_fires_and_negative_with_exit_right() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-change_of_control-02"])
     found = _candidates(result, "m3b-change_of_control-02")
     assert len(found) == 1 and found[0].severity == "medium"
@@ -1026,7 +1026,7 @@ def test_change_of_control_02_fires_and_negative_with_exit_right():
     assert "m3b-change_of_control-02" not in _rule_ids(result)
 
 
-def test_change_of_control_03_fires_and_negative_with_notice_duty():
+def test_change_of_control_03_fires_and_negative_with_notice_duty() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-change_of_control-03"])
     found = _candidates(result, "m3b-change_of_control-03")
     assert len(found) == 1 and found[0].severity == "low"
@@ -1048,7 +1048,7 @@ def test_change_of_control_03_fires_and_negative_with_notice_duty():
 # ---------------------------------------------------------------------------
 
 
-def test_x01_other_clause_abstains():
+def test_x01_other_clause_abstains() -> None:
     """X-01 is observable through the label-agnostic
     limitation-01 rule: an `other` clause carrying a deadline
     pattern is read by that rule and excluded. Type-filtered
@@ -1079,7 +1079,7 @@ def test_x01_other_clause_abstains():
     assert len(_candidates(result, "m3b-liability_cap-01")) == 1
 
 
-def test_x02_low_confidence_abstains():
+def test_x02_low_confidence_abstains() -> None:
     clause = _clause(
         "liability_cap",
         "The Supplier's liability under this agreement is limited.",
@@ -1090,7 +1090,7 @@ def test_x02_low_confidence_abstains():
     assert "A-01/X-02" in _abstention_reasons(result, "m3b-liability_cap-01")
 
 
-def test_x03_medium_with_rival_abstains_and_medium_without_rival_fires():
+def test_x03_medium_with_rival_abstains_and_medium_without_rival_fires() -> None:
     clause = _clause(
         "liability_cap",
         "The Supplier's liability under this agreement is limited.",
@@ -1111,7 +1111,7 @@ def test_x03_medium_with_rival_abstains_and_medium_without_rival_fires():
     assert len(found) == 1 and found[0].source_confidence == "medium"
 
 
-def test_x03_medium_with_non_rival_secondary_fires():
+def test_x03_medium_with_non_rival_secondary_fires() -> None:
     # A secondary_candidate that is not another rule's primary
     # type is readable (design §3.3).
     clause = _clause(
@@ -1124,7 +1124,7 @@ def test_x03_medium_with_non_rival_secondary_fires():
     assert len(_candidates(result, "m3b-liability_cap-01")) == 1
 
 
-def test_x06_second_clause_excluded_abstains_combination():
+def test_x06_second_clause_excluded_abstains_combination() -> None:
     result = _run(
         [
             _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
@@ -1139,7 +1139,7 @@ def test_x06_second_clause_excluded_abstains_combination():
     assert "A-01/X-02" in _abstention_reasons(result, "m3b-liability_cap-03")
 
 
-def test_x07_parent_listing_abstains_and_subclause_reads():
+def test_x07_parent_listing_abstains_and_subclause_reads() -> None:
     parent = _clause(
         "liability_cap",
         "The Supplier's liability is limited as follows: (a) for direct losses; "
@@ -1166,7 +1166,7 @@ def test_x07_parent_listing_abstains_and_subclause_reads():
     ]
 
 
-def test_x08_unparseable_number_abstains():
+def test_x08_unparseable_number_abstains() -> None:
     result = _run(
         [
             _clause(
@@ -1181,7 +1181,7 @@ def test_x08_unparseable_number_abstains():
     assert "A-01/X-08" in _abstention_reasons(result, "m3b-liability_cap-04")
 
 
-def test_x09_failed_page_abstains():
+def test_x09_failed_page_abstains() -> None:
     clause = _clause(
         "liability_cap",
         "The Supplier's liability under this agreement is limited.",
@@ -1202,7 +1202,7 @@ def test_x09_failed_page_abstains():
 # ---------------------------------------------------------------------------
 
 
-def test_critical_never_single_span_via_make_candidate():
+def test_critical_never_single_span_via_make_candidate() -> None:
     """A-05: a critical assignment on one span is malformed and
     must abstain — enforced in candidate construction."""
     clause = _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000.")
@@ -1235,7 +1235,7 @@ def test_critical_never_single_span_via_make_candidate():
     assert two is None  # same span twice still counts as ONE
 
 
-def test_evidence_dedup_by_span():
+def test_evidence_dedup_by_span() -> None:
     from app.services.risk_rules import _Ctx
 
     clause = _clause("payment", "The fee is USD 1,000.")
@@ -1244,14 +1244,14 @@ def test_evidence_dedup_by_span():
     assert len(_dedup_evidence([span, span])) == 1
 
 
-def test_critical_candidates_always_have_two_or_more_spans():
+def test_critical_candidates_always_have_two_or_more_spans() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-liability_cap-04"])
     for candidate in result.candidates:
         if candidate.severity == "critical":
             assert len(candidate.evidence) >= 2
 
 
-def test_determinism_byte_identical_output():
+def test_determinism_byte_identical_output() -> None:
     clauses: list[Any] = []
     for _rule_id, fixture in POSITIVE_FIXTURES.items():
         clauses.extend(fixture)
@@ -1264,7 +1264,7 @@ def test_determinism_byte_identical_output():
     assert repr(reversed_result) == repr(first)
 
 
-def test_no_candidate_string_contains_forbidden_phrase():
+def test_no_candidate_string_contains_forbidden_phrase() -> None:
     clauses: list[Any] = []
     for fixture in POSITIVE_FIXTURES.values():
         clauses.extend(fixture)
@@ -1293,7 +1293,7 @@ def test_no_candidate_string_contains_forbidden_phrase():
         assert phrase in FORBIDDEN_PHRASES
 
 
-def test_evidence_is_the_whole_clause_span_never_trimmed():
+def test_evidence_is_the_whole_clause_span_never_trimmed() -> None:
     text = "  The fee for the Services is USD 1,000.  "
     clause = _clause("payment", text)
     result = _run([clause])
@@ -1304,7 +1304,7 @@ def test_evidence_is_the_whole_clause_span_never_trimmed():
     assert found[0].evidence[0].end_char == clause.end_char
 
 
-def test_heading_alone_never_fires():
+def test_heading_alone_never_fires() -> None:
     """Heading is a hint, body is the evidence: a clause whose
     heading names termination but whose body states no exit right
     fires no termination rule."""
@@ -1322,7 +1322,7 @@ def test_heading_alone_never_fires():
 # ---------------------------------------------------------------------------
 
 
-def test_trap_term_inside_termination_does_not_fire_term_rules():
+def test_trap_term_inside_termination_does_not_fire_term_rules() -> None:
     # "termination"/"terminate" contain "term" — no term-primary
     # rule exists, and the word must not create a renewal/term
     # signal on its own.
@@ -1334,7 +1334,7 @@ def test_trap_term_inside_termination_does_not_fire_term_rules():
     assert result.candidates == ()
 
 
-def test_trap_event_as_defined_term_does_not_fire():
+def test_trap_event_as_defined_term_does_not_fire() -> None:
     clause = _clause(
         "delivery",
         "The Supplier shall deliver the Event materials on the date stated.",
@@ -1343,7 +1343,7 @@ def test_trap_event_as_defined_term_does_not_fire():
     assert result.candidates == ()
 
 
-def test_trap_provider_as_party_name_does_not_fire_by_itself():
+def test_trap_provider_as_party_name_does_not_fire_by_itself() -> None:
     clause = _clause(
         "payment",
         "The Provider shall send an invoice to the Customer. The fee is USD 100, "
@@ -1353,7 +1353,7 @@ def test_trap_provider_as_party_name_does_not_fire_by_itself():
     assert result.candidates == ()
 
 
-def test_trap_continues_for_is_not_a_term_signal():
+def test_trap_continues_for_is_not_a_term_signal() -> None:
     clause = _clause(
         "term",
         "The Event continues for more than 60 days after the start date.",
@@ -1362,7 +1362,7 @@ def test_trap_continues_for_is_not_a_term_signal():
     assert result.candidates == ()
 
 
-def test_trap_licensed_software_does_not_fire_ip_rules():
+def test_trap_licensed_software_does_not_fire_ip_rules() -> None:
     clause = _clause(
         "ip",
         "The Licensed Software is made available under this agreement.",
@@ -1376,13 +1376,13 @@ def test_trap_licensed_software_does_not_fire_ip_rules():
 # ---------------------------------------------------------------------------
 
 
-def test_overlap_g01_both_rules_fire_on_uncapped_indemnity():
+def test_overlap_g01_both_rules_fire_on_uncapped_indemnity() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-liability_cap-03"])
     assert "m3b-liability_cap-03" in _rule_ids(result)
     assert "m3b-indemnity_scope-02" in _rule_ids(result)
 
 
-def test_overlap_g03_deadline_feeds_both_categories():
+def test_overlap_g03_deadline_feeds_both_categories() -> None:
     result = _run(POSITIVE_FIXTURES["m3b-limitation_period-01"])
     assert "m3b-limitation_period-01" in _rule_ids(result)
     # The same spans are deadline-bearing payment/termination
@@ -1390,7 +1390,7 @@ def test_overlap_g03_deadline_feeds_both_categories():
     assert result.candidates
 
 
-def test_abstention_reasons_are_known_codes():
+def test_abstention_reasons_are_known_codes() -> None:
     clauses: list[Any] = []
     for fixture in POSITIVE_FIXTURES.values():
         clauses.extend(fixture)
@@ -1441,7 +1441,7 @@ def test_abstention_reasons_are_known_codes():
 # ---------------------------------------------------------------------------
 
 
-def test_r1_currency_sgd_cap_recognised_lc01():
+def test_r1_currency_sgd_cap_recognised_lc01() -> None:
     """docs/m3/14 §6.1.3 — m3b-service-01-c08 (and TEST
     m3b-supply-02-c05): a stated SGD cap must count as a cap amount,
     so liability_cap-01 does not fire on it."""
@@ -1458,7 +1458,7 @@ def test_r1_currency_sgd_cap_recognised_lc01():
     assert _find_amounts("cap SGD 200,000") == [("SGD", 200000.0)]
 
 
-def test_r1_currency_nzd_aud_recognised():
+def test_r1_currency_nzd_aud_recognised() -> None:
     """Fresh corpus (m3b-r1-eval-1) currencies: NZD amounts and AUD
     bare mentions must be visible to the amount parser — the m3b
     corpus used SGD, the fresh corpus uses NZD + USD/AUD."""
@@ -1473,7 +1473,7 @@ def test_r1_currency_nzd_aud_recognised():
     assert _find_amounts("The Supplier shall try 500 samples.") == []
 
 
-def test_r1_cap_fallback_neither_shall_exceed():
+def test_r1_cap_fallback_neither_shall_exceed() -> None:
     """docs/m3/14 §6.1.3 — the fallback cap pattern needs "shall not
     exceed" while the text says "shall exceed" with "Neither"
     carrying the negation. A bare-number cap of that shape must
@@ -1489,7 +1489,7 @@ def test_r1_cap_fallback_neither_shall_exceed():
     assert "m3b-liability_cap-01" not in _rule_ids(result)
 
 
-def test_r1_lc04_critical_triple_fires_on_sgd():
+def test_r1_lc04_critical_triple_fires_on_sgd() -> None:
     """docs/m3/14 §6.2.3 — m3b-supply-01-r04: cap SGD 50,000 +
     uncapped indemnity + fees SGD 240,000/year. The critical triple
     abstained A-01/X-08 because SGD was invisible; it must fire."""
@@ -1497,8 +1497,7 @@ def test_r1_lc04_critical_triple_fires_on_sgd():
         [
             _clause(
                 "liability_cap",
-                "The Supplier's total liability under this Agreement shall not "
-                "exceed SGD 50,000.",
+                "The Supplier's total liability under this Agreement shall not exceed SGD 50,000.",
             ),
             _clause(
                 "indemnity",
@@ -1516,7 +1515,7 @@ def test_r1_lc04_critical_triple_fires_on_sgd():
     assert len(found[0].evidence) == 3
 
 
-def test_r1_days_possessive_tr02_notice_recognised():
+def test_r1_days_possessive_tr02_notice_recognised() -> None:
     """docs/m3/14 §6.1.2 — m3b-service-01-c04 / m3b-supply-01-c09 /
     m3b-franchise-01-c08 / m3b-distribution-01-c08 (and TEST
     m3b-franchise-02-c08): "90 days' written notice" must count as
@@ -1532,13 +1531,11 @@ def test_r1_days_possessive_tr02_notice_recognised():
     )
     assert "m3b-termination_rights-02" not in _rule_ids(result)
     # Control: an exit right with genuinely no notice still fires.
-    result = _run(
-        [_clause("termination", "Either Party may end this Agreement at any time.")]
-    )
+    result = _run([_clause("termination", "Either Party may end this Agreement at any time.")])
     assert "m3b-termination_rights-02" in _rule_ids(result)
 
 
-def test_r1_days_possessive_ar01_opt_out_recognised():
+def test_r1_days_possessive_ar01_opt_out_recognised() -> None:
     """docs/m3/14 §6.2.1 — m3b-service-01-c03: "gives at least 60
     days' written notice ... that it does not wish to renew" is a
     real opt-out, so auto_renewal-01 (no opt-out) and -02 (short
@@ -1558,7 +1555,7 @@ def test_r1_days_possessive_ar01_opt_out_recognised():
     assert "m3b-auto_renewal-02" not in _rule_ids(result)
 
 
-def test_r1_tr_negation_denied_exit_is_no_exit():
+def test_r1_tr_negation_denied_exit_is_no_exit() -> None:
     """docs/m3/16 §4 case 4 — m3b-service-01-c15: "the Service
     Provider shall have no right to end this Agreement because of
     the change" is an explicit DENIAL of an exit right. TR-01 and
@@ -1576,13 +1573,11 @@ def test_r1_tr_negation_denied_exit_is_no_exit():
     assert "m3b-termination_rights-01" not in _rule_ids(result)
     assert "m3b-termination_rights-02" not in _rule_ids(result)
     # Control: an un-negated exit right with no notice still fires TR-02.
-    result = _run(
-        [_clause("termination", "The Supplier may end this Agreement at any time.")]
-    )
+    result = _run([_clause("termination", "The Supplier may end this Agreement at any time.")])
     assert "m3b-termination_rights-02" in _rule_ids(result)
 
 
-def test_r1_tr01_one_sided_with_denial_and_recipient():
+def test_r1_tr01_one_sided_with_denial_and_recipient() -> None:
     """docs/m3/14 §6.2 — m3b-supply-01-r07 / m3b-distribution-01-r06:
     "The Supplier may end ... by giving 30 days' written notice.
     The Customer shall have no right to end ..." — only the
@@ -1613,7 +1608,7 @@ def test_r1_tr01_one_sided_with_denial_and_recipient():
     assert "m3b-termination_rights-01" not in _rule_ids(result)
 
 
-def test_r1_tr01_nda_role_names_are_parties():
+def test_r1_tr01_nda_role_names_are_parties() -> None:
     """docs/m3/14 §6.2 — m3b-nda-01-r04 (and fresh m3b-r1-nda-01-r04):
     "Only the Disclosing Party may end the Agreement; no exit right
     for the Receiving Party." The NDA role names are party names for
@@ -1631,7 +1626,7 @@ def test_r1_tr01_nda_role_names_are_parties():
     assert len(found) == 1
 
 
-def test_r1_tr03_shall_pay_consequence_and_negated_duty():
+def test_r1_tr03_shall_pay_consequence_and_negated_duty() -> None:
     """docs/m3/14 §6.2 — m3b-saas-01-r04: consequences name only the
     Customer's payment duty ("shall pay all subscription fees ..."),
     while the Provider's mention is a negated duty ("shall have no
@@ -1654,7 +1649,7 @@ def test_r1_tr03_shall_pay_consequence_and_negated_duty():
     assert len(found) == 1 and found[0].severity == "medium"
 
 
-def test_r1_lp01_hours_pair_fires():
+def test_r1_lp01_hours_pair_fires() -> None:
     """docs/m3/14 §6.2 — m3b-nda-01-r14 (and fresh m3b-r1-nda-01-r14,
     m3b-r1-saas-01-r08, m3b-r1-franchise-01-r14): the same notify
     duty stated as 72 hours in one clause and 48 hours in another
@@ -1677,7 +1672,7 @@ def test_r1_lp01_hours_pair_fires():
     assert len(found) == 1 and found[0].severity == "high"
 
 
-def test_r1_lp01_notice_period_vs_effectiveness_fires():
+def test_r1_lp01_notice_period_vs_effectiveness_fires() -> None:
     """docs/m3/14 §6.2 — m3b-nda-01-r13 / m3b-supply-01-r12 (and
     fresh m3b-r1-nda-01-r13): the termination notice period stated
     as "giving 30 days' written notice" in one clause and as
@@ -1718,7 +1713,7 @@ def test_r1_lp01_notice_period_vs_effectiveness_fires():
     assert len(_candidates(result, "m3b-limitation_period-01")) == 1
 
 
-def test_r1_lp01_notice_within_form_fires():
+def test_r1_lp01_notice_within_form_fires() -> None:
     """docs/m3/14 §6.2 — m3b-franchise-01-r13: "shall notify the
     Party in breach within 14 days" vs "A notice of breach ...
     shall be given in writing within 30 days after the breach is
@@ -1742,7 +1737,7 @@ def test_r1_lp01_notice_within_form_fires():
     assert len(found) == 1 and found[0].severity == "high"
 
 
-def test_r1_lp01_distinct_duties_do_not_pair():
+def test_r1_lp01_distinct_duties_do_not_pair() -> None:
     """docs/m3/11 §6 — verb keys stay distinct: a notify deadline
     (breach, 14 days) and a give-notice deadline (termination, 90
     days) are different duties, so LP-01 must not pair them
@@ -1765,7 +1760,7 @@ def test_r1_lp01_distinct_duties_do_not_pair():
     assert "m3b-limitation_period-01" not in _rule_ids(result)
 
 
-def test_r1_lp01_opt_out_deadline_excluded():
+def test_r1_lp01_opt_out_deadline_excluded() -> None:
     """docs/m3/14 §6.2 — a renewal opt-out notice deadline is a
     different duty from a termination notice deadline: "must give
     written notice of non-renewal at least 14 days before the end
@@ -1788,7 +1783,7 @@ def test_r1_lp01_opt_out_deadline_excluded():
     assert "m3b-limitation_period-01" not in _rule_ids(result)
 
 
-def test_r1_lp02_after_posting_deemed_fires():
+def test_r1_lp02_after_posting_deemed_fires() -> None:
     """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-r13: termination
     notice of 7 days against a notices clause that counts a notice
     as received "30 days after posting" — LP-02 must recognise
@@ -1812,7 +1807,7 @@ def test_r1_lp02_after_posting_deemed_fires():
     assert len(found) == 1 and found[0].severity == "medium"
 
 
-def test_r1_lp01_two_notice_periods_do_not_pair():
+def test_r1_lp01_two_notice_periods_do_not_pair() -> None:
     """docs/m3/14 §6.2 — fresh m3b-r1-franchise-01-c08/c10: two
     notice-period forms ("giving 90 days' written notice" at any
     time vs "giving 30 days' written notice" for late delivery)
@@ -1836,7 +1831,7 @@ def test_r1_lp01_two_notice_periods_do_not_pair():
     assert "m3b-limitation_period-01" not in _rule_ids(result)
 
 
-def test_r1_lp01_effective_explained_by_a_period_does_not_pair():
+def test_r1_lp01_effective_explained_by_a_period_does_not_pair() -> None:
     """docs/m3/14 §6.2 — fresh m3b-r1-franchise-01-c08/c10/c23: an
     effectiveness period that agrees with a stated notice period
     (takes effect 30 days; giving 30 days' written notice) is
@@ -1856,15 +1851,14 @@ def test_r1_lp01_effective_explained_by_a_period_does_not_pair():
             ),
             _clause(
                 "notices",
-                "A notice to end this agreement takes effect 30 days after "
-                "it is sent.",
+                "A notice to end this agreement takes effect 30 days after it is sent.",
             ),
         ]
     )
     assert "m3b-limitation_period-01" not in _rule_ids(result)
 
 
-def test_r1_pt01_month_end_timing_recognised():
+def test_r1_pt01_month_end_timing_recognised() -> None:
     """docs/m3/14 §6.1 — m3b-franchise-01-c03 (and fresh
     m3b-r1-saas-01-c06): "shall be paid within 14 days after the
     end of each month" IS a stated payment timing, so PT-01 must
@@ -1883,7 +1877,7 @@ def test_r1_pt01_month_end_timing_recognised():
     assert "m3b-payment_terms-01" not in _rule_ids(result)
 
 
-def test_r1_pt01_remainder_of_period_timing_recognised():
+def test_r1_pt01_remainder_of_period_timing_recognised() -> None:
     """docs/m3/16 §4 case 8 — m3b-saas-01-c08 (e2e): "shall pay all
     subscription fees for the remainder of the then-current
     Subscription Period" states the fees' period, so PT-01 must
@@ -1902,7 +1896,7 @@ def test_r1_pt01_remainder_of_period_timing_recognised():
     assert "m3b-payment_terms-01" not in _rule_ids(result)
 
 
-def test_r1_pt01_levy_is_a_fee():
+def test_r1_pt01_levy_is_a_fee() -> None:
     """docs/m3/14 §6.2 — m3b-franchise-01-r01 (and fresh
     m3b-r1-supply-01-r02, m3b-r1-franchise-01-r01): an advertising
     levy stated with no timing pattern is a PT-01 positive; "levy"
@@ -1934,7 +1928,7 @@ def test_r1_pt01_levy_is_a_fee():
     assert "m3b-payment_terms-01" not in _rule_ids(result)
 
 
-def test_r1_pt04_bare_currency_mention_fires():
+def test_r1_pt04_bare_currency_mention_fires() -> None:
     """docs/m3/14 §6.2 — m3b-service-01-r04 (and fresh
     m3b-r1-service-01-r04): fees stated as an SGD/NZD amount in
     one clause and expenses "invoiced in USD" / "billed in USD"
@@ -1978,7 +1972,7 @@ def test_r1_pt04_bare_currency_mention_fires():
     assert "m3b-payment_terms-04" not in _rule_ids(result)
 
 
-def test_r1_ar02_notice_of_non_renewal_fires():
+def test_r1_ar02_notice_of_non_renewal_fires() -> None:
     """docs/m3/14 §6.2 — m3b-service-01-r01 (and fresh
     m3b-r1-service-01-r01): "written notice of non-renewal at
     least 14 days before the end of the Term" is an opt-out with
@@ -2026,7 +2020,7 @@ def test_r1_ar02_notice_of_non_renewal_fires():
     assert "m3b-auto_renewal-01" not in _rule_ids(result)
 
 
-def test_r1_coc01_non_adjacent_consent_restriction():
+def test_r1_coc01_non_adjacent_consent_restriction() -> None:
     """docs/m3/14 §6.1 — m3b-service-01-c14 (and fresh
     m3b-r1-service-01-c14, m3b-r1-distribution-01-c18): "Neither
     Party may assign ... without the other Party's written
@@ -2074,7 +2068,7 @@ def test_r1_coc01_non_adjacent_consent_restriction():
     assert len(_candidates(result, "m3b-change_of_control-01")) == 1
 
 
-def test_r1_coc01_group_only_assignment_is_restricted():
+def test_r1_coc01_group_only_assignment_is_restricted() -> None:
     """docs/m3/14 §6.1 — m3b-franchise-01-c17: assignment permitted
     only to a company in the same group is a restricted assignment
     — CoC-01 must abstain."""
@@ -2092,7 +2086,7 @@ def test_r1_coc01_group_only_assignment_is_restricted():
     assert "m3b-change_of_control-01" not in _rule_ids(result)
 
 
-def test_r1_coc03_group_exception_notice_duty():
+def test_r1_coc03_group_exception_notice_duty() -> None:
     """docs/m3/14 §6.1 — m3b-supply-01-c15 (and fresh
     m3b-r1-supply-01-c13, m3b-r1-distribution-01-c17): a group-
     company exception with NO notice duty is a CoC-03 positive
@@ -2153,7 +2147,7 @@ def test_r1_coc03_group_exception_notice_duty():
     assert "m3b-change_of_control-03" not in _rule_ids(result)
 
 
-def test_r1_is02_cross_ref_in_cap_clause_abstains():
+def test_r1_is02_cross_ref_in_cap_clause_abstains() -> None:
     """docs/m3/14 §6.1 — m3b-saas-01-c05/c06: the liability-cap
     clause itself states the link ("The cap in this Clause 4.1
     applies to the indemnity in Clause 5.1"), so the indemnity
@@ -2202,7 +2196,7 @@ def test_r1_is02_cross_ref_in_cap_clause_abstains():
     assert len(found) == 1 and found[0].severity == "high"
 
 
-def test_r1_ip03_statements_not_party_count():
+def test_r1_ip03_statements_not_party_count() -> None:
     """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-c08: one ownership
     statement ("packing designs ... belong to the Customer") plus
     a different work ("keeps ownership of its earlier templates")
@@ -2253,7 +2247,7 @@ def test_r1_ip03_statements_not_party_count():
     assert len(found[0].evidence) == 1
 
 
-def test_r1_ip03_cross_clause_head_noun_conflict():
+def test_r1_ip03_cross_clause_head_noun_conflict() -> None:
     """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-r08: two clauses
     giving the SAME work ("delivery dockets") to different parties
     conflict; two clauses giving DIFFERENT works ("packing
@@ -2299,8 +2293,7 @@ def test_r1_ip03_cross_clause_head_noun_conflict():
         [
             _clause(
                 "ip",
-                "The Supplier grants the Customer ownership of the "
-                "maintenance reports.",
+                "The Supplier grants the Customer ownership of the maintenance reports.",
             ),
             _clause(
                 "ip",
@@ -2312,7 +2305,7 @@ def test_r1_ip03_cross_clause_head_noun_conflict():
     assert len(found) == 1 and found[0].severity == "high"
 
 
-def test_r1_ip01_keeps_ownership_is_pre_existing():
+def test_r1_ip01_keeps_ownership_is_pre_existing() -> None:
     """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-c08: "keeps
     ownership of its earlier templates" states the
     pre-existing-material pattern (as "retains ownership"
@@ -2331,7 +2324,7 @@ def test_r1_ip01_keeps_ownership_is_pre_existing():
     assert "m3b-ip_ownership-01" not in _rule_ids(result)
 
 
-def test_r1_is01_quoted_broad_trigger_fires():
+def test_r1_is01_quoted_broad_trigger_fires() -> None:
     """docs/m3/14 §6.2 (P2-12, documented limitation, no code
     change): the quoted wording "any and all losses, howsoever
     arising" ALREADY matches the broad-trigger vocabulary ("any
