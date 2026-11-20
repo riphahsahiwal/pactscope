@@ -1115,6 +1115,12 @@ _AUTO_RENEWAL_PHRASES = (
     "auto-renew",
     "will renew automatically",
     "automatically renew",
+    # "Shall continue for successive periods" states the same
+    # automatic extension as "shall renew" (docs/m3/14 §6.2:
+    # m3b-service-01-c02 "shall continue for successive periods
+    # of one year each unless ... notice of non-renewal").
+    "continue for successive periods",
+    "continues for successive periods",
 )
 
 #: Opt-out patterns (design §2.5): a number + days/months +
@@ -1141,12 +1147,35 @@ _OPT_OUT_RE_B = re.compile(
     re.IGNORECASE,
 )
 
+#: "Notice of non-renewal" shapes (docs/m3/14 §6.2:
+#: m3b-service-01-c02, fresh m3b-r1-service-01-c03): the number
+#: follows the phrase ("notice of non-renewal at least 14 days
+#: before the end of the Term") or precedes it ("give 14 days'
+#: written notice of non-renewal"). The A/B patterns need the
+#: number adjacent to "notice" plus a separate opt-out phrase,
+#: so neither shape matches them.
+_OPT_OUT_RE_C = re.compile(
+    r"\bnotice of non-renewal\b[^.;]{0,60}?"
+    + _NUMBER_TOKEN
+    + r"\s*(days?|months?)['\u2019]?\b",
+    re.IGNORECASE,
+)
+_OPT_OUT_RE_D = re.compile(
+    _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\s+(?:prior\s+)?(?:written\s+)?"
+    r"notice of non-renewal\b",
+    re.IGNORECASE,
+)
+
+#: Every opt-out pattern, used by _opt_out_days, _has_opt_out
+#: and m3b-auto_renewal-02 alike.
+_OPT_OUT_RES = (_OPT_OUT_RE_A, _OPT_OUT_RE_B, _OPT_OUT_RE_C, _OPT_OUT_RE_D)
+
 
 def _opt_out_days(text: str) -> float | None:
     """Opt-out notice in days, or None when no opt-out pattern
     is present. A present-but-unparseable number returns None
     and the caller abstains (A-01/X-08) rather than guessing."""
-    for pattern in (_OPT_OUT_RE_A, _OPT_OUT_RE_B):
+    for pattern in _OPT_OUT_RES:
         match = pattern.search(text)
         if match is None:
             continue
@@ -1160,8 +1189,8 @@ def _opt_out_days(text: str) -> float | None:
 
 
 def _has_opt_out(text: str) -> bool:
-    return _opt_out_days(text) is not None or bool(
-        _OPT_OUT_RE_A.search(text) or _OPT_OUT_RE_B.search(text)
+    return _opt_out_days(text) is not None or any(
+        pattern.search(text) for pattern in _OPT_OUT_RES
     )
 
 
@@ -1508,7 +1537,20 @@ def _rule_indemnity_scope_02(ctx: _Ctx) -> Outcome:
             if _exclusion_reason(cap, ctx, "indemnity_scope") is not None:
                 continue
             checked_cap = cap
-            if _cross_ref_to(body, cap.clause_number) or _has(body, "liability"):
+            cap_body = _operative_text(cap)
+            # The link may be stated in either direction: the
+            # indemnity clause citing the cap ("limited to SGD
+            # 50,000 under Clause 7.1"), or the cap clause citing
+            # the indemnity ("The cap in this Clause 4.1 applies
+            # to the indemnity in Clause 5.1" — docs/m3/14 §6.1,
+            # m3b-saas-01-c05/c06). A bare "indemnity" mention in
+            # the cap clause does NOT count — only a numbered
+            # cross-reference to this indemnity clause does.
+            if (
+                _cross_ref_to(body, cap.clause_number)
+                or _has(body, "liability")
+                or _cross_ref_to(cap_body, clause.clause_number)
+            ):
                 linked = True
                 break
         if linked:
@@ -1988,7 +2030,7 @@ def _rule_auto_renewal_02(ctx: _Ctx) -> Outcome:
         if not _has(body, *_AUTO_RENEWAL_PHRASES):
             abstentions.append(_abstain("m3b-auto_renewal-02", "auto_renewal", clause, "A-02"))
             continue
-        if not _OPT_OUT_RE_A.search(body) and not _OPT_OUT_RE_B.search(body):
+        if not any(pattern.search(body) for pattern in _OPT_OUT_RES):
             abstentions.append(_abstain("m3b-auto_renewal-02", "auto_renewal", clause, "A-02"))
             continue
         days = _opt_out_days(body)
@@ -3023,6 +3065,130 @@ _RESTRICTION_PHRASES = (
 )
 _COC_PHRASES = ("change of control", "change in control", "ownership changes", "taken over")
 
+#: Prohibition markers that gate a non-adjacent "consent"
+#: mention (docs/m3/14 §6.1: "without the other Party's written
+#: consent" is a restriction when the sentence prohibits the
+#: assignment — "Neither Party may assign ..."). Bare "without"
+#: is NOT a marker: "may do so without the consent" is a
+#: permission, and "without asking ... for consent" likewise.
+_COC_PROHIBITION_MARKERS = (
+    "neither",
+    "may not",
+    "shall not",
+    "must not",
+    "not assign",
+    "not transfer",
+    "no right to assign",
+    "no right to transfer",
+    "cannot assign",
+    "no party may",
+)
+
+#: Targets that make an assignment group-only.
+_COC_GROUP_TARGETS = (
+    "company in the same group",
+    "group company",
+    "affiliate",
+    "subsidiary",
+)
+
+#: Assignees that make an assignment general, not group-only.
+_COC_GENERAL_ASSIGNEES = (
+    "any other person",
+    "any person",
+    "anyone",
+    "any third party",
+)
+
+
+def _has_assignment_restriction(text: str) -> bool:
+    """True when ``text`` restricts assignment (design §2.11
+    rule -01: the clause states a restriction on assignment).
+    Beyond the adjacent phrases in :data:`_RESTRICTION_PHRASES`:
+    (a) a sentence that mentions "consent" with a prohibition
+    marker before it ("Neither Party may assign ... without the
+    other Party's written consent"); (b) "only ... with ...
+    consent" / "requires ... consent" with intervening words;
+    (c) a group-only assignment — some sentence assigns to a
+    group target and no sentence permits a general assignee
+    ("may assign ... to a company in the same group",
+    m3b-franchise-01-c17). A permission to assign "without the
+    consent" with no prohibition marker is NOT a restriction."""
+    lowered = _norm(text)
+    if _has(lowered, *_RESTRICTION_PHRASES):
+        return True
+    sentences = re.split(r"[.;]", lowered)
+    for sentence in sentences:
+        consent_at = sentence.find("consent")
+        if consent_at < 0:
+            continue
+        before = sentence[:consent_at]
+        if any(
+            re.search(r"\b" + re.escape(marker) + r"\b", before)
+            for marker in _COC_PROHIBITION_MARKERS
+        ):
+            return True
+        if re.search(r"\bonly\b", before) and re.search(r"\bwith\b", before):
+            return True
+        if re.search(r"\brequires?\b", before) or re.search(r"\brequired\b", before):
+            return True
+    general = any(
+        ("assign" in sentence or "transfer" in sentence)
+        and any(assignee in sentence for assignee in _COC_GENERAL_ASSIGNEES)
+        for sentence in sentences
+    )
+    if not general:
+        for sentence in sentences:
+            if ("assign" in sentence or "transfer" in sentence) and any(
+                target in sentence for target in _COC_GROUP_TARGETS
+            ):
+                return True
+    return False
+
+
+#: Notice-duty verbs for m3b-change_of_control-03: notify, give
+#: (written) notice, inform, tell(s). "Tells" is the corpora's
+#: wording ("if it tells the Provider at least 30 days before").
+_NOTICE_DUTY_RES = (
+    re.compile(r"\bnotif(?:y|ies|ied)\b", re.IGNORECASE),
+    re.compile(r"\bgiv(?:e|es|ing)\b[^.;]{0,40}?\bnotice\b", re.IGNORECASE),
+    re.compile(r"\binform\w*\b", re.IGNORECASE),
+    re.compile(r"\btell\w*\b", re.IGNORECASE),
+)
+
+#: Markers that negate a notice duty in the same sentence
+#: immediately before the verb ("need not tell", "no duty to
+#: notify" state NO duty).
+_NOTICE_NEGATIONS = (
+    "need not",
+    "does not need to",
+    "do not need to",
+    "not required to",
+    "is not required to",
+    "no duty to",
+    "no obligation to",
+    "without",
+    "needn't",
+    "shall not",
+    "must not",
+    "may not",
+    "not obliged to",
+)
+
+
+def _has_notice_duty(text: str) -> bool:
+    """True when ``text`` states a duty to notify/inform/tell
+    the other party — an un-negated notice-duty verb. A negated
+    verb ("need not tell the Supplier") is not a duty."""
+    lowered = _norm(text)
+    for pattern in _NOTICE_DUTY_RES:
+        for match in pattern.finditer(lowered):
+            before = lowered[max(0, match.start() - 40) : match.start()]
+            before = before.split(".")[-1].split(";")[-1]
+            if not any(negation in before for negation in _NOTICE_NEGATIONS):
+                return True
+    return False
+
 
 def _rule_change_of_control_01(ctx: _Ctx) -> Outcome:
     candidates: list[RuleCandidate] = []
@@ -3035,7 +3201,7 @@ def _rule_change_of_control_01(ctx: _Ctx) -> Outcome:
             )
             continue
         body = _operative_text(clause)
-        if not _has(body, *_RESTRICTION_PHRASES) and not _has(body, *_COC_PHRASES):
+        if not _has_assignment_restriction(body) and not _has(body, *_COC_PHRASES):
             candidate = _make_candidate(
                 "m3b-change_of_control-01",
                 "change_of_control",
@@ -3128,13 +3294,21 @@ def _rule_change_of_control_03(ctx: _Ctx) -> Outcome:
             )
             continue
         if not _has(
-            body, "group company", "affiliate", "subsidiary", "buyer", "purchaser", "successor"
+            body,
+            "group company",
+            "company in the same group",
+            "in the same group",
+            "affiliate",
+            "subsidiary",
+            "buyer",
+            "purchaser",
+            "successor",
         ):
             abstentions.append(
                 _abstain("m3b-change_of_control-03", "change_of_control", clause, "A-02")
             )
             continue
-        if not _has(body, "notify", "give notice", "inform"):
+        if not _has_notice_duty(body):
             candidate = _make_candidate(
                 "m3b-change_of_control-03",
                 "change_of_control",

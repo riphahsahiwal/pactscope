@@ -1976,3 +1976,227 @@ def test_r1_pt04_bare_currency_mention_fires():
         ]
     )
     assert "m3b-payment_terms-04" not in _rule_ids(result)
+
+
+def test_r1_ar02_notice_of_non_renewal_fires():
+    """docs/m3/14 §6.2 — m3b-service-01-r01 (and fresh
+    m3b-r1-service-01-r01): "written notice of non-renewal at
+    least 14 days before the end of the Term" is an opt-out with
+    a 14-day window, below the 30-day threshold — AR-02 must fire
+    and AR-01 must not."""
+    result = _run(
+        [
+            _clause(
+                "renewal",
+                "Upon expiry of the Term, this Agreement shall continue for "
+                "successive periods of one year each unless either Party gives "
+                "the other Party written notice of non-renewal at least 14 "
+                "days before the end of the Term.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-auto_renewal-02")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert "m3b-auto_renewal-01" not in _rule_ids(result)
+    # Symmetric shape: the number comes first.
+    result = _run(
+        [
+            _clause(
+                "renewal",
+                "This Agreement shall renew automatically for successive "
+                "periods of one year each unless either Party gives 14 days' "
+                "written notice of non-renewal before the end of the Term.",
+            )
+        ]
+    )
+    assert len(_candidates(result, "m3b-auto_renewal-02")) == 1
+    # Negative: a 60-day non-renewal notice clears the threshold.
+    result = _run(
+        [
+            _clause(
+                "renewal",
+                "This Agreement shall renew automatically for successive "
+                "periods of one year each unless either Party gives the other "
+                "Party written notice of non-renewal at least 60 days before "
+                "the end of the Term.",
+            )
+        ]
+    )
+    assert "m3b-auto_renewal-02" not in _rule_ids(result)
+    assert "m3b-auto_renewal-01" not in _rule_ids(result)
+
+
+def test_r1_coc01_non_adjacent_consent_restriction():
+    """docs/m3/14 §6.1 — m3b-service-01-c14 (and fresh
+    m3b-r1-service-01-c14, m3b-r1-distribution-01-c18): "Neither
+    Party may assign ... without the other Party's written
+    consent" states a restriction even though "without" and
+    "consent" are not adjacent — the prohibition ("Neither")
+    gates the consent mention. CoC-01 must abstain."""
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Neither Party may assign its rights or duties under this "
+                "Agreement to any other person without the other Party's "
+                "written consent.",
+            )
+        ]
+    )
+    assert "m3b-change_of_control-01" not in _rule_ids(result)
+    # Guard: permission to assign "without the consent" with NO
+    # prohibition marker is still unrestricted — CoC-01 must fire
+    # (m3b-nda-01-c14, fresh m3b-r1-nda-01-c14).
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Either Party may assign its rights and duties under this "
+                "Agreement to any other person, and may do so without the "
+                "consent of the other Party.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-change_of_control-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    # Guard: "without asking ... for consent" is permission, not
+    # a restriction (m3b-saas-01-c15).
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Each Party may assign its rights and duties under this "
+                "Agreement to any person without asking the other Party for "
+                "consent.",
+            )
+        ]
+    )
+    assert len(_candidates(result, "m3b-change_of_control-01")) == 1
+
+
+def test_r1_coc01_group_only_assignment_is_restricted():
+    """docs/m3/14 §6.1 — m3b-franchise-01-c17: assignment permitted
+    only to a company in the same group is a restricted assignment
+    — CoC-01 must abstain."""
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "The Franchisee may assign its rights under this Agreement "
+                "to a company in the same group, provided it tells the "
+                "Franchisor at least 30 days before the assignment takes "
+                "effect.",
+            )
+        ]
+    )
+    assert "m3b-change_of_control-01" not in _rule_ids(result)
+
+
+def test_r1_coc03_group_exception_notice_duty():
+    """docs/m3/14 §6.1 — m3b-supply-01-c15 (and fresh
+    m3b-r1-supply-01-c13, m3b-r1-distribution-01-c17): a group-
+    company exception with NO notice duty is a CoC-03 positive
+    ("company in the same group" is group vocabulary; "need not
+    tell" is a negated duty, not a duty)."""
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Neither Party may assign its rights or duties under this "
+                "Agreement without the other Party's written consent, except "
+                "that the Supplier may assign to a company in the same group.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-change_of_control-03")
+    assert len(found) == 1 and found[0].severity == "low"
+    assert "m3b-change_of_control-01" not in _rule_ids(result)
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Neither party may assign its rights under this agreement "
+                "without the other party's written consent, except that the "
+                "Customer may assign its rights to a company in the same "
+                "group, and need not tell the Supplier.",
+            )
+        ]
+    )
+    assert len(_candidates(result, "m3b-change_of_control-03")) == 1
+    # Negatives: a stated notice duty defeats CoC-03 — "tells"
+    # (fresh m3b-r1-saas-01-c18, m3b-r1-franchise-01-c22) and
+    # "gives ... written notice" (m3b-supply-01-c21) both count.
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Neither party may assign its rights under this agreement "
+                "without the other party's written consent, except that the "
+                "Customer may assign its rights to a company in the same "
+                "group if it tells the Provider at least 30 days before.",
+            )
+        ]
+    )
+    assert "m3b-change_of_control-03" not in _rule_ids(result)
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "Neither Party may assign its rights or duties under this "
+                "Agreement without the other Party's written consent, except "
+                "that the Supplier may assign to a company in the same group, "
+                "provided it gives the Customer 30 days' written notice "
+                "before the assignment.",
+            )
+        ]
+    )
+    assert "m3b-change_of_control-03" not in _rule_ids(result)
+
+
+def test_r1_is02_cross_ref_in_cap_clause_abstains():
+    """docs/m3/14 §6.1 — m3b-saas-01-c05/c06: the liability-cap
+    clause itself states the link ("The cap in this Clause 4.1
+    applies to the indemnity in Clause 5.1"), so the indemnity
+    IS capped by cross-reference and IS-02 must abstain — the
+    link may be stated in either clause."""
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "Neither Party's total liability under this Agreement shall "
+                "exceed SGD 120,000. The cap in this Clause 4.1 applies to "
+                "the indemnity in Clause 5.1.",
+                number="4.1",
+            ),
+            _clause(
+                "indemnity",
+                "The Provider shall indemnify the Customer against all "
+                "losses arising from a third-party claim that the Software "
+                "infringes that party's rights, provided the Customer tells "
+                "the Provider promptly and lets the Provider control the "
+                "defence.",
+                number="5.1",
+            ),
+        ]
+    )
+    assert "m3b-indemnity_scope-02" not in _rule_ids(result)
+    # Negative: no cross-reference in either direction — IS-02
+    # still fires (fresh m3b-r1-nda-01-r09 / m3b-r1-supply-01-r06
+    # shape: indemnity with no cap pattern and no link).
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "Neither party is liable for any loss under this agreement, "
+                "and neither party is liable for any loss of profits.",
+            ),
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against any and "
+                "all losses, howsoever arising, from the Customer's use of "
+                "the Products.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-indemnity_scope-02")
+    assert len(found) == 1 and found[0].severity == "high"
