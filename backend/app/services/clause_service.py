@@ -38,6 +38,16 @@ version, plus the previous clause count / classifier version and a
 ``resegmentation`` flag, so the event records the version change —
 M3-A coordinator integration, workstream C's enrichment proposal)
 — never clause text.
+
+M3-B re-segmentation invalidation (workstream D, docs/m3/04 §8,
+docs/m3/07 §7.2 founder override): EVERY re-segmentation — including
+a byte-identical one — marks all ``proposed`` risk findings on the
+version ``stale`` with reason ``RESEGMENTED``, in the SAME transaction
+as the re-segmentation (see ``risk_lifecycle.invalidate_findings_for_version``).
+The version row is locked with ``SELECT ... FOR UPDATE`` at the start
+of the transaction (docs/m2/01 §7): the same lock the analysis service
+takes, so segmentation and analysis serialize — whoever holds the lock
+first completes, the other waits, then sees the new state.
 """
 
 from uuid import UUID
@@ -48,9 +58,10 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import CurrentUser
 from app.core.errors import ApiError
 from app.database.tenant import set_tenant_context
-from app.models.tables import Clause
+from app.models.tables import Clause, DocumentVersion
 from app.repositories import audit as audit_repo
 from app.repositories import documents as documents_repo
+from app.services.risk_lifecycle import invalidate_findings_for_version
 from app.services.segmentation import (
     ACTIVE_CLASSIFIER_VERSION,
     SegmentedClause,
@@ -134,6 +145,16 @@ def segment_version(
         raise ApiError(500, "INTERNAL_ERROR", "An unexpected error occurred.") from exc
 
     try:
+        # M3-B (workstream D, docs/m2/01 §7): lock the version row
+        # for the whole transaction. The analysis service takes the
+        # SAME lock, so segmentation and analysis serialize: whoever
+        # holds the lock first completes, the other waits, then sees
+        # the new state. The lock is taken before the previous-count
+        # read and the DELETE, so no concurrent writer can change
+        # the clause set between the read and the delete.
+        db.execute(
+            select(DocumentVersion).where(DocumentVersion.id == version.id).with_for_update()
+        ).scalar_one()
         # M3-A (coordinator integration, workstream C's enrichment
         # proposal, docs/m3/04 §4): record what is being replaced
         # BEFORE the delete, so the audit event records the version
@@ -153,6 +174,27 @@ def segment_version(
         # order — a parent always precedes its children — so a flush
         # after each insert makes the parent id available.
         db.execute(delete(Clause).where(Clause.document_version_id == version.id))
+        # M3-B (workstream D, docs/m3/04 §8): invalidate the version's
+        # CURRENT findings in this same transaction, immediately after
+        # the DELETE. The invalidation matches on document_version_id,
+        # not on clause ids, so it works either before or after the
+        # delete — after is chosen so the findings go stale at the
+        # moment their clause rows disappear (their clause links null
+        # out via ON DELETE SET NULL in the same statement). Every
+        # re-segmentation stales every proposed finding, including a
+        # byte-identical one (founder override of design §7.2). If
+        # any later step fails, the rollback undoes the invalidation
+        # too — findings, clauses, and both audit events stay as
+        # they were. The count is captured here and recorded in the
+        # audit event by the function itself; the service needs no
+        # further use of it (the underscore prefix marks the binding
+        # as intentionally unused beyond the capture).
+        _invalidated_count = invalidate_findings_for_version(
+            db,
+            document_version_id=version.id,
+            actor_user_id=user.user_id,
+            organization_id=_organization_id(db, version.contract_id),
+        )
         inserted: list[Clause] = []
         ordinal_to_id: dict[int, UUID] = {}
         for clause in segmented:

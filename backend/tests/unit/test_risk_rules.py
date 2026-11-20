@@ -1,0 +1,1433 @@
+"""Unit tests for the deterministic risk-rules engine (M3-B,
+``m3b-rules-1``, ``backend/app/services/risk_rules.py``).
+
+Pure-function tests only: no database, no network, no I/O. All
+fixture text is synthetic, invented for these tests. Clauses are
+duck-typed ``SimpleNamespace`` fakes carrying exactly the
+attributes the engine reads (``id``, ``clause_type``,
+``classification_confidence``, ``secondary_candidate``,
+``text_content``, ``start_char``, ``end_char``, ``start_page``,
+``end_page``, ``parent_clause_id``, ``ordinal``, ``clause_number``,
+``heading``) — never ORM rows.
+"""
+
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from app.services.risk_rules import (
+    _RULE_FUNCTIONS,
+    FORBIDDEN_PHRASES,
+    OPT_OUT_DAYS,
+    RULE_REGISTRY,
+    RULE_SET_VERSION,
+    SURVIVAL_MONTHS,
+    _dedup_evidence,
+    _make_candidate,
+    contains_forbidden_phrase,
+    evaluate_rules,
+)
+
+DOC_VERSION = uuid.UUID("11111111-1111-4111-8111-111111111111")
+CLASSIFIER = "m2c-rules-1"
+
+_counter = [0]
+
+
+def _clause(
+    clause_type: str,
+    text: str,
+    *,
+    confidence: str = "high",
+    secondary: str | None = None,
+    parent_id: uuid.UUID | None = None,
+    number: str | None = None,
+    heading: str | None = None,
+    ordinal: int | None = None,
+    start_page: int = 1,
+    end_page: int = 1,
+) -> SimpleNamespace:
+    """One fake clause row. Offsets are distinct per clause; the
+    engine never verifies them against joined text (that is the
+    gate's §4.3 check)."""
+    _counter[0] += 1
+    index = _counter[0] if ordinal is None else ordinal
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        clause_type=clause_type,
+        classification_confidence=confidence,
+        secondary_candidate=secondary,
+        text_content=text,
+        start_char=index * 1000,
+        end_char=index * 1000 + len(text),
+        start_page=start_page,
+        end_page=end_page,
+        parent_clause_id=parent_id,
+        ordinal=index,
+        clause_number=number,
+        heading=heading,
+    )
+
+
+def _pages(*qualities: str) -> list[SimpleNamespace]:
+    if not qualities:
+        qualities = ("good",)
+    return [
+        SimpleNamespace(page_number=i + 1, extraction_quality=q) for i, q in enumerate(qualities)
+    ]
+
+
+def _run(clauses: list[Any], pages: list[Any] | None = None) -> Any:
+    return evaluate_rules(
+        clauses,
+        _pages() if pages is None else pages,
+        document_version_id=DOC_VERSION,
+        classifier_version=CLASSIFIER,
+    )
+
+
+def _rule_ids(result: Any) -> set[str]:
+    return {c.rule_id for c in result.candidates}
+
+
+def _candidates(result: Any, rule_id: str) -> list[Any]:
+    return [c for c in result.candidates if c.rule_id == rule_id]
+
+
+def _abstentions(result: Any, rule_id: str) -> list[Any]:
+    return [a for a in result.abstentions if a.rule_id == rule_id]
+
+
+def _abstention_reasons(result: Any, rule_id: str) -> set[str]:
+    return {a.reason for a in _abstentions(result, rule_id)}
+
+
+# ---------------------------------------------------------------------------
+# Positive fixtures: one firing input per active rule (used by the
+# registry reachability test and the per-rule tests below).
+# ---------------------------------------------------------------------------
+
+POSITIVE_FIXTURES: dict[str, list[Any]] = {
+    "m3b-liability_cap-01": [
+        _clause("liability_cap", "The Supplier's liability under this agreement is limited."),
+    ],
+    "m3b-liability_cap-02": [
+        _clause(
+            "liability_cap",
+            "The aggregate liability shall not exceed USD 10,000, except for losses "
+            "arising from the colour of the packaging.",
+        ),
+    ],
+    "m3b-liability_cap-03": [
+        _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
+        _clause(
+            "indemnity",
+            "The Supplier shall indemnify the Customer against all claims "
+            "arising from the Services.",
+        ),
+    ],
+    "m3b-liability_cap-04": [
+        _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
+        _clause(
+            "indemnity",
+            "The Supplier shall indemnify the Customer against all claims "
+            "arising from the Services.",
+        ),
+        _clause("payment", "The fee for the Services is USD 50,000."),
+    ],
+    "m3b-indemnity_scope-01": [
+        _clause(
+            "indemnity",
+            "The Supplier shall indemnify the Customer against any and all losses, "
+            "howsoever arising.",
+        ),
+    ],
+    "m3b-indemnity_scope-02": [
+        _clause(
+            "indemnity",
+            "The Supplier shall indemnify the Customer against claims arising from the Services.",
+        ),
+    ],
+    "m3b-indemnity_scope-03": [
+        _clause(
+            "indemnity",
+            "The Supplier shall indemnify the Customer against claims arising from the Services.",
+        ),
+    ],
+    "m3b-termination_rights-01": [
+        _clause(
+            "termination",
+            "The Supplier may terminate this agreement at any time by giving notice.",
+        ),
+    ],
+    "m3b-termination_rights-02": [
+        _clause(
+            "termination",
+            "Either party may terminate this agreement at any time.",
+        ),
+    ],
+    "m3b-termination_rights-03": [
+        _clause(
+            "termination",
+            "The Supplier may terminate this agreement. On termination the Customer "
+            "must pay the fee for work completed.",
+        ),
+    ],
+    "m3b-termination_rights-04": [
+        _clause(
+            "termination",
+            "Either party may terminate this agreement if the other party commits "
+            "a material breach of its obligations.",
+        ),
+    ],
+    "m3b-auto_renewal-01": [
+        _clause(
+            "renewal",
+            "This agreement renews automatically for a further period of one year.",
+        ),
+    ],
+    "m3b-auto_renewal-02": [
+        _clause(
+            "renewal",
+            "This agreement renews automatically for a further year. Either party may "
+            "opt out by giving 29 days written notice that it does not wish to renew.",
+        ),
+    ],
+    "m3b-auto_renewal-03": [
+        _clause(
+            "renewal",
+            "This agreement renews automatically for a further year. Either party may "
+            "opt out by giving 60 days notice that it does not wish to renew.",
+        ),
+    ],
+    "m3b-payment_terms-01": [
+        _clause("payment", "The fee for the Services is USD 1,000."),
+    ],
+    "m3b-payment_terms-02": [
+        _clause(
+            "payment",
+            "If the Customer is late in paying any amount, the Supplier may take "
+            "further steps as it sees fit.",
+        ),
+    ],
+    "m3b-payment_terms-03": [
+        _clause(
+            "payment",
+            "The Customer may set off any amount it claims is owed against the fees.",
+        ),
+    ],
+    "m3b-payment_terms-04": [
+        _clause(
+            "payment", "The fee is USD 1,000, payable within 30 days of receiving the invoice."
+        ),
+        _clause(
+            "payment",
+            "The additional charge is GBP 500, payable within 14 days of receiving the invoice.",
+        ),
+    ],
+    "m3b-confidentiality_survival-01": [
+        _clause(
+            "confidentiality",
+            "Each party shall keep the other party's confidential information secret.",
+        ),
+    ],
+    "m3b-confidentiality_survival-02": [
+        _clause(
+            "confidentiality",
+            "Confidential information shall be kept secret for 11 months after "
+            "this agreement ends.",
+        ),
+    ],
+    "m3b-confidentiality_survival-03": [
+        _clause(
+            "confidentiality",
+            "Each party shall keep the other party's confidential information secret "
+            "for 2 years after this agreement ends.",
+        ),
+    ],
+    "m3b-ip_ownership-01": [
+        _clause("ip", "All Project Results belong to the Customer."),
+    ],
+    "m3b-ip_ownership-02": [
+        _clause("ip", "The Supplier grants a licence to use the Project Results."),
+    ],
+    "m3b-ip_ownership-03": [
+        _clause("ip", "All Project Results belong to the Customer."),
+        _clause("ip", "All Project Results belong to the Supplier."),
+    ],
+    "m3b-governing_law-02": [
+        _clause(
+            "governing_law",
+            "This agreement is governed by the laws of England.",
+        ),
+    ],
+    "m3b-governing_law-03": [
+        _clause(
+            "governing_law",
+            "This agreement is governed by the laws of England. The courts of "
+            "London shall have exclusive jurisdiction.",
+        ),
+        _clause(
+            "dispute_resolution",
+            "Any dispute shall be referred to arbitration in Paris.",
+        ),
+    ],
+    "m3b-limitation_period-01": [
+        _clause(
+            "payment",
+            "The Customer must notify the Supplier within 14 days of any defect.",
+        ),
+        _clause(
+            "termination",
+            "The Supplier must notify the Customer within 30 days of any delay.",
+        ),
+    ],
+    "m3b-limitation_period-02": [
+        _clause(
+            "termination",
+            "Either party may terminate this agreement by giving 30 days written notice.",
+        ),
+        _clause(
+            "notices",
+            "A notice is deemed received 45 days after sending.",
+        ),
+    ],
+    "m3b-limitation_period-03": [
+        _clause(
+            "notices",
+            "Notices under this agreement must be given in a form the other party "
+            "can be expected to see.",
+        ),
+    ],
+    "m3b-change_of_control-01": [
+        _clause(
+            "assignment",
+            "The Supplier may assign this agreement to any person.",
+        ),
+    ],
+    "m3b-change_of_control-02": [
+        _clause(
+            "assignment",
+            "If there is a change of control of the Supplier, the agreement shall "
+            "continue and the Customer has no right to end it early.",
+        ),
+        _clause(
+            "termination",
+            "This agreement ends on the date stated in clause 1.",
+        ),
+    ],
+    "m3b-change_of_control-03": [
+        _clause(
+            "assignment",
+            "The Supplier may assign this agreement to a group company, except "
+            "where the buyer is outside the group.",
+        ),
+    ],
+}
+
+
+# ---------------------------------------------------------------------------
+# Registry / interface
+# ---------------------------------------------------------------------------
+
+
+def test_registry_counts_and_dormant_rules():
+    """32 active + 2 dormant = 34 registry entries (design §2.2–
+    §2.11 lists 33 rules; governing_law-01 is dormant, so 32 are
+    active — the brief's "33 active" over-counts by one; see
+    docs/m3/11 §1)."""
+    assert RULE_SET_VERSION == "m3b-rules-1"
+    active = [d for d in RULE_REGISTRY if d.status == "active"]
+    dormant = [d for d in RULE_REGISTRY if d.status == "dormant"]
+    assert len(active) == 32
+    assert len(dormant) == 2
+    assert len(RULE_REGISTRY) == 34
+    assert {d.rule_id for d in dormant} == {
+        "m3b-governing_law-01",
+        "m3b-missing_provision-01",
+    }
+    assert all(d.dormant_reason for d in dormant)
+    assert all(d.status == "active" for d in active)
+    assert len({d.rule_id for d in RULE_REGISTRY}) == len(RULE_REGISTRY)
+
+
+def test_registry_implementation_correspondence():
+    """Every active rule id has exactly one implementation; no
+    implementation exists for a dormant rule."""
+    active_ids = {d.rule_id for d in RULE_REGISTRY if d.status == "active"}
+    dormant_ids = {d.rule_id for d in RULE_REGISTRY if d.status == "dormant"}
+    assert set(_RULE_FUNCTIONS) == active_ids
+    assert not (set(_RULE_FUNCTIONS) & dormant_ids)
+
+
+def test_every_active_rule_is_reachable_by_a_positive_fixture():
+    """Each active rule fires at least once on its positive
+    fixture (registry ↔ implementation ↔ test correspondence)."""
+    assert set(POSITIVE_FIXTURES) == {d.rule_id for d in RULE_REGISTRY if d.status == "active"}
+    for rule_id, clauses in POSITIVE_FIXTURES.items():
+        result = _run(clauses)
+        assert rule_id in _rule_ids(result), f"{rule_id} did not fire on its fixture"
+
+
+def test_dormant_rules_never_fire():
+    """Inputs that would trigger the dormant rules if they
+    existed produce no candidate with those rule ids."""
+    # No governing_law clause at all (would trigger -01) and a
+    # version with no delivery clause at all (would trigger
+    # missing_provision-01 under any playbook).
+    clauses = [
+        _clause("payment", "The fee is USD 100, payable within 30 days of receiving the invoice."),
+        _clause("termination", "Either party may terminate by giving 30 days written notice."),
+    ]
+    result = _run(clauses)
+    assert "m3b-governing_law-01" not in _rule_ids(result)
+    assert "m3b-missing_provision-01" not in _rule_ids(result)
+
+
+def test_thresholds_recorded_in_registry():
+    assert OPT_OUT_DAYS == 30
+    assert SURVIVAL_MONTHS == 12
+    auto_02 = next(d for d in RULE_REGISTRY if d.rule_id == "m3b-auto_renewal-02")
+    assert dict(auto_02.thresholds) == {"opt_out_days": 30}
+    conf_02 = next(d for d in RULE_REGISTRY if d.rule_id == "m3b-confidentiality_survival-02")
+    assert dict(conf_02.thresholds) == {"survival_months": 12}
+
+
+# ---------------------------------------------------------------------------
+# Validation / fail-closed behaviour
+# ---------------------------------------------------------------------------
+
+
+def test_empty_pages_raises_value_error():
+    with pytest.raises(ValueError):
+        evaluate_rules(
+            [_clause("payment", "The fee is USD 100.")],
+            [],
+            document_version_id=DOC_VERSION,
+            classifier_version=CLASSIFIER,
+        )
+
+
+def test_empty_classifier_version_raises_value_error():
+    with pytest.raises(ValueError):
+        evaluate_rules(
+            [],
+            _pages(),
+            document_version_id=DOC_VERSION,
+            classifier_version="",
+        )
+
+
+def test_unknown_classifier_version_raises_value_error():
+    with pytest.raises(ValueError):
+        evaluate_rules(
+            [],
+            _pages(),
+            document_version_id=DOC_VERSION,
+            classifier_version="m9-rules-9",
+        )
+
+
+def test_taxonomy_and_rubric_mismatch_raise_value_error():
+    with pytest.raises(ValueError):
+        evaluate_rules(
+            [],
+            _pages(),
+            document_version_id=DOC_VERSION,
+            classifier_version=CLASSIFIER,
+            taxonomy_version="0.3",
+        )
+    with pytest.raises(ValueError):
+        evaluate_rules(
+            [],
+            _pages(),
+            document_version_id=DOC_VERSION,
+            classifier_version=CLASSIFIER,
+            rubric_version="0.2",
+        )
+
+
+def test_empty_clauses_yields_empty_evaluation():
+    result = _run([])
+    assert result.candidates == ()
+    assert result.abstentions == ()
+
+
+# ---------------------------------------------------------------------------
+# Per-rule positive / negative tests
+# ---------------------------------------------------------------------------
+
+
+def test_liability_cap_01_fires_and_negative():
+    result = _run(POSITIVE_FIXTURES["m3b-liability_cap-01"])
+    found = _candidates(result, "m3b-liability_cap-01")
+    assert len(found) == 1
+    assert found[0].severity == "medium"
+    assert len(found[0].evidence) == 1
+    assert found[0].evidence[0].quoted_text.startswith("The Supplier's liability")
+    assert found[0].source_confidence == "high"
+    # Negative: a cap amount is stated.
+    result = _run(
+        [_clause("liability_cap", "The aggregate liability shall not exceed USD 10,000.")]
+    )
+    assert "m3b-liability_cap-01" not in _rule_ids(result)
+
+
+def test_liability_cap_02_fires_and_negative():
+    result = _run(POSITIVE_FIXTURES["m3b-liability_cap-02"])
+    found = _candidates(result, "m3b-liability_cap-02")
+    assert len(found) == 1
+    assert found[0].severity == "low"
+    # Negative: the exclusion names a recognised category (fees).
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "The aggregate liability shall not exceed USD 10,000, except for fees "
+                "and wilful misconduct.",
+            )
+        ]
+    )
+    assert "m3b-liability_cap-02" not in _rule_ids(result)
+
+
+def test_liability_cap_03_fires_and_negative_with_cross_reference():
+    result = _run(POSITIVE_FIXTURES["m3b-liability_cap-03"])
+    found = _candidates(result, "m3b-liability_cap-03")
+    assert len(found) == 1
+    assert found[0].severity == "high"
+    assert len(found[0].evidence) == 2
+    # Negative: the cap clause cites the indemnity clause number.
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "The aggregate liability shall not exceed USD 10,000, including any "
+                "liability under clause 5 for indemnity.",
+            ),
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against all claims.",
+                number="5",
+            ),
+        ]
+    )
+    assert "m3b-liability_cap-03" not in _rule_ids(result)
+    # Negative: no indemnity clause exists at all -> A-02 abstention.
+    result = _run([_clause("liability_cap", "The aggregate liability shall not exceed USD 1.")])
+    assert "m3b-liability_cap-03" not in _rule_ids(result)
+    assert "A-02" in _abstention_reasons(result, "m3b-liability_cap-03")
+
+
+def test_liability_cap_04_critical_three_spans():
+    result = _run(POSITIVE_FIXTURES["m3b-liability_cap-04"])
+    found = _candidates(result, "m3b-liability_cap-04")
+    assert len(found) == 1
+    assert found[0].severity == "critical"
+    assert len(found[0].evidence) == 3
+    roles = [span.role for span in found[0].evidence]
+    assert roles[0] == "supporting_span"
+    assert roles[1:] == ["combination_span", "combination_span"]
+    # Negative: cap above the fees figure.
+    result = _run(
+        [
+            _clause("liability_cap", "The aggregate liability shall not exceed USD 90,000."),
+            _clause("indemnity", "The Supplier shall indemnify the Customer against claims."),
+            _clause("payment", "The fee for the Services is USD 50,000."),
+        ]
+    )
+    assert "m3b-liability_cap-04" not in _rule_ids(result)
+
+
+def test_liability_cap_04_mixed_currency_abstains_a06():
+    result = _run(
+        [
+            _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
+            _clause("indemnity", "The Supplier shall indemnify the Customer against claims."),
+            _clause("payment", "The fee for the Services is GBP 50,000."),
+        ]
+    )
+    assert "m3b-liability_cap-04" not in _rule_ids(result)
+    assert "A-06" in _abstention_reasons(result, "m3b-liability_cap-04")
+
+
+def test_indemnity_scope_01_fires_and_negative_with_limit():
+    result = _run(POSITIVE_FIXTURES["m3b-indemnity_scope-01"])
+    found = _candidates(result, "m3b-indemnity_scope-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    result = _run(
+        [
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against any and all losses, "
+                "howsoever arising, subject to a cap of USD 10,000.",
+            )
+        ]
+    )
+    assert "m3b-indemnity_scope-01" not in _rule_ids(result)
+
+
+def test_indemnity_scope_02_fires_with_one_span_and_no_cap_clause():
+    result = _run(POSITIVE_FIXTURES["m3b-indemnity_scope-02"])
+    found = _candidates(result, "m3b-indemnity_scope-02")
+    assert len(found) == 1
+    assert len(found[0].evidence) == 1  # no cap clause exists
+    assert "No liability cap clause exists" in found[0].explanation
+    # With a cap clause present and checked, the evidence is 2 spans.
+    result = _run(
+        [
+            _clause("indemnity", "The Supplier shall indemnify the Customer against claims."),
+            _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
+        ]
+    )
+    found = _candidates(result, "m3b-indemnity_scope-02")
+    assert len(found) == 1 and len(found[0].evidence) == 2
+
+
+def test_indemnity_scope_03_fires_and_negative_reciprocal():
+    result = _run(POSITIVE_FIXTURES["m3b-indemnity_scope-03"])
+    found = _candidates(result, "m3b-indemnity_scope-03")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against claims.",
+            ),
+            _clause(
+                "indemnity",
+                "The Customer shall indemnify the Supplier against claims.",
+            ),
+        ]
+    )
+    assert "m3b-indemnity_scope-03" not in _rule_ids(result)
+
+
+def test_termination_rights_01_fires_and_negative_both_parties():
+    result = _run(POSITIVE_FIXTURES["m3b-termination_rights-01"])
+    found = _candidates(result, "m3b-termination_rights-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "Either party may terminate this agreement at any time by giving notice.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-01" not in _rule_ids(result)
+
+
+def test_termination_rights_02_fires_and_negative_with_notice():
+    result = _run(POSITIVE_FIXTURES["m3b-termination_rights-02"])
+    found = _candidates(result, "m3b-termination_rights-02")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "Either party may terminate this agreement by giving 30 days written notice.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-02" not in _rule_ids(result)
+
+
+def test_termination_rights_03_fires_and_negative():
+    result = _run(POSITIVE_FIXTURES["m3b-termination_rights-03"])
+    found = _candidates(result, "m3b-termination_rights-03")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "Either party may terminate this agreement. On termination each party "
+                "must pay the other what is owed.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-03" not in _rule_ids(result)
+
+
+def test_termination_rights_04_fires_and_negative_with_cure_period():
+    result = _run(POSITIVE_FIXTURES["m3b-termination_rights-04"])
+    found = _candidates(result, "m3b-termination_rights-04")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "Either party may terminate if the other party commits a material breach "
+                "and fails to remedy it within 14 days.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-04" not in _rule_ids(result)
+
+
+def test_auto_renewal_01_fires_and_negative_with_opt_out():
+    result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-01"])
+    found = _candidates(result, "m3b-auto_renewal-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-02"])
+    assert "m3b-auto_renewal-01" not in _rule_ids(result)
+
+
+def test_auto_renewal_02_threshold_boundary():
+    # 29 days fires; 30 days does not (boundary asserted exactly).
+    result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-02"])
+    found = _candidates(result, "m3b-auto_renewal-02")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert "29" in found[0].explanation and "30" in found[0].explanation
+    result = _run(
+        [
+            _clause(
+                "renewal",
+                "This agreement renews automatically for a further year. Either party may "
+                "opt out by giving 30 days written notice that it does not wish to renew.",
+            )
+        ]
+    )
+    assert "m3b-auto_renewal-02" not in _rule_ids(result)
+    # The other word order also parses: number + notice before the phrase.
+    result = _run(
+        [
+            _clause(
+                "renewal",
+                "This agreement renews automatically. A party may give 14 days notice "
+                "if it does not wish to renew.",
+            )
+        ]
+    )
+    assert len(_candidates(result, "m3b-auto_renewal-02")) == 1
+
+
+def test_auto_renewal_03_fires_and_negative_written_notice():
+    result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-03"])
+    found = _candidates(result, "m3b-auto_renewal-03")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(POSITIVE_FIXTURES["m3b-auto_renewal-02"])  # 29 days written notice
+    assert "m3b-auto_renewal-03" not in _rule_ids(result)
+
+
+def test_payment_terms_01_fires_and_negative_with_timing():
+    result = _run(POSITIVE_FIXTURES["m3b-payment_terms-01"])
+    found = _candidates(result, "m3b-payment_terms-01")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "payment", "The fee is USD 1,000, payable within 30 days of receiving the invoice."
+            )
+        ]
+    )
+    assert "m3b-payment_terms-01" not in _rule_ids(result)
+
+
+def test_payment_terms_02_fires_and_negative_with_interest():
+    result = _run(POSITIVE_FIXTURES["m3b-payment_terms-02"])
+    found = _candidates(result, "m3b-payment_terms-02")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "If the Customer is late in paying any amount, interest shall be charged.",
+            )
+        ]
+    )
+    assert "m3b-payment_terms-02" not in _rule_ids(result)
+
+
+def test_payment_terms_03_fires_and_negative_with_limit():
+    result = _run(POSITIVE_FIXTURES["m3b-payment_terms-03"])
+    found = _candidates(result, "m3b-payment_terms-03")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "The Customer may set off any amount it claims is owed, up to the amount "
+                "of the fees, provided that it gives notice.",
+            )
+        ]
+    )
+    assert "m3b-payment_terms-03" not in _rule_ids(result)
+
+
+def test_payment_terms_04_two_clauses_and_same_clause():
+    result = _run(POSITIVE_FIXTURES["m3b-payment_terms-04"])
+    found = _candidates(result, "m3b-payment_terms-04")
+    assert len(found) == 1 and found[0].severity == "medium"
+    assert len(found[0].evidence) == 2
+    # Same clause stating two currencies: one span (deduped).
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "The fee is USD 1,000 and the additional charge is GBP 500, both payable "
+                "within 30 days of receiving the invoice.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-payment_terms-04")
+    assert len(found) == 1 and len(found[0].evidence) == 1
+    # Negative: a conversion pattern is stated.
+    result = _run(
+        [
+            _clause(
+                "payment", "The fee is USD 1,000, payable within 30 days of receiving the invoice."
+            ),
+            _clause(
+                "payment",
+                "The additional charge is GBP 500, converted at the exchange rate on the "
+                "invoice date.",
+            ),
+        ]
+    )
+    assert "m3b-payment_terms-04" not in _rule_ids(result)
+
+
+def test_confidentiality_survival_01_fires_and_negative_with_survival_clause():
+    result = _run(POSITIVE_FIXTURES["m3b-confidentiality_survival-01"])
+    found = _candidates(result, "m3b-confidentiality_survival-01")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "confidentiality",
+                "Each party shall keep the other party's confidential information secret.",
+                number="4",
+            ),
+            _clause(
+                "survival",
+                "The duties in clause 4 survive termination of this agreement.",
+            ),
+        ]
+    )
+    assert "m3b-confidentiality_survival-01" not in _rule_ids(result)
+
+
+def test_confidentiality_survival_02_threshold_boundary():
+    # 11 months fires; 12 months does not (boundary asserted exactly).
+    result = _run(POSITIVE_FIXTURES["m3b-confidentiality_survival-02"])
+    found = _candidates(result, "m3b-confidentiality_survival-02")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(
+        [
+            _clause(
+                "confidentiality",
+                "Confidential information shall be kept secret for 12 months after "
+                "this agreement ends.",
+            )
+        ]
+    )
+    assert "m3b-confidentiality_survival-02" not in _rule_ids(result)
+    result = _run(
+        [
+            _clause(
+                "confidentiality",
+                "Confidential information shall be kept secret for 2 years after "
+                "this agreement ends.",
+            )
+        ]
+    )
+    assert "m3b-confidentiality_survival-02" not in _rule_ids(result)
+
+
+def test_confidentiality_survival_03_fires_and_negative_with_exceptions():
+    result = _run(POSITIVE_FIXTURES["m3b-confidentiality_survival-03"])
+    found = _candidates(result, "m3b-confidentiality_survival-03")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(
+        [
+            _clause(
+                "confidentiality",
+                "Each party shall keep confidential information secret, except for "
+                "information that is already public.",
+            )
+        ]
+    )
+    assert "m3b-confidentiality_survival-03" not in _rule_ids(result)
+
+
+def test_ip_ownership_01_fires_and_negative_with_pre_existing():
+    result = _run(POSITIVE_FIXTURES["m3b-ip_ownership-01"])
+    found = _candidates(result, "m3b-ip_ownership-01")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All Project Results belong to the Customer. Each party retains ownership "
+                "of its pre-existing material.",
+            )
+        ]
+    )
+    assert "m3b-ip_ownership-01" not in _rule_ids(result)
+
+
+def test_ip_ownership_02_fires_and_negative_with_scope():
+    result = _run(POSITIVE_FIXTURES["m3b-ip_ownership-02"])
+    found = _candidates(result, "m3b-ip_ownership-02")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "The Supplier grants a licence to use the Project Results solely for "
+                "the Customer's own business.",
+            )
+        ]
+    )
+    assert "m3b-ip_ownership-02" not in _rule_ids(result)
+
+
+def test_ip_ownership_03_fires_two_spans_and_same_clause():
+    result = _run(POSITIVE_FIXTURES["m3b-ip_ownership-03"])
+    found = _candidates(result, "m3b-ip_ownership-03")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert len(found[0].evidence) == 2
+    result = _run(
+        [
+            _clause(
+                "ip",
+                "All Project Results belong to the Customer and belong to the Supplier.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-ip_ownership-03")
+    assert len(found) == 1 and len(found[0].evidence) == 1
+
+
+def test_governing_law_02_fires_and_negative_with_forum():
+    result = _run(POSITIVE_FIXTURES["m3b-governing_law-02"])
+    found = _candidates(result, "m3b-governing_law-02")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(
+        [
+            _clause(
+                "governing_law",
+                "This agreement is governed by the laws of England. The courts of "
+                "London shall have exclusive jurisdiction.",
+            )
+        ]
+    )
+    assert "m3b-governing_law-02" not in _rule_ids(result)
+
+
+def test_governing_law_03_fires_and_negative_same_forum():
+    result = _run(POSITIVE_FIXTURES["m3b-governing_law-03"])
+    found = _candidates(result, "m3b-governing_law-03")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert len(found[0].evidence) == 2
+    result = _run(
+        [
+            _clause(
+                "governing_law",
+                "This agreement is governed by the laws of England. The courts of "
+                "London shall have exclusive jurisdiction.",
+            ),
+            _clause(
+                "dispute_resolution",
+                "Any dispute shall be decided by the courts of London.",
+            ),
+        ]
+    )
+    assert "m3b-governing_law-03" not in _rule_ids(result)
+
+
+def test_limitation_period_01_fires_on_inconsistent_deadlines():
+    result = _run(POSITIVE_FIXTURES["m3b-limitation_period-01"])
+    found = _candidates(result, "m3b-limitation_period-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    assert len(found[0].evidence) == 2
+    # Same number twice: consistent, no candidate.
+    result = _run(
+        [
+            _clause(
+                "payment", "The Customer must notify the Supplier within 14 days of any defect."
+            ),
+            _clause(
+                "termination", "The Supplier must notify the Customer within 14 days of any delay."
+            ),
+        ]
+    )
+    assert "m3b-limitation_period-01" not in _rule_ids(result)
+
+
+def test_limitation_period_02_fires_and_negative():
+    result = _run(POSITIVE_FIXTURES["m3b-limitation_period-02"])
+    found = _candidates(result, "m3b-limitation_period-02")
+    assert len(found) == 1 and found[0].severity == "medium"
+    assert len(found[0].evidence) == 2
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "Either party may terminate this agreement by giving 30 days written notice.",
+            ),
+            _clause("notices", "A notice is deemed received 5 days after sending."),
+        ]
+    )
+    assert "m3b-limitation_period-02" not in _rule_ids(result)
+
+
+def test_limitation_period_03_fires_and_negative_with_email():
+    result = _run(POSITIVE_FIXTURES["m3b-limitation_period-03"])
+    found = _candidates(result, "m3b-limitation_period-03")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(
+        [
+            _clause(
+                "notices",
+                "Notices must be sent by email to the address stated in clause 2.",
+            )
+        ]
+    )
+    assert "m3b-limitation_period-03" not in _rule_ids(result)
+
+
+def test_change_of_control_01_fires_and_negative_with_consent():
+    result = _run(POSITIVE_FIXTURES["m3b-change_of_control-01"])
+    found = _candidates(result, "m3b-change_of_control-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "The Supplier may not assign this agreement without consent.",
+            )
+        ]
+    )
+    assert "m3b-change_of_control-01" not in _rule_ids(result)
+
+
+def test_change_of_control_02_fires_and_negative_with_exit_right():
+    result = _run(POSITIVE_FIXTURES["m3b-change_of_control-02"])
+    found = _candidates(result, "m3b-change_of_control-02")
+    assert len(found) == 1 and found[0].severity == "medium"
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "If there is a change of control of the Supplier, the Customer may "
+                "terminate this agreement by giving 30 days notice.",
+            ),
+            _clause(
+                "termination",
+                "The Customer may terminate this agreement by giving 30 days notice.",
+            ),
+        ]
+    )
+    assert "m3b-change_of_control-02" not in _rule_ids(result)
+
+
+def test_change_of_control_03_fires_and_negative_with_notice_duty():
+    result = _run(POSITIVE_FIXTURES["m3b-change_of_control-03"])
+    found = _candidates(result, "m3b-change_of_control-03")
+    assert len(found) == 1 and found[0].severity == "low"
+    result = _run(
+        [
+            _clause(
+                "assignment",
+                "The Supplier may assign this agreement to a group company, except "
+                "where the buyer is outside the group, and it must notify the "
+                "Customer before doing so.",
+            )
+        ]
+    )
+    assert "m3b-change_of_control-03" not in _rule_ids(result)
+
+
+# ---------------------------------------------------------------------------
+# Exclusions X-01–X-10 (design §3.2)
+# ---------------------------------------------------------------------------
+
+
+def test_x01_other_clause_abstains():
+    """X-01 is observable through the label-agnostic
+    limitation-01 rule: an `other` clause carrying a deadline
+    pattern is read by that rule and excluded. Type-filtered
+    rules never read an `other` clause at all, so they produce
+    no outcome for it (documented in docs/m3/11 §5)."""
+    other_clause = _clause(
+        "other",
+        "The Customer must notify the Supplier within 14 days of any defect.",
+    )
+    payment_clause = _clause(
+        "payment",
+        "The Supplier must notify the Customer within 30 days of any delay.",
+    )
+    result = _run([other_clause, payment_clause])
+    assert "m3b-limitation_period-01" not in _rule_ids(result)
+    x01 = [
+        a
+        for a in _abstentions(result, "m3b-limitation_period-01")
+        if a.clause_id == other_clause.id
+    ]
+    assert [a.reason for a in x01] == ["A-01/X-01"]
+    # The same text on a readable clause is not excluded.
+    clause = _clause(
+        "liability_cap",
+        "The Supplier's liability under this agreement is limited.",
+    )
+    result = _run([clause])
+    assert len(_candidates(result, "m3b-liability_cap-01")) == 1
+
+
+def test_x02_low_confidence_abstains():
+    clause = _clause(
+        "liability_cap",
+        "The Supplier's liability under this agreement is limited.",
+        confidence="low",
+    )
+    result = _run([clause])
+    assert "m3b-liability_cap-01" not in _rule_ids(result)
+    assert "A-01/X-02" in _abstention_reasons(result, "m3b-liability_cap-01")
+
+
+def test_x03_medium_with_rival_abstains_and_medium_without_rival_fires():
+    clause = _clause(
+        "liability_cap",
+        "The Supplier's liability under this agreement is limited.",
+        confidence="medium",
+        secondary="indemnity",
+    )
+    result = _run([clause])
+    assert "m3b-liability_cap-01" not in _rule_ids(result)
+    assert "A-01/X-03" in _abstention_reasons(result, "m3b-liability_cap-01")
+    # Medium with no rival may fire (design §3.3).
+    clause = _clause(
+        "liability_cap",
+        "The Supplier's liability under this agreement is limited.",
+        confidence="medium",
+    )
+    result = _run([clause])
+    found = _candidates(result, "m3b-liability_cap-01")
+    assert len(found) == 1 and found[0].source_confidence == "medium"
+
+
+def test_x03_medium_with_non_rival_secondary_fires():
+    # A secondary_candidate that is not another rule's primary
+    # type is readable (design §3.3).
+    clause = _clause(
+        "liability_cap",
+        "The Supplier's liability under this agreement is limited.",
+        confidence="medium",
+        secondary="warranties",
+    )
+    result = _run([clause])
+    assert len(_candidates(result, "m3b-liability_cap-01")) == 1
+
+
+def test_x06_second_clause_excluded_abstains_combination():
+    result = _run(
+        [
+            _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000."),
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against claims.",
+                confidence="low",
+            ),
+        ]
+    )
+    assert "m3b-liability_cap-03" not in _rule_ids(result)
+    assert "A-01/X-02" in _abstention_reasons(result, "m3b-liability_cap-03")
+
+
+def test_x07_parent_listing_abstains_and_subclause_reads():
+    parent = _clause(
+        "liability_cap",
+        "The Supplier's liability is limited as follows: (a) for direct losses; "
+        "(b) for indirect losses.",
+    )
+    child = _clause(
+        "liability_cap",
+        "The aggregate liability shall not exceed USD 10,000.",
+        parent_id=parent.id,
+    )
+    result = _run([parent, child])
+    # The parent abstains on X-07; the sub-clause row is read (it
+    # has a cap amount, so -01 does not fire on it either — the
+    # point is the parent produced an X-07 abstention, not a
+    # candidate).
+    parent_abstentions = [
+        a for a in _abstentions(result, "m3b-liability_cap-01") if a.clause_id == parent.id
+    ]
+    assert {a.reason for a in parent_abstentions} == {"A-01/X-07"}
+    assert not [
+        c
+        for c in _candidates(result, "m3b-liability_cap-01")
+        if c.evidence[0].clause_id == parent.id
+    ]
+
+
+def test_x08_unparseable_number_abstains():
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "The aggregate liability shall not exceed an amount stated in words only.",
+            ),
+            _clause("indemnity", "The Supplier shall indemnify the Customer against claims."),
+            _clause("payment", "The fee for the Services is USD 50,000."),
+        ]
+    )
+    assert "m3b-liability_cap-04" not in _rule_ids(result)
+    assert "A-01/X-08" in _abstention_reasons(result, "m3b-liability_cap-04")
+
+
+def test_x09_failed_page_abstains():
+    clause = _clause(
+        "liability_cap",
+        "The Supplier's liability under this agreement is limited.",
+    )
+    result = _run([clause], pages=_pages("failed"))
+    assert "m3b-liability_cap-01" not in _rule_ids(result)
+    assert "A-01/X-09" in _abstention_reasons(result, "m3b-liability_cap-01")
+    # A needs_ocr page abstains the same way.
+    result = _run([clause], pages=_pages("needs_ocr"))
+    assert "A-01/X-09" in _abstention_reasons(result, "m3b-liability_cap-01")
+    # A good page does not abstain.
+    result = _run([clause], pages=_pages("good"))
+    assert len(_candidates(result, "m3b-liability_cap-01")) == 1
+
+
+# ---------------------------------------------------------------------------
+# Critical / dedup invariants, determinism, cautious language
+# ---------------------------------------------------------------------------
+
+
+def test_critical_never_single_span_via_make_candidate():
+    """A-05: a critical assignment on one span is malformed and
+    must abstain — enforced in candidate construction."""
+    clause = _clause("liability_cap", "The aggregate liability shall not exceed USD 10,000.")
+    from app.services.risk_rules import _Ctx
+
+    ctx = _Ctx([clause], _pages())
+    single = _make_candidate(
+        "m3b-liability_cap-04",
+        "liability_cap",
+        "critical",
+        "liability cap appears low",
+        "state a cap below the fees figure",
+        "The cap is below the fees figure.",
+        "cap below fees",
+        [ctx.evidence(clause)],
+        clause,
+    )
+    assert single is None
+    two = _make_candidate(
+        "m3b-liability_cap-04",
+        "liability_cap",
+        "critical",
+        "liability cap appears low",
+        "state a cap below the fees figure",
+        "The cap is below the fees figure.",
+        "cap below fees",
+        [ctx.evidence(clause), ctx.evidence(clause)],
+        clause,
+    )
+    assert two is None  # same span twice still counts as ONE
+
+
+def test_evidence_dedup_by_span():
+    from app.services.risk_rules import _Ctx
+
+    clause = _clause("payment", "The fee is USD 1,000.")
+    ctx = _Ctx([clause], _pages())
+    span = ctx.evidence(clause)
+    assert len(_dedup_evidence([span, span])) == 1
+
+
+def test_critical_candidates_always_have_two_or_more_spans():
+    result = _run(POSITIVE_FIXTURES["m3b-liability_cap-04"])
+    for candidate in result.candidates:
+        if candidate.severity == "critical":
+            assert len(candidate.evidence) >= 2
+
+
+def test_determinism_byte_identical_output():
+    clauses: list[Any] = []
+    for _rule_id, fixture in POSITIVE_FIXTURES.items():
+        clauses.extend(fixture)
+    first = _run(clauses)
+    second = _run(clauses)
+    assert repr(first) == repr(second)
+    # Input order must not matter: shuffled (by ordinal) input
+    # gives the same sorted output.
+    reversed_result = _run(list(reversed(clauses)))
+    assert repr(reversed_result) == repr(first)
+
+
+def test_no_candidate_string_contains_forbidden_phrase():
+    clauses: list[Any] = []
+    for fixture in POSITIVE_FIXTURES.values():
+        clauses.extend(fixture)
+    result = _run(clauses)
+    assert result.candidates, "fixture set must produce candidates"
+    for candidate in result.candidates:
+        assert candidate.title.startswith("Potential issue: "), candidate.title
+        assert "Review priority: " in candidate.explanation, candidate.explanation
+        assert not contains_forbidden_phrase(candidate.title), candidate.title
+        assert not contains_forbidden_phrase(candidate.explanation), candidate.explanation
+        assert not contains_forbidden_phrase(candidate.severity_rationale)
+        assert candidate.detection_basis == "pattern"
+        assert candidate.interpretation_status == "provisional"
+        assert "No risks found" not in candidate.title + candidate.explanation
+    # The forbidden list itself is non-empty and covers the §10.5 list.
+    for phrase in (
+        "illegal",
+        "unlawful",
+        "void",
+        "unenforceable",
+        "non-compliant",
+        "compliant",
+        "legally safe",
+        "breach of the law",
+    ):
+        assert phrase in FORBIDDEN_PHRASES
+
+
+def test_evidence_is_the_whole_clause_span_never_trimmed():
+    text = "  The fee for the Services is USD 1,000.  "
+    clause = _clause("payment", text)
+    result = _run([clause])
+    found = _candidates(result, "m3b-payment_terms-01")
+    assert len(found) == 1
+    assert found[0].evidence[0].quoted_text == text
+    assert found[0].evidence[0].start_char == clause.start_char
+    assert found[0].evidence[0].end_char == clause.end_char
+
+
+def test_heading_alone_never_fires():
+    """Heading is a hint, body is the evidence: a clause whose
+    heading names termination but whose body states no exit right
+    fires no termination rule."""
+    clause = _clause(
+        "termination",
+        "Termination\nThis clause records the date the agreement was signed.",
+        heading="Termination",
+    )
+    result = _run([clause])
+    assert not [c for c in result.candidates if c.category == "termination_rights"]
+
+
+# ---------------------------------------------------------------------------
+# Keyword-trap discipline (design §2.1)
+# ---------------------------------------------------------------------------
+
+
+def test_trap_term_inside_termination_does_not_fire_term_rules():
+    # "termination"/"terminate" contain "term" — no term-primary
+    # rule exists, and the word must not create a renewal/term
+    # signal on its own.
+    clause = _clause(
+        "term",
+        "The term of this agreement is one year. Termination requires notice.",
+    )
+    result = _run([clause])
+    assert result.candidates == ()
+
+
+def test_trap_event_as_defined_term_does_not_fire():
+    clause = _clause(
+        "delivery",
+        "The Supplier shall deliver the Event materials on the date stated.",
+    )
+    result = _run([clause])
+    assert result.candidates == ()
+
+
+def test_trap_provider_as_party_name_does_not_fire_by_itself():
+    clause = _clause(
+        "payment",
+        "The Provider shall send an invoice to the Customer. The fee is USD 100, "
+        "payable within 30 days of receiving the invoice.",
+    )
+    result = _run([clause])
+    assert result.candidates == ()
+
+
+def test_trap_continues_for_is_not_a_term_signal():
+    clause = _clause(
+        "term",
+        "The Event continues for more than 60 days after the start date.",
+    )
+    result = _run([clause])
+    assert result.candidates == ()
+
+
+def test_trap_licensed_software_does_not_fire_ip_rules():
+    clause = _clause(
+        "ip",
+        "The Licensed Software is made available under this agreement.",
+    )
+    result = _run([clause])
+    assert "m3b-ip_ownership-02" not in _rule_ids(result)
+
+
+# ---------------------------------------------------------------------------
+# Overlap (design §1.5 G-01): both rules fire, double-fire measurable
+# ---------------------------------------------------------------------------
+
+
+def test_overlap_g01_both_rules_fire_on_uncapped_indemnity():
+    result = _run(POSITIVE_FIXTURES["m3b-liability_cap-03"])
+    assert "m3b-liability_cap-03" in _rule_ids(result)
+    assert "m3b-indemnity_scope-02" in _rule_ids(result)
+
+
+def test_overlap_g03_deadline_feeds_both_categories():
+    result = _run(POSITIVE_FIXTURES["m3b-limitation_period-01"])
+    assert "m3b-limitation_period-01" in _rule_ids(result)
+    # The same spans are deadline-bearing payment/termination
+    # text; the double-feed is measurable, not hidden.
+    assert result.candidates
+
+
+def test_abstention_reasons_are_known_codes():
+    clauses: list[Any] = []
+    for fixture in POSITIVE_FIXTURES.values():
+        clauses.extend(fixture)
+    result = _run(clauses)
+    known = {
+        "A-01/X-01",
+        "A-01/X-02",
+        "A-01/X-03",
+        "A-01/X-07",
+        "A-01/X-08",
+        "A-01/X-09",
+        "A-02",
+        "A-03",
+        "A-04",
+        "A-05",
+        "A-06",
+        "A-07",
+    }
+    for abstention in result.abstentions:
+        assert abstention.reason in known, abstention.reason
+    for candidate in result.candidates:
+        assert candidate.severity in (
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "informational",
+            "unrated",
+        )
+        assert candidate.category in {
+            "liability_cap",
+            "indemnity_scope",
+            "termination_rights",
+            "auto_renewal",
+            "payment_terms",
+            "confidentiality_survival",
+            "ip_ownership",
+            "governing_law",
+            "limitation_period",
+            "change_of_control",
+        }

@@ -160,6 +160,26 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `created_by UUID FK -> auth.users.id`
 - `created_at TIMESTAMPTZ NOT NULL`
 
+**Implemented in M3-B (migration 009, 2026-11-20; full detail in
+`docs/m3/10-m3b-schema.md`):** `id`, `document_version_id` (ON DELETE
+CASCADE), `contract_id` (ON DELETE CASCADE), `status` (DEFAULT
+`'queued'`), `error_code`, `model_manifest` (content enforced by the
+service layer — rule/classifier/taxonomy/rubric/verifier versions,
+document + page-text hashes, run purpose, D-10 record, playbook
+choice; see design §8.1.6), `input_fingerprint` TEXT NOT NULL (the
+deterministic fingerprint of the run inputs; partial unique index on
+`(document_version_id, input_fingerprint) WHERE status =
+'completed'` — two completed runs with identical inputs cannot both
+exist, a failed run may be retried), `created_at`, `completed_at`.
+**Not implemented:** `pipeline_version`, `configuration`,
+`started_at`, `created_by` — pipeline identity lives in
+`model_manifest` and the actor is recorded in audit events. RLS
+enabled; SELECT/INSERT/DELETE plus the narrow UPDATE policy for
+status transitions only (USING `status IN ('queued','running')` +
+membership, WITH CHECK `status IN ('running','completed','failed',
+'cancelled')`); grants to `pactscope_app`. Indexes
+`(document_version_id, created_at)` + the partial unique index.
+
 ### `clause_relationships`
 
 - `id UUID PK`
@@ -190,6 +210,37 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `review_status TEXT CHECK IN ('unreviewed','accepted','rejected','edited','uncertain')`
 - `created_at TIMESTAMPTZ NOT NULL`
 
+**Implemented in M3-B (migration 009, 2026-11-20; full detail in
+`docs/m3/10-m3b-schema.md`):** all of the above plus the design §8.1.1
+additive columns — `document_version_id` UUID NOT NULL FK (ON DELETE
+CASCADE), `rule_id` / `rule_version` / `taxonomy_version` /
+`rubric_version` / `classifier_version` TEXT NOT NULL,
+`severity_rationale` TEXT NOT NULL, `candidate_status` TEXT NOT NULL
+DEFAULT `'proposed'` (CHECK in `proposed`/`verified`/`rejected`/
+`uncertain`/`stale`/`invalidated` — the last three states except
+`proposed` are unreachable in M3-B, forward compatibility with M5),
+`invalidation_reason` TEXT NULL (CHECK in `RESEGMENTED`/
+`BOUNDARY_CHANGED`/`CLASSIFIER_VERSION_CHANGED`/`CLAUSE_REMOVED`/
+`CLAUSE_RETYPE`, set iff `candidate_status = 'stale'` by table
+CHECK), `evidence_verification_status` TEXT NOT NULL DEFAULT
+`'verified'` (CHECK in `verified`/`failed`/`needs_review` — a
+persisted candidate is always `'verified'` at persistence).
+**Deviations from this proposal recorded:** `confidence` is a TEXT
+label (`high`/`medium`/`low`), NOT NULL, DEFINED as the primary
+source clause's `classification_confidence` at run time — a
+deterministic uncertainty label, never a probability (same
+deviation as `clauses`, migration 007). FK delete behaviour:
+run/contract/version CASCADE; `primary_clause_id` ON DELETE SET
+NULL (re-segmentation nulls the link; the finding survives as stale
+history). No DB unique constraint on candidates (duplicate handling
+is a service-layer rule the DB cannot express — see `docs/m3/10`
+§4). RLS enabled; SELECT/INSERT/DELETE plus the narrow UPDATE
+policy for the invalidation path only (USING `candidate_status =
+'proposed'` + membership, WITH CHECK `candidate_status IN
+('stale','invalidated')` + the stale/reason tie); grants to
+`pactscope_app`. Indexes `(analysis_run_id, severity, review_status)`,
+`(contract_id, candidate_status)`, `(rule_id, rule_version)`.
+
 ### `evidence_spans`
 
 - `id UUID PK`
@@ -202,12 +253,60 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `verification_status TEXT CHECK IN ('verified','failed','needs_review')`
 - `created_at TIMESTAMPTZ NOT NULL`
 
+**Implemented in M3-B (migration 009, 2026-11-20; full detail in
+`docs/m3/10-m3b-schema.md`):** all of the above plus the design §8.1.2
+additive columns — `end_page` INTEGER NOT NULL (both pages are 1 for
+DOCX, diverging from design §4.1's "NULL for DOCX"),
+`verifier_version` TEXT NOT NULL, `verified_at` TIMESTAMPTZ NOT NULL,
+`reconstruction_hash` CHAR(64) NULL, `rule_id` TEXT NULL.
+**Deviations from this proposal recorded:** `start_char` /
+`end_char` are NOT NULL (a span always names its offsets); CHECKs
+`page_number > 0`, `end_page >= page_number`, `start_char >= 0`,
+`end_char > start_char` (mirroring migration 007); `source_kind`
+NOT NULL DEFAULT `'clause_span'` with a CHECK in (`clause_span`,
+`extracted_text`, `reviewer_annotation`) — the first is the M3-B
+value, the other two are this proposal's vocabulary, retained as
+allowed values. FK delete behaviour: version CASCADE; `clause_id`
+ON DELETE SET NULL (re-segmentation nulls the link; the span keeps
+its offsets + quoted text as the historical record). RLS enabled;
+SELECT/INSERT/DELETE (no UPDATE — spans are immutable); grants to
+`pactscope_app`. Index `(document_version_id, clause_id)`.
+
 ### `finding_evidence`
 
 - `finding_id UUID FK -> risk_findings.id NOT NULL`
 - `evidence_span_id UUID FK -> evidence_spans.id NOT NULL`
 - `evidence_role TEXT NULL`
 - Composite primary key `(finding_id, evidence_span_id)`
+
+**Implemented in M3-B (migration 009, 2026-11-20; full detail in
+`docs/m3/10-m3b-schema.md`):** as proposed, with both FKs ON DELETE
+CASCADE and `evidence_role` CHECK in (`supporting_span`,
+`absence`, `combination_span`) per design §8.1.3 — `absence` is
+dormant in M3-B. RLS enabled; SELECT/INSERT/DELETE via the finding
+→ contract join (no UPDATE — join rows are immutable); grants to
+`pactscope_app`. Index on `evidence_span_id`.
+
+### `risk_rule_outcomes` (NEW in M3-B — no §4 proposal existed)
+
+**Implemented in M3-B (migration 009, 2026-11-20; exactly per
+design §8.1.5, full detail in `docs/m3/10-m3b-schema.md`):** `id`
+UUID PK; `analysis_run_id` UUID NOT NULL FK (ON DELETE CASCADE);
+`document_version_id` UUID NOT NULL FK (ON DELETE CASCADE);
+`rule_id` / `rule_version` TEXT NOT NULL; `clause_id` UUID NULL FK
+(ON DELETE SET NULL); `outcome` TEXT NOT NULL CHECK in
+(`candidate`, `abstained`, `rejected_verification`);
+`finding_id` UUID NULL FK (ON DELETE CASCADE); `candidate_category`
+TEXT NOT NULL; `abstention_reason` TEXT NULL (A-01…A-07 code plus
+sub-code); `verification_failure_code` TEXT NULL; `created_at`.
+CHECKs: `finding_id` set iff `outcome = 'candidate'`;
+`abstention_reason` set iff `outcome = 'abstained'`;
+`verification_failure_code` set iff `outcome =
+'rejected_verification'`. No contract text in any column
+(content-free by construction). RLS enabled; SELECT/INSERT/DELETE
+(no UPDATE — outcomes are immutable run records); grants to
+`pactscope_app`. Indexes `(analysis_run_id, rule_id)`,
+`(analysis_run_id, outcome)`, `(document_version_id, rule_id)`.
 
 ### `review_decisions`
 
@@ -220,6 +319,13 @@ Field names are logical proposals. Exact SQL types, enum strategy, deletion beha
 - `created_at TIMESTAMPTZ NOT NULL`
 
 Treat decisions as append-only history. If the product allows editing a prior decision, write a new event rather than deleting the old record.
+
+**NOT created in M3-B (founder §8; see `docs/m3/10-m3b-schema.md`
+§2):** no approval/rejection decisions exist in M3-B, so
+migration 009 does not create this table and no decision rows can
+exist. It arrives with M5, together with the decisions API. The
+`review_status` column on `risk_findings` stays `'unreviewed'` in
+M3-B.
 
 ### `playbooks` and `playbook_rules` (deferred feature)
 
@@ -278,6 +384,7 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
   clause UPDATE policy exists: re-segmentation deletes and re-inserts
   in one transaction, so UPDATE is never needed.
 - **Parent invariant (M2-B, 2026-11-19, `docs/m2/01` §13; database-enforced by migration 008, M3-A, 2026-11-19):** enforced in the service layer (`clause_service.validate_parent_links`) AND in the database (same-version composite FK, self-parent CHECK, deferred acyclic trigger) — RLS alone cannot express "parent row is in the same version", and service validation alone does not bind direct database writers. No policy was added, removed, or changed by 008: the policy set stays seventeen, verified byte-identical. The M2-C residual (direct app-role SQL could insert a cross-version parent and a self-parent; a superuser UPDATE could create a 2-cycle) is CLOSED for every non-superuser writer; the superuser caveat remains (a superuser can disable or drop the trigger). Detection is by the audit queries in `docs/m2/01` §13; no runtime detector exists. Full detail in §4 and `docs/m3/02-database-parent-integrity.md`.
+- **Thirty-four policies as of M3-B (migration 009, 2026-11-20):** the seventeen above plus seventeen new ones on the five risk tables (`docs/m3/10-m3b-schema.md` §5) — SELECT/INSERT/DELETE on all five, plus two narrow UPDATE policies: `risk_findings_update` (USING `candidate_status = 'proposed'` + membership, WITH CHECK `candidate_status IN ('stale','invalidated')` + the stale/reason tie) for the invalidation path, and `analysis_runs_update` (USING `status IN ('queued','running')` + membership, WITH CHECK `status IN ('running','completed','failed','cancelled')`) for run-status transitions. Every policy calls `private.is_member` (the UPDATE policies carry the membership predicate in their USING clause — a status-only USING would have let any member update any tenant's row; caught by the migration's own fail-closed verification). No UPDATE policy on `evidence_spans`, `finding_evidence`, or `risk_rule_outcomes` (immutable). **Residual, stated honestly:** RLS cannot compare OLD vs NEW column values, so neither narrow policy can prevent an UPDATE that also changes other columns in the same statement — the service layer is the only writer and its functions update only the columns they own (tested); a compromised app-role session could change more, which is the same trust-boundary residual as everywhere else (`pactscope_app` is the trust boundary). Full detail in `docs/m3/10` §5 and `docs/SECURITY.md`.
 - Backend service-role access bypasses RLS. Keep its key only in server/worker secrets and enforce tenant authorization in the application layer for every operation.
 - Storage bucket policies must scope objects to authorized organization resources.
 - Add negative tests for cross-tenant reads, writes, updates, deletes, and downloads for every resource family.
@@ -302,7 +409,7 @@ policy sets compared with zero drift, upgrade/downgrade/upgrade
 round-trips). Migration 007 (M2-A: `clauses` table + three RLS
 policies, see §4) is **implemented and applied** the same way
 (2026-11-18, founder-authorized M2-A; scratch-verified first, policy
-set 14 → 17 with zero drift on the old fourteen). Migration 008 (M3-A: same-version composite FK + self-parent CHECK + deferred acyclic trigger for the parent invariant, see §4) is **implemented and applied** the same way (2026-11-19, founder-authorized M3-A; scratch-verified first — 16/16 invalid/valid-fixture battery, policy set 17 → 17 byte-identical, upgrade/downgrade/upgrade round-trip). Alembic is the sole migration authority.
+set 14 → 17 with zero drift on the old fourteen). Migration 008 (M3-A: same-version composite FK + self-parent CHECK + deferred acyclic trigger for the parent invariant, see §4) is **implemented and applied** the same way (2026-11-19, founder-authorized M3-A; scratch-verified first — 16/16 invalid/valid-fixture battery, policy set 17 → 17 byte-identical, upgrade/downgrade/upgrade round-trip). Migration 009 (M3-B: the five risk tables `analysis_runs`, `risk_findings`, `evidence_spans`, `finding_evidence`, `risk_rule_outcomes` + seventeen RLS policies, see §4/§6) is **implemented and applied** the same way (2026-11-20, founder-authorized M3-B; scratch-verified first — policy set 17 → 34 with zero drift on the old seventeen, member/non-member writes as the app role, CHECK rejection battery, clause-delete nulls-links battery, version-delete cascade battery, run-idempotency partial-index battery, §8.4 audit queries, upgrade/downgrade/upgrade round-trip, seeded dev data byte-identical; full detail in `docs/m3/10-m3b-schema.md`). Alembic is the sole migration authority.
 
 ## 8. Concurrency and analysis history
 

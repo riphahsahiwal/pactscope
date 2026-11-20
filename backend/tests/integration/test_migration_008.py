@@ -233,7 +233,9 @@ def test_008_adds_parent_integrity_zero_policy_drift():
         before = _policy_snapshot_with_clauses(DB)
         assert len(before) == 17
 
-        _alembic(DB, "upgrade", "head")
+        # Pinned to 008 (not "head"): this test verifies the 008 state;
+        # head moved to 009 with M3-B.
+        _alembic(DB, "upgrade", "008_m3a_parent_integrity")
         assert _alembic_version(DB) == "008_m3a_parent_integrity"
         after = _policy_snapshot_with_clauses(DB)
         assert {name for _, name in after} == EXPECTED_17
@@ -460,7 +462,9 @@ def test_008_upgrade_downgrade_upgrade_round_trip():
     seventeen policies intact; re-upgrade restores all of 008."""
     _create_db(DB)
     try:
-        _alembic(DB, "upgrade", "head")
+        # Pinned to 008 (not "head"): this test verifies the 008
+        # round-trip; head moved to 009 with M3-B.
+        _alembic(DB, "upgrade", "008_m3a_parent_integrity")
         assert _alembic_version(DB) == "008_m3a_parent_integrity"
         assert len(_policy_snapshot_with_clauses(DB)) == 17
 
@@ -472,7 +476,7 @@ def test_008_upgrade_downgrade_upgrade_round_trip():
         assert objects["function_secdef"] is None
         assert objects["trigger"] is None
 
-        _alembic(DB, "upgrade", "head")
+        _alembic(DB, "upgrade", "008_m3a_parent_integrity")
         assert _alembic_version(DB) == "008_m3a_parent_integrity"
         assert len(_policy_snapshot_with_clauses(DB)) == 17
         objects = _catalog_objects(DB)
@@ -590,7 +594,9 @@ def test_008_backward_compat_seed_and_clauses_untouched():
                     return [versions, pages, clauses]
 
                 before = _dump()
-        _alembic(DB, "upgrade", "head")
+        # Pinned to 008 (not "head"): this test verifies the 008
+        # state; head moved to 009 with M3-B.
+        _alembic(DB, "upgrade", "008_m3a_parent_integrity")
         assert _alembic_version(DB) == "008_m3a_parent_integrity"
         with _connect(_url_for(DB)) as conn:
             with conn.cursor() as cur:

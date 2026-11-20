@@ -229,6 +229,26 @@ never holds a half-old, half-new clause set. Segmenting a different
 pipeline version replaces the rows with that version's output (the
 `classifier_version` on each row says which pipeline produced it).
 
+M3-B (workstream D, docs/m3/04 §8): re-segmentation also invalidates
+risk findings and locks the version row. At the start of the
+transaction — after the version is loaded and confirmed segmentable,
+before the previous-count read and the DELETE — `segment_version`
+takes `SELECT ... FOR UPDATE` on the `document_versions` row and
+holds it until commit; the analysis service takes the SAME lock, so
+segmentation and analysis serialize (whoever holds the lock first
+completes, the other waits, then sees the new state). Immediately
+after the DELETE, `risk_lifecycle.invalidate_findings_for_version`
+marks every `proposed` finding on the version `stale` with reason
+`RESEGMENTED` in the same transaction — EVERY re-segmentation,
+including a byte-identical one, by founder override of design §7.2
+(see docs/m3/04 §8.1; do not restore the byte-identical exception
+without a founder decision and a verified identity-preserving
+mechanism). The findings and their evidence spans are retained as
+history; only their status changes and their clause links null out.
+If any later step fails, the rollback undoes the invalidation too.
+Do not remove the lock or the invalidation hook: the next workstream
+that touches this transaction must keep both.
+
 ## 8. Migration 007 — clauses table
 
 `backend/migrations/versions/007_m2a_clauses.py` (Alembic only; migrations
