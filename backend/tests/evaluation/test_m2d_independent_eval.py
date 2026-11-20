@@ -15,10 +15,12 @@ two things:
     splits of ``m2d-eval-1`` and prints the full per-split /
     per-contract / per-numbering-style report including the
     completeness metric (correctly segmented AND classified clauses /
-    all expected clauses). The classifier is called with
-    ``classifier_version=ACTIVE_CLASSIFIER_VERSION`` EXPLICITLY: the
-    module default of ``segment_document`` is still the frozen
-    ``m2a-rules-2``, so a default call would measure the wrong rules.
+    all expected clauses). The classifier is pinned LITERALLY to the
+    frozen ``m2c-rules-1`` (M3-B-R2: the active version is now
+    ``m2c-rules-2``, so this file no longer uses
+    ``ACTIVE_CLASSIFIER_VERSION``): the module default of
+    ``segment_document`` is still the frozen ``m2a-rules-2``, so a
+    default call would measure the wrong rules.
 
 The corpus ``m2d-eval-1`` (``backend/tests/fixtures/m2d-eval/``) is a
 FOURTH authoring voice, separate from ``m2a-eval-1``,
@@ -87,7 +89,7 @@ from pathlib import Path
 import pytest
 
 from app.services.extraction import parse_document
-from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION
+from app.services.segmentation import CLASSIFIER_VERSION_V1
 from tests.evaluation.test_segmentation_eval import (
     _CONFIDENCE_WORDS,
     LOW_CONFIDENCE,
@@ -154,10 +156,11 @@ def _versioned_segmenter(version: str):
 
     Mirrors the M2-A harness ``_real_segmenter`` (same dict protocol,
     same confidence-word mapping) but pins the rule version explicitly.
-    The M3-A baseline MUST use this adapter with
-    ``ACTIVE_CLASSIFIER_VERSION`` (``m2c-rules-1``): the module default
-    of ``segment_document`` is still the frozen ``m2a-rules-2``, so a
-    default call would measure the wrong rules.
+    The M3-A baseline MUST use this adapter with the frozen
+    ``m2c-rules-1`` pinned literally (M3-B-R2: the active version is
+    now ``m2c-rules-2``): the module default of ``segment_document``
+    is still the frozen ``m2a-rules-2``, so a default call would
+    measure the wrong rules.
     """
 
     from app.services.segmentation import segment_document
@@ -491,15 +494,18 @@ def test_m2d_baseline_evaluation() -> None:
     produced, and every metric is finite. Requires the real segmenter.
     """
     manifest = load_manifest()
-    segmenter = _versioned_segmenter(ACTIVE_CLASSIFIER_VERSION)
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-1", ACTIVE_CLASSIFIER_VERSION
+    # M3-B-R2: pinned to the FROZEN ``m2c-rules-1`` by literal — the
+    # active version has moved to ``m2c-rules-2`` (docs/m3/20), and
+    # this test measures the frozen v1 baseline, not the live rules.
+    segmenter = _versioned_segmenter("m2c-rules-1")
+    assert CLASSIFIER_VERSION_V1 == "m2c-rules-1", CLASSIFIER_VERSION_V1
     results = {}
     for split, expected_clauses in (
         ("dev", EXPECTED_DEV_CLAUSES),
         ("test", EXPECTED_TEST_CLAUSES),
     ):
         result = evaluate_split(manifest, split, segmenter)
-        print_report(result, f"real (frozen {ACTIVE_CLASSIFIER_VERSION}, m2d baseline)")
+        print_report(result, "real (frozen m2c-rules-1, m2d baseline)")
         assert result["expected_clauses"] == expected_clauses
         assert len(result["errors"]) == expected_clauses
         assert result["predicted_segments"] > 0

@@ -77,10 +77,37 @@ required (``pay=``, ``interest=``, ``carry out``, ``availab``,
 conjunction). ``segment_document`` takes a ``classifier_version``
 parameter: the default is the FROZEN ``"m2a-rules-2"`` so every
 existing evaluation harness keeps measuring the frozen baseline
-unchanged; the production service passes ``"m2c-rules-1"``
-explicitly (``ACTIVE_CLASSIFIER_VERSION``). The old rule set is
+unchanged; the production service passed ``"m2c-rules-1"``
+explicitly (``ACTIVE_CLASSIFIER_VERSION`` at the time). The old rule set is
 never edited — new behaviour is branched on the version, and the
 baseline reproduction is pinned by test.
+
+M3-B-R2 adds ``"m2c-rules-2"`` (docs/m3/20): the classifier-side
+fix for the R1 failed gate (force-majeure clauses landing in
+``termination``, renewal in ``term``, notices in ``delivery``,
+delivery in ``payment``, ip in ``delivery``/``other`` — all
+scoring contests lost on attested phrasing, docs/m3/18 §4). New
+in v2, branched on the version exactly as v1 was from the frozen
+rules: attested form-variant keywords (``ends this agreement``,
+``event goes on``/``event lasts``, ``notify``, ``owns``,
+``extend``, ``data breach``, ``raise any claim``,
+``give access``, ``ownership change``); subject tests that apply
+the taxonomy's operative-effect test (docs/m2/02 §3.1 step 2,
+§4.1) after keyword scoring — an event-list + relief pattern
+beats an exit sentence, an automatic-renewal pattern beats a
+term tie unless the span's subject is the initial term, a
+notice-method pattern beats a delivery topic word, an ownership
+statement beats a delivery topic noun, a negated exit right
+keeps a change-of-control clause in ``assignment``, and
+``carry out`` + a duty is a breach trigger, not delivery;
+heading-once scoring (a genuine title heading, per
+``risk_text.operative_text``, scores once, not twice); ties and
+close contests cap confidence at medium and record the rival in
+``SegmentedClause.secondary_candidate`` (in-memory only — there
+is no such column on ``clauses``, so X-03 still cannot fire on
+a persisted row; docs/m3/20 §4); and a wrapped date line
+(``14 January 2031.``) is body text, not a section heading
+(docs/m3/20 §3). ``m2c-rules-1`` stays preserved and runnable.
 
 Scoring (docs/m2/02 §3.4 — the heading is a hint, the body is the
 evidence): each keyword pattern that matches counts once per region
@@ -110,17 +137,29 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from app.services.risk_text import operative_text
+
 CLASSIFIER_VERSION = "m2a-rules-2"
 
-#: Production (active) classifier version (M2-C, docs/m2/01 §14).
+#: The preserved M2-C version (docs/m2/01 §14). Runnable and
+#: reproducible exactly as before; the production service no longer
+#: passes it, but every historical evaluation re-run selects it by
+#: name (docs/m3/20 §6).
+CLASSIFIER_VERSION_V1 = "m2c-rules-1"
+
+#: Production (active) classifier version (M3-B-R2, docs/m3/20).
 #: The service passes this explicitly to ``segment_document``;
 #: the ``segment_document`` default stays ``CLASSIFIER_VERSION``
 #: (the frozen baseline) so the evaluation harnesses keep
 #: measuring ``m2a-rules-2`` unchanged unless they ask for the
 #: new rules by name.
-ACTIVE_CLASSIFIER_VERSION = "m2c-rules-1"
+ACTIVE_CLASSIFIER_VERSION = "m2c-rules-2"
 
-KNOWN_CLASSIFIER_VERSIONS = (CLASSIFIER_VERSION, ACTIVE_CLASSIFIER_VERSION)
+KNOWN_CLASSIFIER_VERSIONS = (
+    CLASSIFIER_VERSION,
+    CLASSIFIER_VERSION_V1,
+    ACTIVE_CLASSIFIER_VERSION,
+)
 
 #: The single separator between pages in the version-level
 #: concatenated text. See the module docstring / docs/m2/01 §1.
@@ -372,6 +411,216 @@ _KEYWORD_PATTERNS_V1: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]]
     for clause_type, keywords in _KEYWORD_RULES_V1
 )
 
+# --- m2c-rules-2 keyword changes (docs/m3/20 §2) -----------------------
+# Derived from the FROZEN v1 rules by replacing whole type entries
+# only; the frozen and v1 tuples above are never edited. Evidence
+# is the attested phrasing in the R1 DEV corpus (``m3b-r1-eval-1``
+# DEV split) and the m2a–m2d DEV corpora — every addition below is
+# a form variant of an existing label's vocabulary, never a new
+# label and never a new word chosen from imagination:
+# - force_majeure += "event goes on", "event lasts" (the R1
+#   corpus's "the event goes on" / "the event lasts" never matched
+#   "event continues"); "outside a party's control" /
+#   "outside its control" / "outside its reasonable control" /
+#   "outside the party's control" (the R1 heading, and the m2c/m2d
+#   DEV "event outside its reasonable control"); "stops a party
+#   from performing" / "prevents a party from performing" (the R1
+#   relief sentence); "liable for the delay" / "liable for a
+#   failure to perform" (the R1 "not liable for the delay" and the
+#   m2c DEV "is liable for a failure to perform" — the phrase is
+#   the relief, with or without "not"). Deliberately NOT added:
+#   bare event-list words ("flood", "fire", "war") as standalone
+#   keywords — they are evidence only inside the subject test
+#   below, so a clause that merely mentions a flood does not
+#   become force majeure; and "event continues for" — it overlaps
+#   "event continues" and would double-count one phrase.
+# - termination += "ends this agreement" (the -s form of "end this
+#   agreement": R1 supply-02 c38 shape; the audit's attested-form
+#   list, docs/m3/18 §5.2).
+# - renewal += "extend" (R1 DEV nda-01 c06: "may agree in writing
+#   to extend this agreement"). Deliberately NOT added: "renews
+#   automatically" / "automatically renew" as keywords — the m2a
+#   DEV gold-TERM clause dev-service-01-c14 also says "renews
+#   automatically", so the phrase must go through the subject test
+#   (which excludes initial-term subjects), not through keyword
+#   arithmetic; and NOT "successive periods" / "further terms of"
+#   — the same trap clause carries "successive 12-month periods".
+# - payment += "instalment" (R1 DEV supply-01 c03: "The annual
+#   fee for the produce is NZD 240,000, paid in monthly
+#   instalments of NZD 20,000" — no payment keyword at all under
+#   v1, so it reached ``payment`` only by inheriting its
+#   (mislabelled) sibling's label; under v2 the sibling is
+#   correctly ``delivery`` and the inheritance hands c03 the wrong
+#   label. The v1 note claimed every instalment clause also
+#   carries ``pay``/``interest`` — c03 is the counterexample. The
+#   US spelling "installment" is deliberately NOT added: the
+#   ``install`` stem already matches it as delivery (the v1 UK/US
+#   asymmetry, docs/m2/08 §2.5); no US-spelled instalment clause
+#   is attested in any DEV corpus.
+# - delivery += "access to" (R1 DEV saas-01 c02: "must give the
+#   Customer access to the scheduling software" — no keyword at
+#   all under v1; the R1 DEV definitions clause saas-01 c01 also
+#   says "access to", but "means" still outscores it there).
+# - ip += "owns" (R1 "owns all rights"; m2c DEV saas-01 c05 "owns
+#   the HarbourStock platform") and "right to run" (R1 DEV
+#   franchise-01 c02: "gives the Franchisee the right to run a
+#   burger restaurant"). Deliberately NOT added: "brand" — it
+#   occurs in no DEV corpus; "ownership of" already covers the
+#   noun form. "owns" is safe against the two DEV warranties
+#   clauses that use it ("warrants that it owns ...") because
+#   "warrant" still outscores it and the heading tie-break favours
+#   warranties there.
+# - notices += "notify" (R1 DEV: "must notify the other party
+#   within 7 days" scored zero under v1), "raise a claim" /
+#   "raise any claim" (R1 DEV supply-01 c17/c18: "must raise any
+#   claim about the produce"). "notify" is safe against the m2a
+#   DEV delivery clause that tells the seller about a defect
+#   ("notify the Seller of any defect") because "deliver" still
+#   outscores it there; the subject test below is what separates
+#   a notice-method clause from a delivery topic word.
+# - data_protection += "data breach" (R1 DEV franchise-01 c24;
+#   m2b support-01 c06 and m2c saas-01 c03, both gold
+#   data_protection — the taxonomy §2.18 exclusion keeps such a
+#   notice out of ``notices``), "personal information" (R2 DEV:
+#   nda-01 c18, service-01 c23, supply-01 c24, saas-01 c22,
+#   franchise-01 c24, distribution-01 c20 — all gold
+#   data_protection, zero other-label hits in any DEV corpus; the
+#   exclusion in the notices test carries the same two phrases, so
+#   the notify sentence about \"a breach of that security\" does not
+#   flip such a clause to ``notices`` even when the keywords do not
+#   win outright).
+# - definitions += "will have the meaning" (R2 DEV service-01
+#   c01, franchise-01 c01 — both gold definitions; the phrase is
+#   the clause's only definitions signal besides the heading word,
+#   and the heading-once strip leaves the heading word scoring
+#   once, so delivery's \"supply of\" phrase outscored it 2–1).
+# - confidentiality += "secret" (R2 DEV nda-01 c03: \"will keep
+#   the pricing schedules … secret\" — no \"confidential\" word in
+#   the clause at all. \"secret\" is confidentiality in every DEV
+#   corpus: m2b 1, m2c 2, m2d 1, R1 1, R2 12, zero other-label
+#   hits; the tie with \"term\" breaks for confidentiality by
+#   taxonomy order).
+# - assignment += "ownership change" (matches "ownership
+#   changes": R1 DEV service-01 c15 / distribution-01 c26, and
+#   m2d DEV construction-01 c13, all gold assignment),
+#   "transfer this agreement" (R2 DEV: the transfer paragraph
+#   under 16.1 in service-01 c34, supply-01 c37, franchise-01
+#   c36, distribution-01 c32, saas-01 c35 — all gold assignment,
+#   zero hits in m2b/m2c/R1. Bare "transfer" stays out: it is
+#   payment/ip in the older corpora.)
+_KEYWORD_RULES_V2: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    (
+        clause_type,
+        {
+            "force_majeure": (
+                "force majeure",
+                "act of god",
+                "event",
+                "event continues",
+                "event goes on",
+                "event lasts",
+                "outside a party's control",
+                "outside its control",
+                "outside its reasonable control",
+                "outside the party's control",
+                "stops a party from performing",
+                "prevents a party from performing",
+                "liable for the delay",
+                "liable for a failure to perform",
+            ),
+            "termination": (
+                "terminat",
+                "may end",
+                "end this agreement",
+                "end the agreement",
+                "ends this agreement",
+            ),
+            "renewal": ("renew", "automatically renew", "auto-renew", "extend"),
+            "definitions": (
+                "defin",
+                "shall mean",
+                "means ",
+                "defined as",
+                "will have the meaning",
+            ),
+            "confidentiality": (
+                "confidential",
+                "non-disclosure",
+                "proprietary information",
+                "secret",
+            ),
+            "payment": (
+                "payment",
+                "paying",
+                "invoice",
+                "payable",
+                "late payment",
+                "fees",
+                "pay=",
+                "interest=",
+                "instalment",
+            ),
+            "delivery": (
+                "deliver",
+                "shipment",
+                "supply of",
+                "performance of the services",
+                "provide=",
+                "provides",
+                "providing",
+                "carry out",
+                "availab",
+                "install",
+                "fault",
+                "access to",
+            ),
+            "ip": (
+                "intellectual property",
+                "copyright",
+                "licence=",
+                "license=",
+                "ownership of",
+                "belong",
+                "publish",
+                "trade mark",
+                "trademark",
+                "owns",
+                "right to run",
+            ),
+            "notices": (
+                "notice",
+                "notices shall",
+                "delivered by hand",
+                "notify",
+                "raise a claim",
+                "raise any claim",
+            ),
+            "data_protection": (
+                "personal data",
+                "personal information",
+                "data protection",
+                "data privacy",
+                "data breach",
+            ),
+            "assignment": (
+                "assign",
+                "change of control",
+                "ownership change",
+                "transfer this agreement",
+            ),
+        }.get(clause_type, keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V1
+)
+
+_KEYWORD_PATTERNS_V2: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V2
+)
+
 _HEADING_WEIGHT = 1
 _BODY_WORD_WEIGHT = 1
 _BODY_PHRASE_WEIGHT = 2
@@ -485,6 +734,13 @@ class SegmentedClause:
     end_char: int
     classification_confidence: str
     classifier_version: str = CLASSIFIER_VERSION
+    # Rival label, ``m2c-rules-2`` only (docs/m3/20 §4): the
+    # runner-up type on a tie or close contest, or the keyword
+    # winner a subject test overrode. In-memory only — there is no
+    # ``secondary_candidate`` column on ``clauses``, so persisted
+    # rows always carry None here and the engine's X-03 check still
+    # cannot fire on them. ``None`` for every older version.
+    secondary_candidate: str | None = None
     # Ordinal of the parent clause, or None for a top-level clause.
     # Resolved to ``parent_clause_id`` at persist time.
     parent_ordinal: int | None = None
@@ -596,6 +852,7 @@ def _detect_boundary(
     first_content_idx: int | None,
     new_rules: bool = False,
     lines: list[tuple[int, int, str]] | None = None,
+    new_rules_v2: bool = False,
 ) -> _Boundary | None:
     """A strong structural boundary, or None when the line is body.
 
@@ -614,6 +871,9 @@ def _detect_boundary(
     ``A.1(a)``), title-case unnumbered headings, and long
     single-line DOCX sub-clauses. With ``new_rules`` False the
     function is exactly the frozen m2a-rules-2 detector.
+    ``new_rules_v2`` selects the m2c-rules-2 additions
+    (docs/m3/20 §3): a wrapped date line is not a boundary.
+    With both False the function is exactly the frozen detector.
     """
     stripped = line.strip()
     if not stripped:
@@ -622,6 +882,12 @@ def _detect_boundary(
     if numbered:
         number, rest = numbered.group(1), numbered.group(2).strip()
         if not rest:
+            return None
+        if new_rules_v2 and _DATE_FRAGMENT_RE.match(rest):
+            # A wrapped date line ("14 January 2031.") is the
+            # continuation of the previous clause's sentence, not a
+            # numbered heading: the number is a day, the rest is a
+            # month + year. R1 DEV nda-01 c04/c05 (docs/m3/20 §3).
             return None
         if not new_rules and len(rest) > _MAX_HEADING_CHARS and ". " not in rest:
             # Frozen rule: a long remainder with no sentence break
@@ -915,6 +1181,356 @@ def _classify(
     return best_type, best_key[0]
 
 
+# --- m2c-rules-2 subject tests (docs/m3/20 §2) -------------------------
+# Keyword arithmetic alone cannot apply the taxonomy's
+# operative-effect test (docs/m2/02 §3.1 step 2, §4.1): "ask what
+# the provision would lose if removed". These tests run AFTER
+# keyword scoring, on the full clause text (heading included —
+# operative text can live in a single-line heading), and override
+# the keyword winner only when their own evidence is present.
+# Each test names its evidence in its docstring; a test that does
+# not match changes nothing. The order is fixed and first-match
+# wins: force majeure first (a duty to tell about an event belongs
+# to the event's type, taxonomy §2.18), then renewal, notices, ip,
+# assignment-negation, carry-out, and the two payment contests.
+
+#: An event outside a party's control, named as such.
+_FM_EVENT_LIST_RE = re.compile(
+    r"\b(flood|fire|war|government order|epidemic|natural disaster|earthquake|strike"
+    r"|severe storm|wildfire|bushfire)\b"
+)
+#: Relief from performance: prevented/stopped from performing or
+#: working, non-liability for the delay or the failure, suspension
+#: while the event lasts, or the event going on / lasting /
+#: continuing. An event word or an event-list word WITHOUT relief
+#: is not force majeure (a standalone ending right that merely
+#: mentions a flood as its trigger stays ``termination``).
+_FM_RELIEF_RE = re.compile(
+    r"(prevents?|stops?)\b.{0,40}\bfrom (performing|working)\b"
+    r"|liable for (the delay|a failure to perform)\b"
+    r"|while (the|that) event\b"
+    r"|event (goes on|lasts|continues)\b"
+    r"|suspension of performance\b"
+)
+#: Automatic renewal as the operative mechanism: "renews
+#: automatically", "automatically renew(s)", "auto-renew", a
+#: "notice of non-renewal", or an agreed extension of the
+#: agreement/period.
+_RENEWAL_OPERATIVE_RE = re.compile(
+    r"\b(renews? automatically|automatically renews?|auto-renew\w*)\b"
+    r"|\bnotice of non-renewal\b"
+    r"|\bextend\w*\b.{0,40}\b(agreement|period)\b"
+)
+#: The span's subject is the FIRST period, not its renewal:
+#: "initial term" or "starts on". The m2a DEV gold-TERM clause
+#: dev-service-01-c14 says "renews automatically" AND "continues
+#: for an initial term of 24 months" — the exclusion is what keeps
+#: it ``term`` while the R1 DEV renewal clauses (which state no
+#: initial term) become ``renewal``.
+#: The first period, as the clause's subject: the initial term is
+#: described with a duration (\"continues for an initial term of 24
+#: months\", \"starts on …\") — the m2a dev-service-01 c14 gold
+#: ``term`` trap. It is NOT the first period when \"initial term\"
+#: is only the time a renewal takes effect (\"At the end of the
+#: initial term, this agreement will renew automatically…\" — R2
+#: DEV c05 in all five contracts, gold ``renewal``): the operative
+#: sentence is the renewal, so the exclusion must not fire there.
+#: The bare phrase \"initial term\" on its own is therefore NOT
+#: enough; a duration or a start is required.
+_RENEWAL_INITIAL_TERM_RE = re.compile(
+    r"\binitial term of\b|\bcontinues for an initial term\b|\bstarts on\b"
+)
+#: A notice method: the clause states HOW a communication must be
+#: sent, not merely that something must be told. "notify the
+#: Seller of any defect" (m2a DEV delivery) matches none of these.
+_NOTICES_METHOD_RE = re.compile(
+    r"must be sent\b|sent to\b|by email\b|deemed received\b|delivered by hand\b"
+    r"|must notify\b.{0,30}\bwithin\b|raise (a|any) claim\b"
+)
+_NOTICES_WORD_RE = re.compile(r"\bnotice\b|\bnotify\b")
+#: Taxonomy §2.18 exclusion: a duty to tell about a specific event
+#: belongs to that event's type, not ``notices``. \"personal
+#: information\" / \"a breach of that security\" are the R2 DEV
+#: data-protection phrasings (nda-01 c18, franchise-01 c24,
+#: supply-01 c24): the notify sentence is about a security breach
+#: of personal information, so the notices test must not fire even
+#: when the data-protection keywords do not win outright.
+_NOTICES_EXCLUSION_RE = re.compile(
+    r"\bdata breach\b|\bpersonal data\b|\bpersonal information\b"
+    r"|\bbreach of (that |the )?security\b"
+)
+#: Delivery as an operative duty (as opposed to a topic word such
+#: as "delivery" in "notice about a delivery" or "delivery
+#: dockets").
+_DELIVERY_OPERATIVE_RE = re.compile(
+    r"\bmust (deliver|supply|provide)\b|\bdeliver (the|these|those|all|any)\b.{0,30}\bto\b"
+)
+#: Payment as an operative duty (as opposed to a price mention
+#: inside a clause about something else, taxonomy §2.6 exclusion).
+_PAYMENT_OPERATIVE_RE = re.compile(
+    r"\binvoice\b|\blate payment\b|\binterest\b|\bpayable within\b"
+    r"|\bmust pay\b.{0,30}\bwithin\b|\bpay\b.{0,30}\bwithin \d+ days\b"
+)
+#: An ownership statement: who owns created work or pre-existing
+#: material (taxonomy §2.11). The 20-character window on "owns …
+#: rights" matters: the DEV warranties clauses say "owns the
+#: Licensed Software or has the right to licence it" (38 chars
+#: between "owns" and "right"), so they do not match.
+_IP_OWNERSHIP_RE = re.compile(
+    r"\bowns\b.{0,20}\brights?\b|\bbelong\w* to\b|\bownership of\b|\ball rights in\b"
+)
+#: A change-of-control clause that expressly denies the exit right.
+_ASSIGNMENT_NO_EXIT_RE = re.compile(r"\bno right to (end|terminate)\b")
+#: Change of control, including the R2 DEV phrasing \"ownership of
+#: the Distributor/Customer changes\" (a gap, not the contiguous
+#: \"ownership change\"). The gap form is assignment in every DEV
+#: hit (R2 distribution-01 c24, saas-01 c26, both gold assignment);
+#: the IP ownership statements (\"keeps/retains ownership of its
+#: background platform / pre-existing materials\") contain no change
+#: word within 40 chars, so the window keeps them out.
+_CHANGE_OF_CONTROL_RE = re.compile(
+    r"\bchange of control\b|\bownership change\w*\b|\bownership\b.{0,40}\bchang\w*\b"
+)
+#: "Carry out" whose object is an abstract duty, not a concrete
+#: deliverable — a breach trigger, not delivery performance.
+_CARRY_OUT_DUTY_RE = re.compile(r"\bcarry out\b.{0,40}\b(duty|duties|obligation)\b")
+#: An operative ending right. \"bring … to an end\" is the R2 DEV
+#: assignment phrasing (\"will be entitled to bring this agreement
+#: to an end\") — an ending right by any reading; it joins the test
+#: 6 / test 8 conditions alongside the existing forms.
+_TERMINATION_OPERATIVE_RE = re.compile(
+    r"\bright to terminate\b|\bmay (end|terminate)\b|\bends? this (agreement|contract)\b"
+    r"|\bbring\b.{0,40}\bto an end\b"
+)
+#: A wrapped date line that is body text, not a heading: a day
+#: number followed by a month name and a year ("14 January
+#: 2031."). R1 DEV nda-01 c04/c05: the line is the continuation of
+#: clause 3.1's sentence ("ending on / 14 January 2031."), and the
+#: old detector made it a depth-1 "section heading" that attached
+#: to 3.2, truncating 3.1 and extending 3.2.
+_DATE_FRAGMENT_RE = re.compile(
+    r"^(January|February|March|April|May|June|July|August|September|October|November"
+    r"|December)\s+\d{4}\b"
+)
+
+
+def _score_types(
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+) -> list[dict[str, Any]]:
+    """Per-type keyword scores for one clause: (score, heading hit,
+    matched keyword strings). Same weighting as ``_classify``
+    (heading 1, body word 1, body phrase 2, once per pattern per
+    region); the matched-keyword list is what the v2 subject tests
+    use to tell a topic-word score from an operative-pattern
+    score. Used by ``_classify_v2`` only — ``_classify`` is frozen
+    and keeps its own loop. ``patterns`` and ``rules`` are parallel
+    tuples (same types, same order, same keywords)."""
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    scored: list[dict[str, Any]] = []
+    for (clause_type, type_patterns), (_rule_type, keywords) in zip(patterns, rules, strict=True):
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        scored.append(
+            {"type": clause_type, "score": score, "heading_hit": heading_hit, "matched": matched}
+        )
+    return scored
+
+
+def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> str | None:
+    """The taxonomy operative-effect override for one clause, or
+    None when no subject test fires. ``text`` is the full clause
+    text, lower-cased. ``winner`` is the keyword winner; ``scored``
+    is the ``_score_types`` output (used to check what a score was
+    built from). First match wins, in the fixed order below."""
+    matched_by_type = {row["type"]: set(row["matched"]) for row in scored}
+
+    # 1. Force majeure: an event-list word TOGETHER WITH relief
+    # language. The R1 clauses have both ("a flood, fire or
+    # government order stops a party from performing … not liable
+    # for the delay while the event goes on"); a standalone ending
+    # right that merely mentions a flood has the list but no
+    # relief and stays termination.
+    if _FM_EVENT_LIST_RE.search(text) and _FM_RELIEF_RE.search(text):
+        return "force_majeure"
+    # 2. Renewal: an automatic-renewal / non-renewal / agreed-
+    # extension mechanism, unless the span's subject is the first
+    # period (a duration for the initial term, or "starts on").
+    # "At the end of the initial term, … will renew automatically"
+    # is renewal, not the first period: the initial term is only
+    # the time the renewal takes effect (R2 DEV c05, all five
+    # contracts).
+    if _RENEWAL_OPERATIVE_RE.search(text) and not _RENEWAL_INITIAL_TERM_RE.search(text):
+        return "renewal"
+    # 3. Notices: a notice word AND a notice method, no delivery
+    # operative duty, and not a duty to tell about a specific
+    # event that belongs to another type (data breach / personal
+    # data — taxonomy §2.18). The winner guard matters: a
+    # confidentiality clause with a subordinate breach-notification
+    # sentence ("must keep … confidential … and must notify …
+    # within 72 hours after finding any unauthorised sharing",
+    # R1 DEV nda-01 c03 / saas-01 c12) is confidentiality, not
+    # notices — the test only rescues clauses the keywords gave
+    # to delivery / other / termination.
+    if (
+        winner in ("delivery", "other", "termination")
+        and _NOTICES_WORD_RE.search(text)
+        and _NOTICES_METHOD_RE.search(text)
+        and not _DELIVERY_OPERATIVE_RE.search(text)
+        and not _NOTICES_EXCLUSION_RE.search(text)
+    ):
+        return "notices"
+    # 4. IP: an ownership statement, where the rival's score is a
+    # topic word, not an operative duty (no "must deliver"). Same
+    # winner guard as notices: the test rescues delivery / other /
+    # termination winners, it does not re-label a clause whose
+    # subject is already another type. And an ownership statement
+    # in a change-of-control context ("ownership of the Distributor
+    # changes") is assignment, not IP — test 5 decides those.
+    if (
+        winner in ("delivery", "other", "termination")
+        and _IP_OWNERSHIP_RE.search(text)
+        and not _DELIVERY_OPERATIVE_RE.search(text)
+        and not _CHANGE_OF_CONTROL_RE.search(text)
+    ):
+        return "ip"
+    # 5. Assignment: a change-of-control clause. Either it
+    # expressly denies the exit right ("no right to end this
+    # agreement", R1 DEV service-01 c15 / distribution-01 c26) or
+    # the ending right is CONDITIONED on the ownership change
+    # ("If the ownership of the Distributor changes, the Supplier
+    # will be entitled to bring this agreement to an end", R2 DEV
+    # distribution-01 c24 / saas-01 c26) — the condition is what
+    # makes it assignment, not termination. The winner guard
+    # covers both attested keyword winners (termination, ip).
+    if (
+        winner in ("termination", "ip")
+        and _CHANGE_OF_CONTROL_RE.search(text)
+        and (_ASSIGNMENT_NO_EXIT_RE.search(text) or _TERMINATION_OPERATIVE_RE.search(text))
+    ):
+        return "assignment"
+    # 6. Termination via carry-out: delivery's whole score is the
+    # "carry out" phrase, its object is a duty, and an operative
+    # ending right is present ("fails to carry out an important
+    # duty … right to terminate").
+    if (
+        winner == "delivery"
+        and matched_by_type.get("delivery", set()) == {"carry out"}
+        and _CARRY_OUT_DUTY_RE.search(text)
+        and _TERMINATION_OPERATIVE_RE.search(text)
+    ):
+        return "termination"
+    # 7. Delivery vs payment: the keyword winner is payment, but
+    # payment has no operative pattern (price / "payable" mention
+    # only) while delivery does ("must deliver … to … by the
+    # dates" — taxonomy §2.6 exclusion).
+    if (
+        winner == "payment"
+        and not _PAYMENT_OPERATIVE_RE.search(text)
+        and _DELIVERY_OPERATIVE_RE.search(text)
+    ):
+        return "delivery"
+    # 8. Termination vs payment: the keyword winner is payment,
+    # but an operative ending right is present and payment has no
+    # operative pattern — the ending right is the subject and the
+    # payment words are the ground or the consequence. The ground
+    # need not be non-payment: R2 DEV saas-01 c07 is a voluntary
+    # termination right whose consequence is paying out the
+    # remaining subscription fees, and no gold-payment clause in
+    # any DEV corpus contains an operative ending right, so the
+    # broader form cannot flip a genuine payment clause (the
+    # payment-operative guard still holds those).
+    if (
+        winner == "payment"
+        and _TERMINATION_OPERATIVE_RE.search(text)
+        and not _PAYMENT_OPERATIVE_RE.search(text)
+    ):
+        return "termination"
+    return None
+
+
+def _classify_v2(
+    heading: str | None,
+    content: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = (
+        _KEYWORD_PATTERNS_V2
+    ),
+) -> tuple[str, int, str | None, bool]:
+    """(clause_type, keyword_winner_score, rival, overridden) under
+    ``m2c-rules-2``.
+
+    Heading-once scoring (Task 3a): the body region is
+    ``operative_text`` — the full text minus a genuine title
+    heading (``risk_text``), so a title word scores once, in the
+    heading region. A body-like heading (a whole first sentence)
+    is returned unchanged, so its operative words still score as
+    body — the R1 heading-strip lesson (docs/m3/16): deleting
+    body text loses recall.
+
+    Rival + confidence (Task 3b/4): a tie, a close contest (the
+    runner-up scored >= 2), or any subject-test override records
+    the rival and caps confidence at medium (the caller applies
+    the cap) — a tie is never high-confidence (taxonomy §5.3).
+    A clean win (margin >= 2 over a runner-up below 2) records
+    no rival. ``score`` is the keyword winner's score (0 when no
+    keyword matched); an override can therefore return a label
+    with score 0, which the caller must not overwrite with label
+    inheritance.
+    """
+    body = operative_text(content, heading)
+    rules = (
+        _KEYWORD_RULES_V2
+        if patterns is _KEYWORD_PATTERNS_V2
+        else _KEYWORD_RULES_V1
+        if patterns is _KEYWORD_PATTERNS_V1
+        else _KEYWORD_RULES
+    )
+    scored = _score_types(heading, body, patterns, rules)
+    best_index = 0
+    best_key: tuple[int, int, int] = (0, 0, 0)
+    for index, row in enumerate(scored):
+        key = (row["score"], row["heading_hit"], -index)
+        if key > best_key:
+            best_key = key
+            best_index = index
+    winner = scored[best_index]["type"]
+    winner_score = scored[best_index]["score"]
+    text = content.lower()
+    override = _subject_override(text, winner, scored)
+    if override is not None and override != winner:
+        return override, winner_score, winner, True
+    label = override if override is not None else winner
+    runner: dict[str, Any] | None = None
+    for index, row in enumerate(scored):
+        if index == best_index:
+            continue
+        if runner is None or (row["score"], row["heading_hit"], -index) > (
+            runner["score"],
+            runner["heading_hit"],
+            -runner["index"],
+        ):
+            runner = {**row, "index": index}
+    rival: str | None = None
+    if winner_score == 0:
+        rival = None
+    elif runner is not None and (runner["score"] == winner_score or runner["score"] >= 2):
+        rival = runner["type"]
+    return label, winner_score, rival, False
+
+
 def _top_level_number(clause_number: str | None) -> str | None:
     """Top-level component of a number ("1" for "1", "1.1", "1.1(a)";
     "A" for "A", "A.1", "A.1(a)")."""
@@ -922,6 +1538,230 @@ def _top_level_number(clause_number: str | None) -> str | None:
         return None
     match = re.match(r"([A-Za-z]|\d+)", clause_number)
     return match.group(1) if match else None
+
+
+#: A leading number/label prefix on a heading line ("3. ",
+#: "Clause 1: ", "16. ") — stripped before the heading test so
+#: the dot in the number is not read as a sentence terminator.
+_HEADING_LIKE_PREFIX_RE = re.compile(
+    r"^\s*(clause|article|section)?\s*\d+(\.\d+)*\.?\s*:?\s*", re.IGNORECASE
+)
+#: A sentence terminator: ".", "!" or "?" followed by whitespace
+#: or end of text. A paragraph clause always has one; a heading
+#: line ("Clause 1: General Provisions", "TERM AND RENEWAL")
+#: never does.
+_SENTENCE_TERMINATOR_RE = re.compile(r"[.!?](\s|$)")
+
+
+def _is_heading_like_block(block_text: str) -> bool:
+    """True when a paragraph block is really a heading line, not a
+    clause: a single short line with no sentence in it. The
+    discriminator that keeps the paragraph split from splitting
+    continuations: in the m2c title-case fixture the trailing
+    block "Clause 1: General Provisions" is a section label, not
+    a clause, while every R2 DEV gold paragraph is a full
+    sentence ending in "."."""
+    text = block_text.strip()
+    if "\n" in text or len(text) > 80:
+        return False
+    text = _HEADING_LIKE_PREFIX_RE.sub("", text, count=1).strip()
+    return not _SENTENCE_TERMINATOR_RE.search(text)
+
+
+def _paragraph_blocks(
+    region_start: int, region_end: int, lines: list[tuple[int, int, str]]
+) -> list[tuple[int, int]]:
+    """Blank-line-separated non-empty line blocks in
+    ``[region_start, region_end)``. Each block is ``(start, end)``
+    covering its non-blank lines (the caller trims whitespace at
+    the edges, so a trailing blank line in a block is harmless)."""
+    blocks: list[tuple[int, int]] = []
+    block_start: int | None = None
+    block_end: int | None = None
+    for line_start, line_end, line in lines:
+        if line_start < region_start or line_start >= region_end:
+            continue
+        if line.strip():
+            if block_start is None:
+                block_start = line_start
+            block_end = line_end
+        elif block_start is not None:
+            blocks.append((block_start, block_end if block_end is not None else line_start))
+            block_start = None
+            block_end = None
+    if block_start is not None:
+        blocks.append((block_start, block_end if block_end is not None else region_end))
+    return blocks
+
+
+def _is_clean_paragraph_break(prev_text: str, next_text: str) -> bool:
+    """True when a blank-line break between two blocks is a real
+    paragraph break, not a line wrap: the previous block ends a
+    sentence (terminal punctuation, ignoring a closing quote or
+    parenthesis) and the next block starts a new sentence (a
+    capital letter or digit, ignoring an opening quote or
+    parenthesis). A blank line inside a sentence — "limited to
+    250,000 / it was advised that such loss was possible" (m2a
+    dev-service-01 4.2), "during business / hours, shall fix"
+    (m2b support-01 c01), "an event / outside its reasonable
+    control" (m2b supply-01 5.1) — is a wrap, and splitting
+    there breaks a single gold clause."""
+    prev = prev_text.strip().rstrip("\"'”’)]").rstrip()
+    if not prev or prev[-1] not in ".!?":
+        return False
+    nxt = next_text.strip().lstrip("\"'“‘(").lstrip()
+    return bool(nxt) and (nxt[0].isupper() or nxt[0].isdigit())
+
+
+def _is_different_provision(
+    block_text: str,
+    heading: str | None,
+    first_label: str | None,
+) -> bool:
+    """True when a continuation paragraph is a genuinely different
+    provision from the region's first paragraph (numbered
+    documents only): on its own it classifies to a real label
+    (keyword winner score >= 2) different from the first
+    paragraph's label. No score bar on the first paragraph: a
+    provision whose first paragraph carries no keyword at all —
+    R2 service-01 15.2 severability, which scores 0 — is still a
+    provision, and its transfer continuation is still a different
+    one; the continuation's own score >= 2 is the signal. The bar
+    is what keeps R1 franchise-01 3.1 whole (second paragraph
+    scores payment 2, same as the first) and m2a dev-supply-01
+    c03/c06 whole (continuations score 0–1), while letting R2
+    franchise-01 16.2 split off (assignment 2 vs warranties 1)."""
+    if first_label is None:
+        return False
+    label, score, _rival, _overridden = _classify_v2(heading, block_text)
+    return score >= 2 and label != first_label
+
+
+def _expand_paragraph_regions(
+    regions: list[tuple[int, int, _Boundary | None]],
+    text: str,
+    lines: list[tuple[int, int, str]],
+    ambiguous_lines: set[int],
+) -> list[tuple[int, int, _Boundary | None]]:
+    """Split a region into one clause per blank-line-separated
+    paragraph (``m2c-rules-2`` only).
+
+    The R2 DEV corpus (workstream B) numbers paragraphs as
+    clauses: an unnumbered DOCX section under an ALL-CAPS heading
+    holds several paragraph clauses (saas-01: 17 sections, 35
+    gold clauses), and a numbered sub-clause can hold a second
+    paragraph that gold numbers as the next sub-clause
+    (franchise-01 16.1 warranties + 16.2 assignment). The v1
+    segmenter emits one clause per section, so those paragraphs
+    were never measured at all (overlap 1.00, inexact span).
+
+    Rules: only regions with a real (non-marker) boundary; never
+    a region containing an ambiguous line (ambiguous regions do
+    not split, by design); never the whole-document fallback
+    region. A heading-like block (single short line, no sentence
+    in it — "Clause 1: General Provisions", "TERM AND RENEWAL")
+    is not a clause: it attaches to the next paragraph as its
+    heading, or, if it is the last block, merges backward into
+    the previous clause (the v1 behaviour — the label line was
+    part of that clause's text). A continuation paragraph gets a
+    synthetic boundary with no number and no heading unless a
+    heading-like block precedes it — the number is not in the
+    text, so it is not fabricated (gold calls it 16.2; the
+    evaluation matches spans, not numbers) — at the region's
+    depth, so the parent stack treats it as a sibling of the
+    first paragraph.
+
+    Two guards keep the split from breaking the older corpora,
+    whose gold convention is one clause per section, not per
+    paragraph: (1) a blank line splits only at a clean sentence
+    boundary (``_is_clean_paragraph_break``) — a wrap inside a
+    sentence never splits; (2) in a document that HAS numbered
+    boundaries, a clean-sentence continuation splits only when
+    it is a genuinely different provision
+    (``_is_different_provision``) — a second paragraph of the
+    same provision stays part of its clause. In a document with
+    no numbered boundaries at all (saas-01), every clean
+    sentence boundary splits, because paragraphs are the only
+    clause unit the document has.
+    """
+    has_numbered = any(boundary is not None and boundary.numbered for _, _, boundary in regions)
+    expanded: list[tuple[int, int, _Boundary | None]] = []
+    for region_start, region_end, boundary in regions:
+        if (
+            boundary is None
+            or boundary.is_marker
+            or any(region_start <= ls < region_end for ls in ambiguous_lines)
+        ):
+            expanded.append((region_start, region_end, boundary))
+            continue
+        blocks = _paragraph_blocks(region_start, region_end, lines)
+        if len(blocks) < 2 or all(_is_heading_like_block(text[s:e]) for s, e in blocks):
+            expanded.append((region_start, region_end, boundary))
+            continue
+        # Groups: (start, end, heading-or-None), one per paragraph.
+        groups: list[tuple[int, int, str | None]] = []
+        pending: tuple[int, int, str] | None = None
+        prev_block_text: str | None = None
+        first_label: str | None = None
+        for block_start, block_end in blocks:
+            block_text = text[block_start:block_end]
+            if _is_heading_like_block(block_text):
+                if pending is None:
+                    pending = (block_start, block_end, block_text.strip())
+                else:
+                    pending = (
+                        pending[0],
+                        block_end,
+                        text[pending[0] : block_end].strip(),
+                    )
+                continue
+            if pending is not None:
+                group_start, group_heading = pending[0], pending[2]
+                pending = None
+            else:
+                group_start, group_heading = block_start, None
+            if not groups:
+                groups.append((group_start, block_end, group_heading))
+                first_label, _score, _rival, _overridden = _classify_v2(
+                    boundary.heading, block_text
+                )
+            elif (
+                prev_block_text is not None
+                and _is_clean_paragraph_break(prev_block_text, block_text)
+                and (
+                    not has_numbered
+                    or _is_different_provision(block_text, group_heading, first_label)
+                )
+            ):
+                groups.append((group_start, block_end, group_heading))
+            else:
+                # Continuation of the current paragraph: extend it.
+                start, end, heading = groups[-1]
+                groups[-1] = (start, block_end, heading)
+            prev_block_text = block_text
+        if pending is not None and groups:
+            # Trailing heading-like block(s): merge backward.
+            start, end, heading = groups[-1]
+            groups[-1] = (start, pending[1], heading)
+        if not groups:
+            expanded.append((region_start, region_end, boundary))
+            continue
+        expanded.append((region_start, groups[0][1], boundary))
+        for group_start, group_end, group_heading in groups[1:]:
+            expanded.append(
+                (
+                    group_start,
+                    group_end,
+                    _Boundary(
+                        line_start=group_start,
+                        clause_number=None,
+                        heading=group_heading,
+                        depth=boundary.depth,
+                        numbered=False,
+                    ),
+                )
+            )
+    return expanded
 
 
 def _is_heading_only_region(boundary: _Boundary | None, content: str) -> bool:
@@ -950,16 +1790,29 @@ def segment_document(
 
     ``classifier_version`` selects the rule set: ``"m2a-rules-2"``
     (the default, FROZEN — every existing evaluation harness calls
-    with no argument and keeps measuring the frozen baseline) or
-    ``"m2c-rules-1"`` (``ACTIVE_CLASSIFIER_VERSION``; the
-    production service passes it explicitly). Any other value
-    raises ValueError. The frozen rule set is never edited: all
-    m2c-rules-1 behaviour is branched on ``new_rules`` below.
+    with no argument and keeps measuring the frozen baseline),
+    ``"m2c-rules-1"`` (preserved — historical evaluations re-run
+    under it by name), or ``"m2c-rules-2"``
+    (``ACTIVE_CLASSIFIER_VERSION``; the production service passes
+    it explicitly). Any other value raises ValueError. The frozen
+    rule set is never edited: all m2c-rules-1 behaviour is branched
+    on ``new_rules``, all m2c-rules-2 behaviour on
+    ``new_rules_v2``.
     """
     if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
         raise ValueError(f"unknown classifier version: {classifier_version!r}")
-    new_rules = classifier_version == ACTIVE_CLASSIFIER_VERSION
-    patterns = _KEYWORD_PATTERNS_V1 if new_rules else _KEYWORD_PATTERNS
+    # v1 features (lettered headings, title-case headings,
+    # section-body clauses, parent-first inheritance) are shared by
+    # v1 and v2; v2 adds its own behaviour on top. The frozen path
+    # (neither flag) is untouched.
+    new_rules = classifier_version in (CLASSIFIER_VERSION_V1, ACTIVE_CLASSIFIER_VERSION)
+    new_rules_v2 = classifier_version == ACTIVE_CLASSIFIER_VERSION
+    if new_rules_v2:
+        patterns = _KEYWORD_PATTERNS_V2
+    elif new_rules:
+        patterns = _KEYWORD_PATTERNS_V1
+    else:
+        patterns = _KEYWORD_PATTERNS
     joined = join_pages(pages)
     text = joined.text
     if not text.strip():
@@ -973,7 +1826,13 @@ def segment_document(
     ambiguous_lines: set[int] = set()  # line starts that failed to split
     for idx, (line_start, _line_end, line) in enumerate(lines):
         boundary = _detect_boundary(
-            line, line_start, idx, first_content_idx, new_rules=new_rules, lines=lines
+            line,
+            line_start,
+            idx,
+            first_content_idx,
+            new_rules=new_rules,
+            lines=lines,
+            new_rules_v2=new_rules_v2,
         )
         if boundary is not None:
             raw_boundaries.append(boundary)
@@ -1024,6 +1883,11 @@ def segment_document(
             if last_start <= line_start < last_end and _SIGNATURE_RE.match(line.strip()):
                 regions[-1] = (last_start, line_start, last_boundary)
                 break
+
+    # m2c-rules-2: split a region into one clause per blank-line
+    # paragraph (R2 DEV corpus shape — see _expand_paragraph_regions).
+    if new_rules_v2:
+        regions = _expand_paragraph_regions(regions, text, lines, ambiguous_lines)
 
     clauses: list[SegmentedClause] = []
     stack: list[tuple[int, int, bool]] = []  # (depth, ordinal, is_marker)
@@ -1114,13 +1978,19 @@ def segment_document(
         region_ambiguous = any(
             region_start <= line_start < last_content_start for line_start in ambiguous_lines
         )
-        clause_type, score = _classify(heading, content, patterns)
+        if new_rules_v2:
+            clause_type, score, rival, overridden = _classify_v2(heading, content, patterns)
+        else:
+            clause_type, score = _classify(heading, content, patterns)
+            rival = None
+            overridden = False
         if region_ambiguous:
             # Ambiguous region: do not split (already one region) and
             # do not force a label — one clause, low confidence, other.
             clause_type = "other"
             confidence = "low"
-        elif score == 0:
+            rival = None
+        elif score == 0 and not overridden:
             # No keyword signal: inherit a label (docs/m2/02 §3.5) —
             # a sub-clause that only elaborates its parent keeps the
             # parent's label. In m2c-rules-1 the PARENT comes first:
@@ -1163,6 +2033,12 @@ def segment_document(
                                 else "low"
                             )
                             break
+        elif overridden or rival is not None:
+            # m2c-rules-2: a subject-test override or a tie / close
+            # contest is never high-confidence (taxonomy §5.3) — the
+            # rival is recorded in ``secondary_candidate`` instead
+            # of being silently resolved by taxonomy order.
+            confidence = "medium"
         elif numbered:
             confidence = "high"
         else:
@@ -1182,6 +2058,7 @@ def segment_document(
                 end_char=end,
                 classification_confidence=confidence,
                 classifier_version=classifier_version,
+                secondary_candidate=rival if new_rules_v2 else None,
                 parent_ordinal=parent_ordinal,
                 ambiguous=region_ambiguous,
             )

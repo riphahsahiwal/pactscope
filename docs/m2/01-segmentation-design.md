@@ -1,7 +1,7 @@
 # M2-A · 01 — Deterministic Clause Segmentation: Design
 
 - **Status:** implemented, DEV evaluation passing (see §11)
-- **Classifier version:** `m2c-rules-1` (active as of M2-C; `m2a-rules-2` frozen — see §14)
+- **Classifier version:** `m2c-rules-2` (active as of M3-B-R2; `m2c-rules-1` and `m2a-rules-2` frozen — see §15)
 - **Owner workstream:** C (segmentation baseline)
 - **References:** `docs/m1/06-taxonomy-risk-rubric.md` §2 (taxonomy v0.1, segmentation
   rules), `docs/DATABASE.md` §4/§6 (clauses table proposal, RLS),
@@ -192,6 +192,20 @@ ambiguous region is one clause, type `other`, low confidence.
   heading tie-break, parent/section label inheritance. DEV evaluation:
   exact F1 1.000 (57/57), classification accuracy 1.000, macro-F1 1.000,
   abstention 1.8% (see §11).
+- `m2c-rules-1` (frozen — was current through M2-C; see §14) — lettered
+  headings, title-case unnumbered headings, section-body clauses,
+  same-top parent resolution, guarded parent-first inheritance.
+  DEV evaluation: exact F1 1.000 (60/60), classification accuracy
+  1.000 (see docs/m2/08 §2.3.1).
+- `m2c-rules-2` (active as of M3-B-R2; see §15) — classifier-only
+  fixes for the force-majeure / renewal / notices / ip scoring
+  contests lost on attested R1 DEV phrasing, plus heading-once
+  scoring, tie/rival confidence capping, and one narrow
+  segmentation guard (wrapped date lines are not boundaries).
+  Evaluation: m2a–m2c identical to v1; m2d DEV exact F1 0.942 →
+  1.000, completeness 0.750 → 0.800; m2d TEST exact F1 0.966 →
+  1.000, completeness 0.810 → 0.845; R1 DEV full-document
+  classification 104/132 → 132/132 (see docs/m3/20 §4–§5).
 
 Bumping the version is the only way the pipeline changes: the same pages +
 the same pipeline version always produce identical clause rows (see §7).
@@ -356,6 +370,11 @@ Add to the clauses section of `docs/API.md`:
    `ordinal`, `classification_confidence` (`high`/`medium`/`low`),
    `classifier_version` (active rules version — `m2c-rules-1` as of
    M2-C; earlier rows carry `m2a-rules-2`), `created_at`.
+
+M3-B-R2 note (2026-11-20): the active classifier version is now
+`m2c-rules-2` (docs/m3/20 §8); rows segmented earlier carry
+`m2a-rules-2` or `m2c-rules-1`. The M2-C sentence above is the
+historical record.
 
 ## 13. Parent-clause invariant (M2-B workstream D, 2026-11-19)
 
@@ -672,3 +691,262 @@ swallows an error raised inside the segmenter itself.
   default preserved).
 - `ruff check` + `ruff format --check` clean; `mypy` clean on
   `segmentation.py` and `clause_service.py`.
+
+## 15. M3-B-R2 rules `m2c-rules-2` (workstream C, 2026-11-20)
+
+M3-B-R2 fixes the classifier scoring contests the M3-B-R1
+evaluation lost on attested phrasing (docs/m3/18 audit §4; R1
+report §5–§6): all 11 R1 force-majeure clauses landed in
+`termination`, renewal lost to `term`, notices lost to
+`delivery`, ip lost to `delivery`/`other`. No new labels — the
+existing `force_majeure` label (taxonomy v0.2 §2.15) is used, and
+the taxonomy's operative-effect test (§3.1) decides each contest.
+Full per-fix before/after evidence: docs/m3/20.
+
+### 15.1 Versioning decision
+
+`CLASSIFIER_VERSION = "m2a-rules-2"` stays FROZEN as the
+`segment_document` default, and `_classify` keeps the frozen
+`_KEYWORD_PATTERNS` as its default, for the same reasons as §14.1
+(the frozen baseline tests must keep measuring the frozen rules).
+The new version is `ACTIVE_CLASSIFIER_VERSION = "m2c-rules-2"`,
+listed in `KNOWN_CLASSIFIER_VERSIONS` alongside both frozen
+versions; `m2c-rules-1` is now frozen and selectable in exactly
+the same way. All new behaviour is branched on a `new_rules_v2`
+flag; the frozen code path and the v1 tuples are never edited.
+`clause_service` picks the active version up automatically (it
+passes `ACTIVE_CLASSIFIER_VERSION` through); only its docstring
+changed.
+
+**Sequencing note (blocks end-to-end analysis, not the
+segmenter):** `risk_rules.py` has its own
+`KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1")`,
+and `analysis.py` imports it and rejects unknown classifier
+versions (P-02, 422 `CLASSIFIER_VERSION_UNKNOWN`). Clauses
+produced under `m2c-rules-2` fail closed in end-to-end analysis
+until workstream D adds `"m2c-rules-2"` to that tuple — exact
+patch spec in docs/m3/20 §8. Pure-segmenter work (m2a–m2d clause
+evaluations, provenance via `clause_service`) is unaffected.
+
+### 15.1a Registration surface (all three places, every bump)
+
+A classifier version is not registered until it is listed in
+ALL THREE places below; the `m2c-rules-2` bump repeated the
+M2-C gap by landing the first two and leaving the third to a
+separate workstream, which blocked the R2 harness's end-to-end
+path at its version assert (docs/m3/20 §8). The next bump must
+land all three together (or in one sequenced handoff that names
+the third explicitly):
+
+1. **`backend/app/services/segmentation.py`** (workstream C):
+   `ACTIVE_CLASSIFIER_VERSION`, `KNOWN_CLASSIFIER_VERSIONS`,
+   and the frozen `CLASSIFIER_VERSION` default. This is what the
+   segmenter emits and what the clause evaluations measure.
+2. **`backend/app/services/risk_rules.py`** (workstream D):
+   `KNOWN_CLASSIFIER_VERSIONS` (line 72). This is what the risk
+   engine enforces: `evaluate_rules` (A-07) and `run_analysis`
+   (P-02) both reject an unregistered version, and the R2
+   harness fails its `_require_classifier_registered` assert
+   before evaluating anything. A version that is live in (1)
+   but missing here is segmentable but unanalysable.
+3. **`docs/m2/01-segmentation-design.md`** (this file): §5
+   version list + the version section (§14, §15, …). This is
+   the human-readable record that (1) and (2) agree.
+
+To verify a bump end-to-end, run the R2 harness DEV path with
+the version selected explicitly
+(`PACTSCOPE_M3B_R2_CLASSIFIER_VERSION=<new version>`,
+`PACTSCOPE_M3B_R2_RULE_VERSION=<installed rule version>` —
+the harness defaults are the previous versions, so an
+unselected run silently measures the old ones) and confirm the
+DEV tests pass; the TEST tests stay gated
+(`PACTSCOPE_RUN_M3B_R2_EVAL=1`) and are never run for tuning.
+The rule version has the same shape of gap: the installed
+`RULE_SET_VERSION` in `risk_rules.py` (now `m3b-rules-3`) must
+match the harness's requested `RULE_VERSION`, or the harness
+fails its `_require_rule_version` assert first.
+
+### 15.2 The new rules
+
+- **Subject tests** (`_subject_override`, v2 only, run after
+  keyword scoring on the full clause text, first match wins in
+  fixed order): (1) force_majeure — an event-list word plus relief
+  language (prevents/stops a party from performing, non-liability
+  for delay/failure, "while the event", "event goes on/lasts/
+  continues", suspension); an event word without relief is NOT
+  force majeure (an ending right that merely mentions a flood as
+  its trigger stays `termination`). (2) renewal — "renews
+  automatically" / "automatically renew" / "auto-renew", "notice
+  of non-renewal", or extend + agreement/period, UNLESS the span's
+  subject is the first period ("initial term" / "starts on" —
+  this is what keeps the m2a dev-service-01 c14 gold `term` trap
+  as `term`). (3) notices — a notice/notify word plus a notice
+  method ("must be sent", "sent to", "by email", "deemed
+  received", "delivered by hand", "must notify … within", "raise
+  a claim"), no delivery operative duty, not a duty to tell about
+  a specific event belonging to another type ("data breach" /
+  "personal data" — taxonomy §2.18), and only when the keyword
+  winner is `delivery` / `other` / `termination` (a
+  confidentiality clause with a subordinate breach-notification
+  sentence stays `confidentiality` — R1 DEV nda-01 c03, saas-01
+  c12). (4) ip — an ownership statement ("owns … rights" within
+  20 chars, "belong to", "ownership of", "all rights in"), no
+  delivery operative duty, same winner guard as notices.
+  (5) assignment — "no right to end/terminate" plus a
+  change-of-control phrase, only when the keyword winner is
+  `termination`. (6) termination via carry-out — delivery's whole
+  score is "carry out", its object is a duty/obligation, and an
+  operative ending right is present. (7) delivery vs payment —
+  winner is payment but payment has no operative pattern while
+  delivery does ("must deliver/supply/provide", "deliver the …
+  to"). (8) termination vs payment — winner is payment, an
+  operative ending right is present, and the ending is FOR
+  non-payment ("fails to pay" / "non-payment").
+- **Keyword additions** (`_KEYWORD_RULES_V2`, whole-type
+  replacements, each with its DEV evidence in a code comment):
+  force_majeure += "event goes on", "event lasts", "outside a
+  party's control", "outside its control", "outside its reasonable
+  control", "outside the party's control", "stops a party from
+  performing", "prevents a party from performing", "liable for the
+  delay", "liable for a failure to perform"; termination += "ends
+  this agreement"; renewal += "extend"; delivery += "access to";
+  ip += "owns", "right to run"; notices += "notify", "raise a
+  claim", "raise any claim"; data_protection += "data breach",
+  "personal information" (R2 round); assignment += "ownership
+  change", "transfer this agreement" (R2 round — bare
+  "transfer" stays out: payment/ip in the older corpora);
+  payment += "instalment" (the §14.3 claim that every instalment
+  clause also carries `pay`/`interest` is false for R1 DEV
+  supply-01 c03 — "The annual fee for the produce is NZD 240,000,
+  paid in monthly instalments of NZD 20,000" carries no other
+  payment keyword), "paying" (R2 round — "late in paying the
+  subscription fee", payment in every DEV hit, 4/4);
+  definitions += "will have the meaning" (R2 round);
+  confidentiality += "secret" (R2 round — nda-01 c03 has no
+  "confidential" word at all).
+- **Heading scored once** (v2 only): the body region for scoring
+  is `risk_text.operative_text(content, heading)` — the full text
+  minus a genuine title heading only; body-like headings (a whole
+  first sentence) return unchanged, preserving the R1
+  heading-strip lesson (docs/m3/16).
+- **Ties and close contests** (v2 only): the rival is recorded
+  when there is an exact tie OR the runner-up scored ≥ 2, and any
+  subject-test override records the keyword winner as the rival;
+  a rival present (or an override) caps confidence at medium — a
+  tie is never high-confidence (taxonomy §5.3). Clean wins
+  (margin ≥ 2 over a runner-up below 2) record no rival. The
+  rival lives in the new `SegmentedClause.secondary_candidate`
+  field (in-memory only, default `None`, `None` for all older
+  versions) — the `Clause` model has no such column, so X-03
+  still cannot fire on persisted rows; that residual is documented
+  in docs/m3/20 §6, not hidden.
+- **Wrapped date lines are not boundaries** (v2 only,
+  `_DATE_FRAGMENT_RE`): a line that is a day number + month name +
+  year (e.g. "14 January 2031.") is not a numbered depth-1
+  boundary. Independently evidenced by the R1 DEV nda-01 c04/c05
+  exact-span mismatch (a wrapped date line at the end of clause
+  3.1's sentence was detected as boundary "14" and attached as a
+  section heading to 3.2). Before: R1 DEV exact spans 130/132;
+  after: 132/132. m2a–m2d segmentation is unchanged or improved
+  (see §15.4).
+- **Paragraph split** (v2 only, `_expand_paragraph_regions`): a
+  region splits into one clause per blank-line-separated
+  paragraph, with a heading-like block attaching to the next
+  paragraph as its heading (or merging backward if trailing) and
+  a continuation paragraph getting a synthetic boundary with no
+  number (the number is not in the text, so it is not
+  fabricated). Two guards keep the older corpora whole: (1) a
+  blank line splits only at a clean sentence boundary
+  (`_is_clean_paragraph_break` — previous block ends with
+  terminal punctuation, next starts with a capital letter or
+  digit; a blank line inside a sentence is a wrap), and (2) in a
+  document that HAS numbered boundaries, a clean-sentence
+  continuation splits only when it is a genuinely different
+  provision (`_is_different_provision` — on its own it classifies
+  to a real label, winner score ≥ 2, different from the first
+  paragraph's label). In a document with no numbered boundaries
+  at all, every clean sentence boundary splits. Evidenced by the
+  R2 DEV saas-01 gap (17 clauses emitted for 35 gold; docs/m3/20
+  §1.7, §3.4): R2 DEV exact spans 165/204 → 197/204. The
+  unguarded form regressed m2a–m2d (m2a DEV exact F1 1.000 →
+  0.915) and was narrowed on DEV evidence before accepting it.
+
+### 15.3 What was deliberately not changed
+
+- **Bare event-list words** ("flood", "fire", "war") are not
+  standalone keywords — evidence only inside the force-majeure
+  subject test (they would re-open the sponsorship c12 defined-term
+  trap, §14.3).
+- **"renews automatically" / "automatically renew" are not
+  keywords** — subject-test only, because the m2a c14 gold `term`
+  trap contains "renews automatically" ("starts on the Effective
+  Date and continues for an initial term of 24 months, then renews
+  automatically…"). Likewise "successive periods" / "further
+  terms of" and "extension" ("extension of time" risk) are not
+  added; "brand" has no DEV attestation.
+- **"notification" / "notified"** are not added (not attested as a
+  gap); **"paid"** stays out (consult F.1 liability_cap trap,
+  §14.3); the US spelling **"installment"** stays out (the
+  `install` stem already matches it as delivery — the v1 UK/US
+  asymmetry, docs/m2/08 §2.5 — no US-spelled instalment clause is
+  attested in any DEV corpus); bare **"fee"** stays out (39 DEV
+  clauses across 9 gold labels — it would flip correctly-labelled
+  liability_cap/indemnity clauses on a tie; docs/m3/20 §3.4).
+- **No single-newline paragraph split** (docs/m3/20 §3.4): the PDF
+  transfer pairs (supply/franchise 16.1s) are separated by one
+  newline, indistinguishable from a wrapped line; splitting on
+  single newlines would over-split ordinary two-sentence clauses.
+  **No leading-space span change**: the 3 saas 1-char trims are a
+  span convention difference, reported not fixed.
+- **No `risk_rules.py` change** (workstream D owns it); no new
+  guard module (classifier-side confidence capping + rival
+  recording was sufficient); no schema migration
+  (`secondary_candidate` is in-memory only — see §15.2); no
+  threshold moves; taxonomy stays v0.2 provisional (D-10 still
+  OPEN); CoC-02 untouched.
+
+### 15.4 Verification
+
+- New unit tests: `backend/tests/unit/test_segmentation_m2c_r2.py`
+  (41 tests, red-green verified) + the 19 `test_segmentation.py`
+  + 19 `test_segmentation_m2c.py` + `test_risk_text.py` tests:
+  111 passed (single run).
+- Reproducibility: the m2a–m2d evaluations re-run under
+  `m2c-rules-1` reproduce the recorded baselines exactly on all
+  seven splits (command: `backend/.venv/bin/python
+  .tmp/eval_r2.py m2c-rules-1` — a scratch probe importing the
+  existing harnesses, not a harness edit).
+- No regression under `m2c-rules-2` (same probe): m2a DEV 1.000 /
+  1.000, m2a TEST 1.000 / 0.983, m2b 1.000 / 1.000, m2c DEV 1.000 /
+  1.000, m2c TEST 1.000 / 0.931 — all identical to v1; m2d DEV
+  exact F1 0.942 → 1.000, accuracy 0.789 → 0.817, macro-F1
+  0.733 → 0.789, completeness 0.750 → 0.817; m2d TEST exact F1
+  0.966 → 1.000, accuracy 0.839 → 0.845, macro-F1 0.739 → 0.800,
+  completeness 0.810 → 0.845. R1 DEV full-document: exact spans
+  130/132 → 132/132, classification 104/130 → 132/132,
+  completeness 0.788 → 1.000. R2 DEV full-document: exact spans
+  165/204 → 197/204, classification 137/165 → 185/197,
+  completeness 0.672 → 0.907 (docs/m3/20 §3.4).
+- R2 harness DEV (`test_m3b_r2_gold_dev` +
+  `test_m3b_r2_e2e_dev`, `PACTSCOPE_M3B_R2_CLASSIFIER_VERSION=
+  m2c-rules-2 PACTSCOPE_M3B_R2_RULE_VERSION=m3b-rules-3`): both
+  PASS under v2 (docs/m3/20 §8.3).
+- Provenance + STALE: the two
+  `test_classifier_version_provenance_r2.py` tests pass (scoped
+  solo), and the existing byte-identical STALE test passes under
+  ACTIVE `m2c-rules-2` (docs/m3/20 §7).
+- Gate test
+  (`test_m2c_independent_eval.py::test_m2c_new_rules_gate`,
+  `PACTSCOPE_RUN_M2C_EVAL=1`): passes under v2 — part (b) now
+  measures v2 and all thresholds + completeness floors hold
+  (docs/m2/08 §2.3.3 bars).
+- The frozen m2d baseline test
+  (`test_m2d_independent_eval.py::test_m2d_baseline_evaluation`)
+  asserts `ACTIVE_CLASSIFIER_VERSION == "m2c-rules-1"` and needs a
+  one-line literal pin to `"m2c-rules-1"` in its segmenter call to
+  keep measuring the frozen baseline — harness touch, NOT applied
+  here, handed to the coordinator (docs/m3/20 §8).
+- `ruff check` + `ruff format`, `mypy` clean on
+  `segmentation.py` and `clause_service.py` (final run
+  2026-11-20). A clean full-backend-suite run is still owed and
+  must be scheduled with the coordinator first (docs/m3/20 §9).

@@ -15,7 +15,9 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  *
  * Grounded expectations (verified live 2026-11-20 via the API):
  * gold-nda.pdf segments to 15 clauses with classifier
- * `m2c-rules-1`; analyzing it returns a completed run with 11
+ * `m2c-rules-1` (M3-B-R2: the active classifier is now
+ * `m2c-rules-2`, and the expects below assert it); analyzing
+ * it returns a completed run with 11
  * candidates (all `confidentiality_survival`, medium/low), 15
  * abstentions, 0 rejected verification. Re-analysis returns the
  * SAME run id (idempotent). Re-segmentation stales the old
@@ -58,7 +60,7 @@ async function signIn(page: Page, email: string) {
   await page
     .getByRole("button", { name: "Sign in (local development)" })
     .click();
-  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 });
 }
 
 async function createContract(page: Page) {
@@ -131,7 +133,7 @@ async function segmentDocument(page: Page) {
   const action = segmentSection(page);
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-1/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-2/),
   ).toBeVisible({ timeout: 15_000 });
 }
 
@@ -154,7 +156,7 @@ async function diagnosticsRunId(page: Page): Promise<string> {
   // then run + outcomes), so wait for the run-metadata line before
   // reading the id — otherwise this races the async load.
   await expect(
-    section.getByText(/Rule set m3b-rules-2 · Classifier/),
+    section.getByText(/Rule set m3b-rules-3 · Classifier/),
   ).toBeVisible({ timeout: 15_000 });
   const text = (await section.textContent()) ?? "";
   const match = /Run ([0-9a-f-]{36})/.exec(text);
@@ -251,7 +253,7 @@ test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics
     section.getByText(/Candidates: 11 · Abstentions: 15 · Rejected verification: 0/),
   ).toBeVisible();
   await expect(
-    section.getByText(/Rule set m3b-rules-2 · Classifier m2c-rules-1 · Purpose evaluation/),
+    section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-2 · Purpose evaluation/),
   ).toBeVisible();
   // Full disclaimer behind the toggle, marked PROVISIONAL, verbatim.
   await section
@@ -329,7 +331,7 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Replace clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-1/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-2/),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     section.getByText(

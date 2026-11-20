@@ -42,7 +42,7 @@ from app.services import analysis as analysis_service
 from app.services import clause_service
 from app.services.evidence import VerificationResult, VerificationStatus
 from app.services.risk_rules import RULE_SET_VERSION, evaluate_rules
-from app.services.segmentation import join_pages
+from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION, join_pages
 from tests.conftest import (
     CONTRACT_A_ID,
     CONTRACT_B_ID,
@@ -179,7 +179,7 @@ def _engine_evaluation(db, version_id=VERSION_A_ID):  # type: ignore[no-untyped-
         clauses,
         pages,
         document_version_id=version_id,
-        classifier_version="m2c-rules-1",
+        classifier_version=ACTIVE_CLASSIFIER_VERSION,
     )
 
 
@@ -189,7 +189,7 @@ def _make_running_run(db, user, contract_id, version_id):  # type: ignore[no-unt
     manifest = {
         "rule_version": RULE_SET_VERSION,
         "rule_module_hash": "test-only-hash",
-        "classifier_version": "m2c-rules-1",
+        "classifier_version": ACTIVE_CLASSIFIER_VERSION,
         "taxonomy_version": "0.2",
         "rubric_version": "0.1",
         "verifier_version": "evidence-verifier-1",
@@ -291,7 +291,7 @@ def test_correct_span_persists_verified(seeded_db):
             assert finding.candidate_status == "proposed"
             assert finding.review_status == "unreviewed"
             assert finding.rule_version == RULE_SET_VERSION
-            assert finding.classifier_version == "m2c-rules-1"
+            assert finding.classifier_version == ACTIVE_CLASSIFIER_VERSION
         for span in spans:
             assert span.verification_status == "verified"
             assert span.quoted_text == joined_text[span.start_char : span.end_char]

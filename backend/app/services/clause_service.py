@@ -6,13 +6,13 @@ validates every span, and persists the clauses — replacing any
 previous segmentation of the same version in ONE transaction.
 
 Idempotent re-segmentation: the same pages + the same pipeline
-version (``m2c-rules-1``, the active version) always produce identical
+version (``m2c-rules-2``, the active version) always produce identical
 clause rows, excluding ``id`` and ``created_at``. Re-segmenting deletes
 the old rows and inserts the new ones in a single transaction, so a
 crash mid-write rolls back and the version never holds a half-old,
 half-new clause set. The frozen ``m2a-rules-2`` rule set remains
 runnable for evaluation (``segment_document`` default); the service
-passes the active version explicitly (docs/m2/01 §14) — through
+passes the active version explicitly (docs/m2/01 §15) — through
 ``_segment``, which omits the version argument only for a
 version-less segmenter (the 1-arg fakes in the parent-invariant
 integration tests).

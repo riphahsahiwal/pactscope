@@ -1,4 +1,4 @@
-"""Deterministic risk-rules engine (M3-B-R1, ``m3b-rules-2``).
+"""Deterministic risk-rules engine (M3-B-R2, ``m3b-rules-3``).
 
 Pure functions only: no I/O, no database, no network, no model, no
 randomness, no wall-clock. Standard library only (``re``,
@@ -62,14 +62,18 @@ from uuid import UUID
 
 from app.services.risk_text import operative_text
 
-RULE_SET_VERSION = "m3b-rules-2"
+RULE_SET_VERSION = "m3b-rules-3"
 TAXONOMY_VERSION = "0.2"
 RUBRIC_VERSION = "0.1"
 
 #: Known classifier versions that may have produced the input
 #: clauses (``docs/m2/01`` §14). Any other ``classifier_version``
 #: fails closed (ValueError) — the A-07 version check.
-KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1")
+#: ``m2c-rules-2`` registered 2026-11-20 (M3-B-R2 workstream C):
+#: it is the active classifier version (``segmentation.
+#: ACTIVE_CLASSIFIER_VERSION``); without this registration
+#: ``analysis.run_analysis`` rejects its clauses at P-02.
+KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")
 
 #: Fixed numeric thresholds, part of the rule definitions
 #: (design §2.5 rule -02, §2.7 rule -02; OQ-05). Recorded here
@@ -154,8 +158,8 @@ class RuleCandidate:
     title: str  # "Potential issue: <category in plain words>"
     explanation: str  # "This clause appears to ... Review priority: <severity>." + reason
     severity_rationale: str
-    detection_basis: str  # always "pattern" for m3b-rules-2
-    interpretation_status: str  # always "provisional" for m3b-rules-2
+    detection_basis: str  # always "pattern" for m3b-rules-3
+    interpretation_status: str  # always "provisional" for m3b-rules-3
     evidence: tuple[RuleEvidence, ...]  # 1 span, or 2-3; critical MUST have >= 2
     source_confidence: str  # primary clause's classification_confidence
 
@@ -339,7 +343,8 @@ RULE_REGISTRY: tuple[RuleDefinition, ...] = (
         "m3b-payment_terms-04",
         "payment_terms",
         "medium",
-        "two payment amounts in different currency tokens with no conversion pattern",
+        "two payment amounts in different currency tokens with no conversion pattern, "
+        "joined by positive evidence (same clause, cross-reference, or same payment section)",
         (1, 2),
     ),
     _def(
@@ -2215,6 +2220,109 @@ def _rule_payment_terms_03(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
+#: Payment vocabulary for ``m3b-payment_terms-04`` (M3-B-R2,
+#: ``docs/m3/21``): a currency mention counts only in a sentence
+#: that states a payment — a fee/price/cost noun or a
+#: pay/bill/invoice verb. A bare currency code in a sentence with
+#: no payment wording ("the USD figure in schedule 2 is shown for
+#: reference only") is a passing mention, not a payment term.
+_PAYMENT_WORDS = (
+    "fee",
+    "fees",
+    "price",
+    "prices",
+    "cost",
+    "costs",
+    "amount",
+    "amounts",
+    "charge",
+    "charges",
+    "payment",
+    "payments",
+    "invoice",
+    "invoices",
+    "bill",
+    "bills",
+    "levy",
+    "levies",
+    "royalty",
+    "royalties",
+    "instalment",
+    "instalments",
+    "installment",
+    "installments",
+    "subscription",
+    "pay",
+    "pays",
+    "paid",
+    "payable",
+    "billed",
+    "invoiced",
+    "reimburse",
+    "reimburses",
+    "reimbursed",
+)
+_PAYMENT_WORD_RE = re.compile(r"\b(?:" + "|".join(_PAYMENT_WORDS) + r")\b")
+
+#: A sentence stating a ceiling ("the total amount payable must
+#: not exceed USD 10,000") states a limit, not the currency the
+#: payment is made in — its currency does not count for PT-04.
+#: ("maximum"/"cap" are deliberately NOT markers: "the maximum
+#: fee is USD 5,000" still states the fee's own currency.)
+_PT04_CAP_MARKERS = (
+    "not exceed",
+    "no more than",
+    "not more than",
+    "up to",
+)
+
+
+def _attached_currencies(text: str) -> tuple[set[str], list[tuple[str, float]]]:
+    """(currency codes, amounts) stated in payment sentences of
+    ``text``: a sentence counts when it contains a payment word
+    and no cap/limit marker. Amounts and bare mentions in other
+    sentences — a passing mention, or a currency stated only as a
+    ceiling — do not count (M3-B-R2, ``docs/m3/21``)."""
+    codes: set[str] = set()
+    amounts: list[tuple[str, float]] = []
+    for sentence in re.split(r"[.;]", _norm(text)):
+        if not _PAYMENT_WORD_RE.search(sentence):
+            continue
+        if any(marker in sentence for marker in _PT04_CAP_MARKERS):
+            continue
+        codes |= _find_currency_codes(sentence)
+        amounts.extend(_find_amounts(sentence))
+    return codes, amounts
+
+
+def _top_section(clause_number: str | None) -> str | None:
+    """Top-level section of a clause number ("4.1" -> "4",
+    "4" -> "4"). None when the clause carries no parseable
+    number — a section relationship cannot be established
+    without one."""
+    if clause_number is None:
+        return None
+    match = re.match(r"\s*(\d+)", clause_number)
+    return match.group(1) if match else None
+
+
+def _pt04_positive_evidence(anchor: Any, partner: Any, anchor_body: str, partner_body: str) -> bool:
+    """Positive evidence that two payment clauses state terms of
+    one payment relationship (M3-B-R2, ``docs/m3/21``): the same
+    clause, an explicit cross-reference either way, or the same
+    top-level section. A shared currency, amount, party name or
+    date alone is NOT evidence."""
+    if partner.id == anchor.id:
+        return True
+    if _cross_ref_to(anchor_body, partner.clause_number) or _cross_ref_to(
+        partner_body, anchor.clause_number
+    ):
+        return True
+    anchor_section = _top_section(anchor.clause_number)
+    partner_section = _top_section(partner.clause_number)
+    return anchor_section is not None and anchor_section == partner_section
+
+
 def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
     candidates: list[RuleCandidate] = []
     abstentions: list[RuleAbstention] = []
@@ -2226,25 +2334,27 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, reason))
             continue
         body = _operative_text(clause)
-        # Currencies come from amounts AND bare mentions
-        # ("invoiced in USD", "billed in USD" — docs/m3/14 §6.2.4:
-        # the corpora state the second currency as a bare mention
-        # with no figure attached). The design's trigger needs an
-        # amount in a currency token, so at least one span in the
-        # pair must state an actual amount — two bare mentions
-        # alone do not fire.
-        currencies = _find_currency_codes(body)
-        has_amount = bool(_find_amounts(body))
+        # Currencies count only where they are the currency of a
+        # stated payment (see _attached_currencies): a bare
+        # mention in a sentence with no payment wording, or a
+        # currency stated only as a ceiling, is not a payment
+        # term. The design's trigger needs an amount in a
+        # currency token, so at least one span in the pair must
+        # state an actual amount — two bare mentions alone do
+        # not fire.
+        currencies, amounts = _attached_currencies(body)
         if not currencies:
-            # The anchor states no currency at all — there is
-            # nothing to compare currencies on (A-02).
+            # The anchor states no payment currency at all —
+            # there is nothing to compare currencies on (A-02).
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, "A-02"))
             continue
         partner = None
         partner_body = ""
-        if len(currencies) >= 2 and has_amount:
+        partner_currencies: set[str] = set()
+        if len(currencies) >= 2 and amounts:
             partner = clause  # same clause states two currencies
             partner_body = body
+            partner_currencies = currencies
         else:
             for other in payments:
                 if ctx.ordinal_by_id[other.id] <= ctx.ordinal_by_id[clause.id]:
@@ -2252,23 +2362,29 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
                 if _exclusion_reason(other, ctx, "payment_terms") is not None:
                     continue
                 other_body = _operative_text(other)
-                other_currencies = _find_currency_codes(other_body)
-                if other_currencies - currencies and (has_amount or _find_amounts(other_body)):
+                other_currencies, other_amounts = _attached_currencies(other_body)
+                if other_currencies - currencies and (amounts or other_amounts):
+                    # The pair must be positively linked — a
+                    # partner that merely mentions another
+                    # currency is skipped, not paired.
+                    if not _pt04_positive_evidence(clause, other, body, other_body):
+                        continue
                     partner = other
                     partner_body = other_body
+                    partner_currencies = other_currencies
                     break
         if partner is None:
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, "A-02"))
             continue
-        if _has(body, "convert", "conversion", "exchange rate") or _has(
-            partner_body, "convert", "conversion", "exchange rate"
+        if _has(body, "convert", "conversion", "exchange rate", "equivalent") or _has(
+            partner_body, "convert", "conversion", "exchange rate", "equivalent"
         ):
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, "A-02"))
             continue
         if clause.id in emitted_anchors:
             continue
         emitted_anchors.add(clause.id)
-        other_codes = _find_currency_codes(partner_body) - currencies
+        other_codes = partner_currencies - currencies
         evidence = [ctx.evidence(clause)]
         if partner.id != clause.id:
             evidence.append(ctx.evidence(partner))
@@ -2451,7 +2567,32 @@ def _rule_confidentiality_survival_03(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
-_OWNERSHIP_PHRASES = ("belong to", "belongs to", "owned by", "vests in", "shall be owned by")
+#: Ownership phrases (design §2.8 rule -01/-03 trigger). The
+#: plainest ownership wordings belong here: "owns" / "shall own"
+#: and "is the owner/property of" state ownership just as
+#: "belongs to" does (M3-B-R2, docs/m3/21 — the held-out IP gap
+#: was largely these phrasings). Bare "own" is deliberately NOT
+#: listed: "own business" (an IP-02 scope phrase) would match it.
+_OWNERSHIP_PHRASES = (
+    "belong to",
+    "belongs to",
+    "owned by",
+    "vests in",
+    "vest in",
+    "shall be owned by",
+    "owns",
+    "shall own",
+    "will own",
+    "must own",
+    "is the owner of",
+    "are the owner of",
+    "be the owner of",
+    "is the property of",
+    "are the property of",
+    "be the property of",
+    "becomes the property of",
+    "become the property of",
+)
 
 #: Qualifier markers that end a work noun phrase ("packaging
 #: designs created under this Agreement" -> "packaging designs").
@@ -2506,12 +2647,17 @@ _HEAD_NOUN_AUXILIARIES = (
 )
 
 
-def _head_noun(work: str) -> str | None:
-    """The head noun of a work noun phrase, lightly singularised
-    ("packaging designs" -> "design", "earlier templates" ->
-    "template"). None when the phrase is a pronoun ("them"/"it")
-    or empty — a pronoun work cannot be compared, so the
-    statement is unextractable and callers fall back."""
+def _work_key(work: str) -> tuple[str | None, str | None]:
+    """(head noun, modifier) of a work noun phrase, lightly
+    singularised ("packaging designs" -> ("design", "packaging"),
+    "earlier templates" -> ("template", "earlier"), "the
+    Deliverables" -> ("deliverable", None)). (None, None) when the
+    phrase is a pronoun ("them"/"it") or empty — a pronoun work
+    cannot be compared, so the statement is unextractable and
+    callers fall back. The modifier matters for the conflict
+    test: two statements about "packaging designs" and "product
+    designs" share the head noun but name different work
+    (M3-B-R2, docs/m3/21)."""
     text = _norm(work).strip()
     cut_at = len(text)
     for marker in _HEAD_NOUN_CUT_MARKERS:
@@ -2525,13 +2671,20 @@ def _head_noun(work: str) -> str | None:
     while words and words[-1] in _HEAD_NOUN_AUXILIARIES:
         words.pop()
     if not words:
-        return None
+        return None, None
     head = words[-1]
     if head in ("them", "it", "they", "those", "these"):
-        return None
+        return None, None
     if head.endswith("s") and not head.endswith(("ss", "us", "is")):
         head = head[:-1]
-    return head
+    modifier = words[-2] if len(words) >= 2 else None
+    return head, modifier
+
+
+def _head_noun(work: str) -> str | None:
+    """The head noun of a work noun phrase (see :func:`_work_key`).
+    Kept as the single-word accessor for the head only."""
+    return _work_key(work)[0]
 
 
 #: Single-word role names, for party phrases whose first word
@@ -2600,61 +2753,175 @@ def _nearest_party_before(text: str, end: int) -> str | None:
     return best
 
 
-def _ownership_statements(text: str) -> list[tuple[str, str | None]]:
-    """(party, head noun) for every ownership statement in
-    ``text`` (docs/m3/14 §6.2, P2-11/P2-13): the work and the
-    party who owns it. Shapes: "<work> belong(s) to <party>",
+#: Lookahead ending a work capture: the work phrase stops before
+#: a second ownership statement joined by "and" in the same
+#: sentence ("The Customer owns the Deliverables and the Supplier
+#: owns the Deliverables" carries two statements, not one work
+#: phrase). A bare "(.+)$" capture would swallow the second
+#: statement whole, so every work capture below uses this
+#: terminator instead of "$" alone.
+_WORK_CAPTURE_END = (
+    r"(?=\s+and\s+the\s+[a-z]+\s+(?:owns|shall|will|must|retain|retains|keep|keeps|is|are|be)\b|$)"
+)
+
+
+def _split_transfer_tail(work: str) -> tuple[str, str | None]:
+    """Split a trailing "to <party>" off a work phrase ("the
+    Deliverables to the Customer" -> ("the Deliverables",
+    "the customer")). The party after "to" is the recipient of
+    the transfer — the owner — not the transferor named before
+    the verb. Returns (work, None) when no party tail is found."""
+    lowered = _norm(work)
+    match = re.search(r"\s+to\s+(the\s+[a-z]+(?:\s+[a-z]+)?)\s*$", lowered)
+    if match is None:
+        return work, None
+    candidate = match.group(1)
+    if candidate in _PARTY_PHRASES:
+        return lowered[: match.start()], candidate
+    words = candidate.split()
+    if len(words) == 3 and f"the {words[2]}" in _PARTY_PHRASES:
+        return lowered[: match.start()], f"the {words[2]}"
+    return work, None
+
+
+def _ownership_statements(text: str) -> list[tuple[str, str | None, str | None]]:
+    """(party, work head noun, work modifier) for every ownership
+    statement in ``text`` (docs/m3/14 §6.2, P2-11/P2-13; extended
+    M3-B-R2, docs/m3/21). Shapes: "<work> belong(s) to <party>",
     "<work> (shall be) owned by <party>", "<work> vests in
-    <party>", "<party> keep(s)/retain(s) ownership of <work>",
-    "<party> grant(s) ... ownership of <work>" (the grantee
-    owns). A statement whose work is a pronoun yields head
-    None and is unextractable. Bare "owns"/"keeps ownership"
-    without a statement shape are deliberately NOT statements:
-    "owns" alone would make IP-01 fire on fresh
-    m3b-r1-franchise-01-c15, a hard negative."""
+    <party>", "<work> is/be/becomes the property of <party>",
+    "<party> own(s)/shall own <work>", "<party> is the owner of
+    <work>", "the owner of <work> is <party>", "<party>
+    keep(s)/retain(s) ownership of <work>", "<party> grant(s) /
+    assign(s) / transfer(s) ... ownership of <work> (to <party>)",
+    "<party> assign(s)/transfer(s) ... in <work> to <party>" and
+    "... to <party> ... in <work>" (the recipient owns). A
+    statement whose work is a pronoun yields head None and is
+    unextractable. Bare "owns"/"keeps ownership" without a
+    statement shape are deliberately NOT statements — but the
+    shapes above cover them; what stays out is bare "own" ("own
+    business" is a licence-scope phrase, not ownership) and any
+    negated form ("shall not own" does not match "shall own";
+    "does not own" has no "owns"). A licence grant ("grants a
+    licence to use") is NOT an ownership statement: only a grant
+    of ownership is."""
     lowered = _norm(text)
-    statements: list[tuple[str, str | None]] = []
+    statements: list[tuple[str, str | None, str | None]] = []
     for sentence in re.split(r"[.;]", lowered):
         if not sentence.strip():
             continue
-        # "<work> belong(s)/owned by/vests in <party>". Matches
-        # are walked in order: the work of a later match is the
-        # segment since the previous statement's party ("X belong
-        # to A and belong to B" — the second work is the same X,
-        # elided, so an empty segment reuses the previous head).
-        last_head: str | None = None
+        # "<work> belong(s)/owned by/vests in/is the property of
+        # <party>". Matches are walked in order: the work of a
+        # later match is the segment since the previous
+        # statement's party ("X belong to A and belong to B" —
+        # the second work is the same X, elided, so an empty
+        # segment reuses the previous key).
+        last_key: tuple[str | None, str | None] = (None, None)
         segment_start = 0
         for pattern in (
             r"\bbelongs?\s+to\s+",
             r"\bowned by\s+",
             r"\bvests?\s+in\s+",
+            r"\b(?:is|are|be|becomes?)\s+the property of\s+",
         ):
             for match in re.finditer(pattern, sentence):
                 party = _party_after(sentence, match.end())
                 if party is None:
                     continue
-                head = _head_noun(sentence[segment_start : match.start()])
-                if head is None:
-                    head = last_head
-                statements.append((party, head))
-                last_head = head
+                key = _work_key(sentence[segment_start : match.start()])
+                if key[0] is None:
+                    key = last_key
+                statements.append((party, key[0], key[1]))
+                last_key = key
                 # The next work segment starts after this party
                 # phrase (it begins at match.end()).
                 segment_start = match.end() + len(party)
+        # "<party> own(s)/shall own <work>".
+        for pattern in (
+            r"\bowns\s+(.+?)" + _WORK_CAPTURE_END,
+            r"\b(?:shall|will|must)\s+own\s+(.+?)" + _WORK_CAPTURE_END,
+        ):
+            for match in re.finditer(pattern, sentence):
+                party = _nearest_party_before(sentence, match.start())
+                if party is None:
+                    continue
+                head, modifier = _work_key(match.group(1))
+                statements.append((party, head, modifier))
+        # "<party> is the owner of <work>".
+        for match in re.finditer(r"\bthe owner of\b\s+(.+?)" + _WORK_CAPTURE_END, sentence):
+            party = _nearest_party_before(sentence, match.start())
+            if party is None:
+                continue
+            head, modifier = _work_key(match.group(1))
+            statements.append((party, head, modifier))
+        # "The owner of <work> is <party>".
+        for match in re.finditer(r"\bthe owner of\s+(.+?)\s+(?:is|shall be|will be)\s+", sentence):
+            party = _party_after(sentence, match.end())
+            if party is None:
+                continue
+            head, modifier = _work_key(match.group(1))
+            statements.append((party, head, modifier))
         # "<party> keep(s)/retain(s) ownership of <work>".
         for match in re.finditer(
-            r"\b(?:retain|retains|keep|keeps)\s+ownership of\b\s+(.+)$", sentence
+            r"\b(?:retain|retains|keep|keeps)\s+ownership of\b\s+(.+?)" + _WORK_CAPTURE_END,
+            sentence,
         ):
             party = _nearest_party_before(sentence, match.start())
             if party is None:
                 continue
-            statements.append((party, _head_noun(match.group(1))))
-        # "<party> grant(s) ... ownership of <work>".
-        for match in re.finditer(r"\bgrants?\b([^.;]{0,40}?)\bownership of\b\s+(.+)$", sentence):
-            party = _nearest_party_before(match.group(1), len(match.group(1)))
+            head, modifier = _work_key(match.group(1))
+            statements.append((party, head, modifier))
+        # "<party> grant(s) ... ownership of <work>" (the grantee
+        # owns), including a trailing "to <party>" recipient.
+        for match in re.finditer(
+            r"\bgrants?\b([^.;]{0,40}?)\bownership of\b\s+(.+?)" + _WORK_CAPTURE_END,
+            sentence,
+        ):
+            work, tail_party = _split_transfer_tail(match.group(2))
+            party = tail_party
+            if party is None:
+                party = _nearest_party_before(match.group(1), len(match.group(1)))
             if party is None:
                 continue
-            statements.append((party, _head_noun(match.group(2))))
+            head, modifier = _work_key(work)
+            statements.append((party, head, modifier))
+        # "<party> assign(s)/transfer(s) ownership of <work> to
+        # <party>": the recipient owns. With no recipient named,
+        # no owner is stated, so no statement is recorded.
+        for match in re.finditer(
+            r"\b(?:assigns?|transfers?)\b[^.;]{0,40}?\bownership of\b\s+(.+?)" + _WORK_CAPTURE_END,
+            sentence,
+        ):
+            work, tail_party = _split_transfer_tail(match.group(1))
+            if tail_party is None:
+                continue
+            head, modifier = _work_key(work)
+            statements.append((tail_party, head, modifier))
+        # "<party> assign(s)/transfer(s) ... in <work> to <party>"
+        # ("assigns all right, title and interest in the
+        # Deliverables to the Customer").
+        for verb in ("assign", "transfer"):
+            for match in re.finditer(
+                r"\b" + verb + r"s?\b[^.;]{0,80}?\bin\b\s+(.+?)\s+to\s+", sentence
+            ):
+                party = _party_after(sentence, match.end())
+                if party is None:
+                    continue
+                head, modifier = _work_key(match.group(1))
+                statements.append((party, head, modifier))
+            # "... to <party> ... in <work>" ("assigns to the
+            # Customer all right, title and interest in the
+            # Deliverables").
+            for match in re.finditer(r"\b" + verb + r"s?\b[^.;]{0,80}?\bto\s+", sentence):
+                party = _party_after(sentence, match.end())
+                if party is None:
+                    continue
+                rest = sentence[match.end() :]
+                work_match = re.search(r"\bin\s+(.+?)" + _WORK_CAPTURE_END, rest)
+                if work_match is None:
+                    continue
+                head, modifier = _work_key(work_match.group(1))
+                statements.append((party, head, modifier))
     return statements
 
 
@@ -2683,11 +2950,43 @@ def _rule_ip_ownership_01(ctx: _Ctx) -> Outcome:
             "pre-existing",
             "background ip",
             "background intellectual property",
+            # Bare "background" covers background materials /
+            # technology / work — any mention of background
+            # material addresses pre-existing material.
+            "background",
             "retains ownership",
-            # "keeps ownership" is the plain synonym the fresh
-            # corpus uses for the same pattern ("keeps ownership
-            # of its earlier templates", m3b-r1-supply-01-c08).
+            # The bare infinitives are the same patterns as the
+            # third-person forms ("shall retain ownership").
+            "retain ownership",
             "keeps ownership",
+            "keep ownership",
+            # Retaining rights or title in background material is
+            # the same pre-existing position as retaining
+            # ownership of it.
+            "retains all rights",
+            "retain all rights",
+            "retains title",
+            "retain title",
+            "remains the property of",
+            "remain the property of",
+            "existing intellectual property",
+            "prior intellectual property",
+            "existing ip",
+            "prior ip",
+            # Verb-qualified "before/prior to this agreement"
+            # only: bare "before this agreement" would also
+            # match work created during the agreement ("created
+            # before this agreement ends"), which is created work.
+            "made before this agreement",
+            "created before this agreement",
+            "developed before this agreement",
+            "produced before this agreement",
+            "written before this agreement",
+            "existing before this agreement",
+            "made prior to this agreement",
+            "created prior to this agreement",
+            "developed prior to this agreement",
+            "existing prior to this agreement",
         ):
             candidate = _make_candidate(
                 "m3b-ip_ownership-01",
@@ -2760,24 +3059,36 @@ def _rule_ip_ownership_02(ctx: _Ctx) -> Outcome:
 
 
 def _ownership_conflict(
-    first: list[tuple[str, str | None]], second: list[tuple[str, str | None]]
+    first: list[tuple[str, str | None, str | None]],
+    second: list[tuple[str, str | None, str | None]],
 ) -> bool:
     """True when two ownership-statement lists conflict: two
-    statements, different parties, the SAME work head noun.
-    A statement with an unextractable head (a pronoun work)
-    never conflicts — it cannot be compared."""
-    for party_a, head_a in first:
+    statements, different parties, the SAME work — the same head
+    noun, and (where both sides state one) the same modifier.
+    "packaging designs" vs "product designs" share the head noun
+    "design" but name different work, so they do not conflict; a
+    side with no modifier ("the Deliverables") conflicts with any
+    modifier, since the unmodified phrase does not distinguish
+    the work. A statement with an unextractable head (a pronoun
+    work) never conflicts — it cannot be compared."""
+    for party_a, head_a, mod_a in first:
         if head_a is None:
             continue
-        for party_b, head_b in second:
-            if party_a != party_b and head_a == head_b:
+        for party_b, head_b, mod_b in second:
+            if (
+                party_a != party_b
+                and head_a == head_b
+                and (mod_a is None or mod_b is None or mod_a == mod_b)
+            ):
                 return True
     return False
 
 
 def _rule_ip_ownership_03(ctx: _Ctx) -> Outcome:
     """Conflicting ownership (design §2.1 rule -03): two
-    ownership statements, different parties, the same work.
+    ownership statements, different parties, the same work
+    (same head noun, and the same modifier where both sides
+    state one — M3-B-R2, docs/m3/21).
     The old implementation counted parties named anywhere in
     the clause, which reads a denial ("the Supplier has no right
     in them") or a different work ("keeps ownership of its
@@ -3635,7 +3946,7 @@ def evaluate_rules(
     taxonomy_version: str = TAXONOMY_VERSION,
     rubric_version: str = RUBRIC_VERSION,
 ) -> RuleEvaluation:
-    """Evaluate every active ``m3b-rules-2`` rule over one document
+    """Evaluate every active ``m3b-rules-3`` rule over one document
     version's clause rows.
 
     Fail-closed validation (design §3.1 P-02/P-05, §5.1 A-07):

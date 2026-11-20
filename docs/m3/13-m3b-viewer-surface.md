@@ -181,6 +181,17 @@ state intercepts the findings-list GET to return zero current
 candidates on a real segmented version (documented in the spec);
 the analyze POST itself is not intercepted.
 
+**M3-B-R2 note (2026-11-20):** the live versions are now rule
+set `m3b-rules-3` and classifier `m2c-rules-2`
+(`docs/m3/20` §4, `docs/m3/21` §5). The counts above (15 clauses,
+11 candidates, 15 abstentions, 0 rejected verification) are the
+R1 ground truth recorded under `m3b-rules-2` / `m2c-rules-1` and
+are NOT re-asserted here — the R2 expectations live in
+`web/e2e/risk-candidates.spec.ts` (diagnostics line now
+`Rule set m3b-rules-3 · Classifier m2c-rules-2`), and the
+coordinator's final Playwright run is the check that the live
+counts still hold under the new versions.
+
 ## 6. API observations (reported, not worked around silently)
 
 1. **Findings list is contract-scoped with no version filter.**

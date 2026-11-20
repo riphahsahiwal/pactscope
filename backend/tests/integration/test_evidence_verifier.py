@@ -30,7 +30,7 @@ from app.services.evidence import (
     build_reference,
     verify_evidence,
 )
-from app.services.segmentation import SegmentedClause
+from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION, SegmentedClause
 from tests.conftest import (
     CONTRACT_A_ID,
     CONTRACT_B_ID,
@@ -386,14 +386,14 @@ def test_stale_after_resegmentation_new_shape_and_audit(seeded_db, monkeypatch):
         )
         assert len(events) == 2
         assert [e.metadata_["clause_count"] for e in events] == [6, 2]
-        assert all(e.metadata_["classifier_version"] == "m2c-rules-1" for e in events)
+        assert all(e.metadata_["classifier_version"] == ACTIVE_CLASSIFIER_VERSION for e in events)
         # M3-A enrichment (coordinator integration): the event records
         # the version change — first run replaces nothing, second run
-        # replaces the 6-clause m2c-rules-1 segmentation.
+        # replaces the 6-clause m2c-rules-2 segmentation.
         assert [e.metadata_["previous_clause_count"] for e in events] == [0, 6]
         assert [e.metadata_["previous_classifier_version"] for e in events] == [
             None,
-            "m2c-rules-1",
+            ACTIVE_CLASSIFIER_VERSION,
         ]
         assert [e.metadata_["resegmentation"] for e in events] == [False, True]
         assert all(e.metadata_["document_version_id"] == str(VERSION_A_ID) for e in events)

@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
  * M2-C workstream C E2E: the read-only clause panel in the document
@@ -39,7 +39,11 @@ async function signIn(page: Page, email: string) {
   await page
     .getByRole("button", { name: "Sign in (local development)" })
     .click();
-  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  // 30 s, not 15 s: in the M3-B-R2 trial full run the dev-token POST
+  // returned 200 but the dashboard navigation still had not landed
+  // within 15 s under VM contention (upload-viewer overflow test).
+  // Same URL pattern; the wait is for the frontend navigation.
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 });
 }
 
 async function createContract(page: Page) {
@@ -71,6 +75,59 @@ function versionIdFromUrl(url: string): string {
   if (!match) throw new Error(`no version id in ${url}`);
   return match[1];
 }
+
+async function tokenOf(page: Page): Promise<string> {
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("pactscope_token"),
+  );
+  if (!token) throw new Error("no session token");
+  return token;
+}
+
+// Warm the dev server: compile the sign-in, contract-create, and
+// viewer routes once, before any test's clock runs. Same pattern as
+// segment-action.spec.ts / risk-candidates.spec.ts (M2-B/M2-C
+// lesson): cold Turbopack compiles are slow on this VM — the first
+// /sign-in compile is ~19 s under contention, and the viewer route
+// (react-pdf) is heavier still. The warm-up reuses an existing
+// version from the dev DB (seeded runs leave plenty); if none exists
+// yet it is skipped. Best-effort: a failure here must not fail the
+// suite, it only means the first test compiles cold. No upload is
+// performed, so the 10/hour/user quota is untouched.
+test.beforeAll(async ({ browser }: { browser: Browser }) => {
+  const ctx = await browser.newContext({ baseURL: "http://127.0.0.1:3001" });
+  const page = await ctx.newPage();
+  try {
+    await signIn(page, EMAILS[0]);
+    await page.goto("/contracts/new");
+    await page.waitForLoadState("networkidle");
+    const token = await tokenOf(page);
+    const contracts = (await (
+      await page.request.get(`${API_BASE}/api/v1/contracts`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as { items: { id: string }[] };
+    for (const contract of contracts.items.slice(0, 5)) {
+      const versions = (await (
+        await page.request.get(
+          `${API_BASE}/api/v1/contracts/${contract.id}/documents`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        )
+      ).json()) as { items: { id: string }[] };
+      const first = versions.items[0];
+      if (!first) continue;
+      await page.goto(
+        `/contracts/${contract.id}/documents/${first.id}`,
+      );
+      await page.waitForLoadState("networkidle");
+      break;
+    }
+  } catch {
+    // Warm-up is best-effort (see comment above).
+  } finally {
+    await ctx.close();
+  }
+});
 
 /** Segment the open version via the API as the signed-in user. */
 async function segmentVersion(page: Page, versionId: string) {
@@ -131,7 +188,12 @@ test("PDF: panel lists 15 clauses in order; clicking a multi-page clause navigat
   const licence = panel.getByRole("button", { name: /NO LICENCE/ });
   await expect(licence).toContainText("Pages 2–3");
   await licence.click();
-  await expect(page.getByLabel(/Page number/)).toHaveValue("2");
+  // 15 s, not the 5 s default: the viewer re-render after navigation
+  // exceeded 5 s under VM contention once (upload-viewer keyboard-nav
+  // in the M3-B-R1 full run); the expected value is unchanged.
+  await expect(page.getByLabel(/Page number/)).toHaveValue("2", {
+    timeout: 15_000,
+  });
   const sourceText = page.locator("#clause-source-text");
   await expect(
     sourceText.locator("mark", {
@@ -225,7 +287,10 @@ test("keyboard: arrow keys move between clauses, Enter navigates to the clause's
   await page.keyboard.press("End");
   await expect(items.last()).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel(/Page number/)).toHaveValue("3");
+  // Same 15 s navigation wait as the PDF test above.
+  await expect(page.getByLabel(/Page number/)).toHaveValue("3", {
+    timeout: 15_000,
+  });
 });
 
 test("cross-tenant: clause list 404s and the viewer shows no foreign clauses", async ({

@@ -34,6 +34,7 @@ from app.repositories import risk as risk_repo
 from app.services import analysis as analysis_service
 from app.services import clause_service
 from app.services.risk_rules import RULE_SET_VERSION
+from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION
 from tests.conftest import (
     CONTRACT_A_ID,
     USER_A_ID,
@@ -212,7 +213,7 @@ def test_p05_manifest_records_versions_and_hashes(seeded_db):
         assert manifest["rubric_version"] == "0.1"
         assert manifest["verifier_version"] == "evidence-verifier-1"
         assert manifest["rule_version"] == RULE_SET_VERSION
-        assert manifest["classifier_version"] == "m2c-rules-1"
+        assert manifest["classifier_version"] == ACTIVE_CLASSIFIER_VERSION
         assert manifest["run_purpose"] == "evaluation"
         assert manifest["d10_review_record"] is None
         assert manifest["missing_provision_playbook"] is None

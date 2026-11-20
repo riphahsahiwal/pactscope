@@ -3,6 +3,8 @@
 **Status:** IMPLEMENTED, local only, uncommitted (coordinator commits).
 **Rule-set version:** `m3b-rules-2` (M3-B-R1 heading-interface fix;
 `m3b-rules-1` was the M3-B version — see §6 and `docs/m3/16`) · **Taxonomy:** v0.2 · **Rubric:** v0.1.
+
+**M3-B-R2 note (2026-11-20):** the active rule-set version is now `m3b-rules-3` and the active classifier version is `m2c-rules-2` — see §15 and `docs/m3/21`. The header above is the M3-B-R1 record.
 **Files owned by this workstream:** `backend/app/services/risk_rules.py`,
 `backend/tests/unit/test_risk_rules.py`, this document.
 **Design source:** `docs/m3/07-m3b-risk-design.md` (§1, §2, §3, §5, §10.5).
@@ -665,3 +667,77 @@ R1, and the 2 M3-B FPs stand. This is a gold-consistency
 question for the coordinator: either the M3-B annotations or the
 fresh annotations (or the rule's trigger) need a ruling before
 IS-03 can be "fixed" without trading corpora.
+
+## 15. M3-B-R2 rule fixes — workstream D (2026-11-20)
+
+Rule-set version is now **`m3b-rules-3`** (was `m3b-rules-2`).
+Full record: `docs/m3/21-m3b-r2-rule-fixes.md`. Only three rules
+changed — PT-04, IP-01, IP-03 — each developed red-green (25 new
+unit tests in `backend/tests/unit/test_risk_rules_pt04_ip.py`,
+every behaviour-change test failing on the pre-fix code first).
+No TEST split was run, no gold label was changed, no threshold
+was moved, no existing test was deleted or relaxed. Registry
+counts unchanged (32 active / 2 dormant / 34 total); the
+registry pin and the analysis-API pin were updated to `m3b-rules-3`.
+
+- **PT-04 (currency-mismatch pairs).** The R1 defect: any two
+  payment clauses whose currency sets differed fired, provided
+  at least one amount appeared and neither span stated a
+  conversion — no relationship between the clauses was required,
+  producing three gold-level false positives on the spent R1
+  TEST. `m3b-rules-3` requires positive evidence of the
+  relationship — same clause, an explicit cross-reference, or
+  the same payment section — AND that a currency count only
+  where it is the currency of a stated payment (in a sentence
+  with payment wording and no cap/limit marker; a passing
+  mention or a ceiling does not count). A stated equivalence
+  ("NZD 5,000, equivalent to USD 3,000") now abstains. The
+  "at least one actual amount" and "no conversion pattern"
+  requirements are unchanged. The fix was deliberately NOT
+  tuned to the spent R1 TEST (its clause texts were not read);
+  residual risk is stated in `docs/m3/21` §2.4 — two
+  same-section pairs with payment-attached currencies still
+  fire, so if the R1 TEST false positives turn out to be
+  same-section pairs they will still fire under `m3b-rules-3`,
+  and the fresh R2 TEST gate is the adjudicator. A second
+  limitation: the same-section leg needs `clause_number`, so
+  unnumbered clauses can only pair via an explicit
+  cross-reference.
+- **IP-01 / IP-03 (ownership recall).** Held-out IP gold recall
+  was 0.250 (3/12) because the triggers only recognised
+  "belong to" and "retains ownership". IP-01 now recognises
+  plain ownership wordings ("owns", "shall/will/must own",
+  "is/are/be the owner of", "is/are/be/becomes/become the
+  property of"), and its pre-existing-material patterns now
+  cover the bare infinitive ("retain ownership"), "retains all
+  rights / title", "remains the property of", bare
+  "background", and verb-qualified "before/prior to this
+  agreement". IP-03 now recognises ownership transfers
+  ("assigns / transfers ownership") and tells same-work
+  conflicts apart from split ownership ("packaging designs" vs
+  "product designs" are different work). Deliberately NOT
+  added: bare "own" ("own business" is an IP-02 scope phrase)
+  and bare "before this agreement" (also matches work created
+  during the agreement).
+- **DEV results (gold level).** Fresh DEV (`m3b-r1-eval-1`):
+  identical before/after — 78/0/0 (P 1.000, R 1.000). M3-B DEV
+  (`m3b-eval-1`): identical TP/FP/FN — 66/4/2 (P 0.943,
+  R 0.971); the single changed outcome is
+  `m3b-supply-01-c13`, where the IP-01 duplicate-key emission
+  is removed (the clause states created-work ownership AND
+  "shall retain ownership" of the same work, so IP-01 correctly
+  abstains; the gold key is still matched by the IP-03
+  same-clause candidate) — raw candidates 77 → 76,
+  abstentions 186 → 187. R2 DEV (`m3b-r2-eval-1`): PT and IP
+  both P/R 1.000, support 14 each. No payment-terms or IP
+  recall was lost on any DEV corpus. The remaining M3-B DEV
+  gaps are the known disputed cases in §14 (IS-03 ×2, GL-03 ×1,
+  CS-01 ×1 FPs; CoC-02 ×2 FNs).
+- **Classifier registration (coordinator follow-up, not a rule
+  change).** `"m2c-rules-2"` was added to
+  `KNOWN_CLASSIFIER_VERSIONS` in `risk_rules.py` (now
+  `("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")`) so the new
+  classifier's clauses are accepted by `evaluate_rules` (A-07)
+  and `run_analysis` (P-02). The analysis service reads the
+  `RULE_SET_VERSION` constant, so runs are stamped
+  `m3b-rules-3` automatically.

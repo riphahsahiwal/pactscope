@@ -1,5 +1,5 @@
-"""Unit tests for the deterministic risk-rules engine (M3-B-R1,
-``m3b-rules-2``, ``backend/app/services/risk_rules.py``).
+"""Unit tests for the deterministic risk-rules engine (M3-B-R2,
+``m3b-rules-3``, ``backend/app/services/risk_rules.py``).
 
 Pure-function tests only: no database, no network, no I/O. All
 fixture text is synthetic, invented for these tests. Clauses are
@@ -220,12 +220,19 @@ POSITIVE_FIXTURES: dict[str, list[Any]] = {
         ),
     ],
     "m3b-payment_terms-04": [
+        # M3-B-R2: the two clauses carry clause numbers in the
+        # same payment section (5.1/5.2) — the positive evidence
+        # PT-04 now requires (docs/m3/21). The clause texts and
+        # the assertion are unchanged.
         _clause(
-            "payment", "The fee is USD 1,000, payable within 30 days of receiving the invoice."
+            "payment",
+            "The fee is USD 1,000, payable within 30 days of receiving the invoice.",
+            number="5.1",
         ),
         _clause(
             "payment",
             "The additional charge is GBP 500, payable within 14 days of receiving the invoice.",
+            number="5.2",
         ),
     ],
     "m3b-confidentiality_survival-01": [
@@ -339,7 +346,7 @@ def test_registry_counts_and_dormant_rules() -> None:
     §2.11 lists 33 rules; governing_law-01 is dormant, so 32 are
     active — the brief's "33 active" over-counts by one; see
     docs/m3/11 §1)."""
-    assert RULE_SET_VERSION == "m3b-rules-2"
+    assert RULE_SET_VERSION == "m3b-rules-3"
     active = [d for d in RULE_REGISTRY if d.status == "active"]
     dormant = [d for d in RULE_REGISTRY if d.status == "dormant"]
     assert len(active) == 32
@@ -1933,13 +1940,18 @@ def test_r1_pt04_bare_currency_mention_fires() -> None:
     m3b-r1-service-01-r04): fees stated as an SGD/NZD amount in
     one clause and expenses "invoiced in USD" / "billed in USD"
     with no USD figure in the next — the bare currency mention is
-    the second currency token, so PT-04 must fire."""
+    the second currency token, so PT-04 must fire. M3-B-R2: the
+    pair carries the DEV gold numbering (6.1/6.2, one payment
+    section) — the positive evidence PT-04 now requires
+    (docs/m3/21). The clause texts and the assertion are
+    unchanged."""
     result = _run(
         [
             _clause(
                 "payment",
                 "The Customer shall pay the Service Provider a monthly fee "
                 "of SGD 18,000 for the Services.",
+                number="6.1",
             ),
             _clause(
                 "payment",
@@ -1947,6 +1959,7 @@ def test_r1_pt04_bare_currency_mention_fires() -> None:
                 "parts and consumables used in the Services. Such costs shall "
                 "be invoiced in USD and the Customer shall pay each such "
                 "invoice in full.",
+                number="6.2",
             ),
         ]
     )

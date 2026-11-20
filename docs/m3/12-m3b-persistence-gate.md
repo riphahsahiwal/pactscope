@@ -251,6 +251,8 @@ entry (defence in depth).
 | P-06 | Tenant authorisation (contract visible, version visible, version belongs to the contract) | 404 (never 403, never a leak) |
 | P-07 | `review` purpose requires a `d10_review_record` argument | 422 `REVIEW_NOT_COMPLETE`. The argument is always None in M3-B (D-10 deferred, no record), so ALL review-purpose runs refuse; evaluation runs always proceed. The check is implemented and tested, not stubbed. |
 
+M3-B-R2 note (2026-11-20): the known classifier versions now include `m2c-rules-2` (the active version; `risk_rules.KNOWN_CLASSIFIER_VERSIONS` is `("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")`), and the active rule-set version is `m3b-rules-3` (docs/m3/21). The P-02/P-04 rows above are the M3-B-R1 record.
+
 The run manifest records: `rule_version`, `rule_module_hash`
 (SHA-256 of `risk_rules.py` file bytes, read from disk at run
 start), `classifier_version`, `taxonomy_version`, `rubric_version`,

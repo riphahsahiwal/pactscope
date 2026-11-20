@@ -189,8 +189,8 @@ Response `200`:
   "contract_id": "00000000-0000-0000-0000-000000000001",
   "status": "completed",
   "error_code": null,
-  "rule_version": "m3b-rules-2",
-  "classifier_version": "m2c-rules-1",
+  "rule_version": "m3b-rules-3",
+  "classifier_version": "m2c-rules-2",
   "taxonomy_version": "0.2",
   "rubric_version": "0.1",
   "verifier_version": "evidence-verifier-1",
@@ -241,10 +241,10 @@ draft (both paragraphs), flagged `disclaimer_provisional: true`
   "confidence": "high",
   "source_method": "rule",
   "rule_id": "m3b-liability_cap-01",
-  "rule_version": "m3b-rules-2",
+  "rule_version": "m3b-rules-3",
   "taxonomy_version": "0.2",
   "rubric_version": "0.1",
-  "classifier_version": "m2c-rules-1",
+  "classifier_version": "m2c-rules-2",
   "review_status": "unreviewed",
   "candidate_status": "proposed",
   "invalidation_reason": null,
@@ -361,8 +361,8 @@ tenant's version/clause, 401 without a token. Clause fields: `id`,
 `start_char`, `end_char`, `ordinal`, `classification_confidence`
 (`high`/`medium`/`low` — a deterministic uncertainty label, not a
 probability), `classifier_version` (the active rules version —
-`m2c-rules-1` as of M2-C; rows segmented earlier carry
-`m2a-rules-2`), `created_at`.
+`m2c-rules-2` as of M3-B-R2; rows segmented earlier carry
+`m2a-rules-2` or `m2c-rules-1`), `created_at`.
 `text_content` always equals the version's concatenated page text
 at `[start_char:end_char]` (see `docs/m2/01`). Clause display: a
 read-only clause panel in the document viewer (M2-C, `docs/m2/09`).

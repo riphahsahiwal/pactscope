@@ -19,6 +19,7 @@ from app.database.session import get_session_factory
 from app.database.tenant import set_tenant_context
 from app.models.tables import AuditEvent, Clause
 from app.services import clause_service
+from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION
 from tests.conftest import (
     ORG_A_ID,
     USER_A_EMAIL,
@@ -97,10 +98,10 @@ def test_segment_persists_clauses_with_exact_spans(seeded_db):
         ]
         assert clauses[2].parent_clause_id == clauses[1].id
         assert clauses[4].parent_clause_id == clauses[3].id
-        # M2-C: the production segmenter now stores the active rules
-        # version m2c-rules-1 (docs/m2/01 §14); m2a-rules-2 is frozen
+        # M3-B-R2: the production segmenter now stores the active rules
+        # version m2c-rules-2 (docs/m3/20); m2c-rules-1 is frozen
         # and remains available only for evaluation baselines.
-        assert all(c.classifier_version == "m2c-rules-1" for c in clauses)
+        assert all(c.classifier_version == ACTIVE_CLASSIFIER_VERSION for c in clauses)
         # Span reconstruction against the concatenated text.
         joined = PAGE_1 + "\n" + PAGE_2
         for clause in clauses:
