@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import uuid
 from dataclasses import replace
@@ -84,6 +85,18 @@ from tests.evaluation.test_m3b_dataset import (
     ACTIVE_CATEGORIES,
     FIXTURES,
     load_manifest,
+)
+
+# Gate: the spent m3b-eval-1 TEST tests run ONLY when this is set to "1".
+# Added in M3-B-R1: the R1 full-suite run executed them once by accident
+# (this file carried no skip gate), after the corpus had already been
+# evaluated once in M3-B. The corpus is spent — never run TEST for
+# tuning. Same pattern as PACTSCOPE_RUN_M3B_R1_EVAL.
+_M3B_TEST_GATE_ENV_VAR = "PACTSCOPE_RUN_M3B_TEST"
+_M3B_TEST_GATE_SKIP_REASON = (
+    "m3b-eval-1 TEST is spent (evaluated once in M3-B). Do not run "
+    "for tuning. Set PACTSCOPE_RUN_M3B_TEST=1 only for an explicit, "
+    "recorded re-run."
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -459,6 +472,10 @@ def test_m3b_gold_dev() -> None:
     assert result["overall"].support == 68
 
 
+@pytest.mark.skipif(
+    os.environ.get(_M3B_TEST_GATE_ENV_VAR) != "1",
+    reason=_M3B_TEST_GATE_SKIP_REASON,
+)
 def test_m3b_gold_test() -> None:
     """GOLD level, TEST split — the gate run. Evaluated ONCE; see
     the module docstring for the no-changes-after-TEST rule."""
@@ -848,6 +865,10 @@ def test_m3b_e2e_dev(eval_seed) -> None:  # type: ignore[no-untyped-def]
     assert result["overall"].support == 68
 
 
+@pytest.mark.skipif(
+    os.environ.get(_M3B_TEST_GATE_ENV_VAR) != "1",
+    reason=_M3B_TEST_GATE_SKIP_REASON,
+)
 def test_m3b_e2e_test(eval_seed) -> None:  # type: ignore[no-untyped-def]
     """END-TO-END level, TEST split — the gate run. Evaluated ONCE;
     see the module docstring for the no-changes-after-TEST rule."""
