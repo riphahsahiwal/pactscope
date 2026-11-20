@@ -36,11 +36,12 @@ reported per category, never gated.
 VERSION SELECTION (parameterized, never hard-coded): the classifier
 version and the rule-set version are read from the environment at
 import time — ``PACTSCOPE_M3B_R2_CLASSIFIER_VERSION`` (default
-``m2c-rules-1``) and ``PACTSCOPE_M3B_R2_RULE_VERSION`` (default
-``m3b-rules-2``). The defaults are the versions in force when this
-harness was written; the gate run uses the NEW versions
-(``m2c-rules-2`` / ``m3b-rules-3``) once workstreams C/D land them,
-by setting the two env vars — the harness itself cannot conjure a
+``m2c-rules-3``) and ``PACTSCOPE_M3B_R2_RULE_VERSION`` (default
+``m3b-rules-3``). The defaults track the versions installed on this
+branch (updated when the active classifier bumped to
+``m2c-rules-3`` in M3-C; the R2 gate itself ran with
+``m2c-rules-2`` / ``m3b-rules-3`` selected explicitly via the env
+vars) — the harness itself cannot conjure a
 version that is not installed, and it FAILS LOUDLY (before any
 evaluation) when the requested versions do not match what is
 installed:
@@ -149,12 +150,13 @@ EVAL_NS = uuid.UUID("5b3b0000-0000-4000-8000-0000000000f3")
 
 # Version selection (see the module docstring): env vars, never
 # hard-coded. Defaults are the versions installed on this branch
-# (m2c-rules-2 / m3b-rules-3, landed by workstreams C/D); the gate
+# (m2c-rules-3 / m3b-rules-3, bumped by M3-C workstream C; R2's
+# workstreams C/D landed m2c-rules-2); the gate
 # sets them explicitly via the env vars, so the gate run is
 # unaffected by these defaults. CI runs without env vars, so the
 # defaults MUST match the installed versions or the ungated DEV /
 # scenario tests fail the version guard below.
-CLASSIFIER = os.environ.get("PACTSCOPE_M3B_R2_CLASSIFIER_VERSION", "m2c-rules-2")
+CLASSIFIER = os.environ.get("PACTSCOPE_M3B_R2_CLASSIFIER_VERSION", "m2c-rules-3")
 RULE_VERSION = os.environ.get("PACTSCOPE_M3B_R2_RULE_VERSION", "m3b-rules-3")
 
 # Gate env var: TEST tests run ONLY when this is set to "1"
