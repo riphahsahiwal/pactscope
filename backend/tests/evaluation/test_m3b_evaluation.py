@@ -61,7 +61,7 @@ from app.services import analysis as analysis_service
 from app.services import clause_service
 from app.services.evidence import build_reference, verify_evidence
 from app.services.extraction import parse_document
-from app.services.risk_rules import RULE_SET_VERSION, evaluate_rules
+from app.services.risk_rules import evaluate_rules
 from app.services.segmentation import join_pages
 from tests.conftest import (
     ORG_A_ID,
@@ -1040,7 +1040,14 @@ def test_no_m2_corpora_used() -> None:
     manifest = load_manifest()
     assert manifest["dataset_version"] == "m3b-eval-1"
     assert set(manifest["splits"]) == {"dev", "test"}
-    assert manifest["rule_set_version"] == RULE_SET_VERSION
+    # The manifest is FROZEN at the M3-B rule set (see
+    # test_m3b_dataset.py, which pins the literal value and the
+    # manifest SHA-256): it records which rule set the dataset was
+    # evaluated against, not the live engine version. The engine
+    # has moved to m3b-rules-2 (M3-B-R1 heading-interface fix), so
+    # the equality with RULE_SET_VERSION no longer holds by design
+    # — pin the frozen value instead of the live constant.
+    assert manifest["rule_set_version"] == "m3b-rules-1"
     fixture_names = {p.name for p in FIXTURES.iterdir() if p.is_file()}
     assert not any(name.startswith(("m2a", "m2b", "m2c", "m2d")) for name in fixture_names)
     assert "manifest.json" in fixture_names

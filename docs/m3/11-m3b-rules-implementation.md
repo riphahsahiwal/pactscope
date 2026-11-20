@@ -1,7 +1,8 @@
-# M3-B Rules Implementation — `m3b-rules-1` (`backend/app/services/risk_rules.py`)
+# M3-B Rules Implementation — `m3b-rules-2` (`backend/app/services/risk_rules.py`)
 
 **Status:** IMPLEMENTED, local only, uncommitted (coordinator commits).
-**Rule-set version:** `m3b-rules-1` · **Taxonomy:** v0.2 · **Rubric:** v0.1.
+**Rule-set version:** `m3b-rules-2` (M3-B-R1 heading-interface fix;
+`m3b-rules-1` was the M3-B version — see §6 and `docs/m3/16`) · **Taxonomy:** v0.2 · **Rubric:** v0.1.
 **Files owned by this workstream:** `backend/app/services/risk_rules.py`,
 `backend/tests/unit/test_risk_rules.py`, this document.
 **Design source:** `docs/m3/07-m3b-risk-design.md` (§1, §2, §3, §5, §10.5).
@@ -238,11 +239,28 @@ rely on them:
 ## 6. Keyword traps, heading discipline, and pattern choices
 
 - **Heading is a hint, body is the evidence.** Patterns match
-  against `_operative_text`, the clause text with the heading
-  words removed (only the heading occurrence inside the first
-  line; body text sharing that line is kept). A clause whose
-  heading says "Termination" but whose body states no exit right
-  fires no termination rule (tested).
+  against `_operative_text`, which delegates to
+  `app.services.risk_text.operative_text` (`docs/m3/16`): the
+  matchable text is the FULL clause text, and only a genuine
+  title heading is removed (short, no sentence punctuation, no
+  finite verb, a small fraction of the clause, followed by a
+  boundary). The segmenter's `heading` field conflates titles
+  with body text — the first sentence (up to 200 chars) of a
+  single-line DOCX sub-clause, or the first line of a PDF clause
+  — so the M3-B unconditional strip deleted body text and lost
+  17 of 20 gold true positives end-to-end (`docs/m3/14` §5.1).
+  A clause whose heading says "Termination" but whose body
+  states no exit right fires no termination rule (tested, and
+  still enforced: the title is still stripped). A clause whose
+  stored heading IS body text (a renewal sentence, a licence
+  grant, a forum phrase) is matched in full (tested per shape
+  in `tests/unit/test_risk_text.py`).
+- **Rule-set version.** The M3-B-R1 interface fix is
+  `m3b-rules-2` (`RULE_SET_VERSION` in `risk_rules.py`); the
+  version is stamped on every candidate and analysis run by the
+  persistence gate. `m3b-rules-1` numbers (M3-B evaluation) are
+  not comparable to `m3b-rules-2` numbers without noting the
+  version.
 - **`term` whole-word only.** The bare `term` stem is never used;
   no rule matches `term` inside `termination`/`terminate`
   (tested: a `term` clause mentioning termination produces no

@@ -70,7 +70,7 @@ import re
 #: Maximum length of a genuine title heading, in characters.
 #: Every genuine section title in ``m3b-eval-1`` is at most 23
 #: characters; 40 leaves room for longer real-world titles while
-#: staying far below the shortest body heading observed (57 chars
+#: staying far below the shortest body heading observed (61 chars
 #: for a PDF first-line fragment, 72+ for a DOCX first sentence).
 MAX_TITLE_CHARS = 40
 
