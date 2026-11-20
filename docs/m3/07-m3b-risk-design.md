@@ -594,6 +594,8 @@ refusal recorded in the run record) unless ALL of the following hold:
 | P-06 | Tenant authorisation holds: the caller is a member of the organisation that owns the contract (same `private.is_member` boundary as the clause endpoints, 01 §6/§9). | Authorisation checked in the service layer before any clause row is read, and enforced by RLS on every table the run touches (§8). | 404 for another tenant's version (same as the clause endpoints — never reveal existence). |
 | P-07 | The D-10 gate for the run's purpose: a run on synthetic evaluation material may proceed with the provisional taxonomy/rubric; a run on a real contract may proceed ONLY after the D-10 review of the categories, severity meanings, and evidence rules is complete and recorded (02 §7, step 3). | The run records its purpose (`evaluation` vs `review`) and, for `review` purpose, the D-10 review record id + date. | A `review`-purpose run without a recorded D-10 review is refused with `REVIEW_NOT_COMPLETE`. Evaluation runs are never presented as review output. |
 
+M3-B-R2 note (2026-11-20): the active classifier version is now `m2c-rules-2` (recorded versions are `m2a-rules-2` / `m2c-rules-1` / `m2c-rules-2`; the code tuples in `segmentation.py` / `risk_rules.py` already list all three), and the active rule-set version is `m3b-rules-3` (docs/m3/21). The P-01/P-02 rows above are the M3-B-R1 record.
+
 ### 3.2 Exclusion conditions — what excludes a candidate
 
 A rule that would otherwise fire produces NO candidate (and records

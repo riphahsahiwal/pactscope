@@ -208,3 +208,159 @@ the coordinator may apply; (4) is dormant until a use case appears.
 Run: `cd backend && TMPDIR=~/workspace/pactscope/.tmp
 .venv/bin/python -m pytest tests/unit/test_evidence_verifier.py
 tests/integration/test_evidence_verifier.py -q` — 44 passed, 0 failed.
+
+## 8. M3-B — Persisted invalidation + version-row lock (workstream D, implemented)
+
+M3-B turns the verifier's `STALE` semantics (§2) into PERSISTED
+state: re-segmentation now marks the version's findings `stale` in
+the database, in the same transaction. Code:
+`backend/app/services/risk_lifecycle.py`
+(`invalidate_findings_for_version`), hooked into
+`clause_service.segment_version` after the clause DELETE and before
+the new inserts. Tests:
+`backend/tests/integration/test_resegmentation_invalidation.py`
+(7 tests, all passing — see the evidence table at the end of this
+section).
+
+### 8.1 The founder's override of the byte-identical exception — READ THIS FIRST
+
+Design §7.2 of `docs/m3/07` says a re-segmentation producing a
+byte-identical clause set with the same classifier version does NOT
+stale candidates. **The founder explicitly rejected this** (M3-B
+authorisation §4): "M3-A currently deletes and recreates clause IDs
+during re-segmentation, even when the text is identical. Therefore,
+findings referencing those old clause IDs must become STALE... Do NOT
+adopt the M3-B document's proposed byte-identical exception unless an
+independently verified mechanism actually preserves clause identity
+and all evidence bindings." No such mechanism exists in M3-B — no
+stable clause identifiers, no immutable snapshots (founder §1; §6
+proposals remain unbuilt). **Therefore: EVERY re-segmentation stales
+ALL `proposed` findings on the version, in the same transaction —
+including byte-identical re-segmentations — with reason
+`RESEGMENTED`.** The finer reason codes (`BOUNDARY_CHANGED`,
+`CLASSIFIER_VERSION_CHANGED`, `CLAUSE_REMOVED`, `CLAUSE_RETYPE`)
+exist in the schema but are UNUSED in M3-B: the founder's rule
+stales everything as `RESEGMENTED` without comparing the old and new
+clause sets, so no comparison is performed and no finer code is ever
+assigned. Do not "fix" this back to the design's byte-identical
+exception without a founder decision AND an independently verified
+identity-preserving mechanism. (The design doc's §7.2 is the
+superseded text; this section is the authority.)
+
+The idempotency of the CLAUSE rows is unchanged: same pages + same
+pipeline version still produce identical rows excluding `id` and
+`created_at`. Only the FINDINGS now go stale on every
+re-segmentation. That asymmetry is deliberate — clause ids are
+run-scoped (§1), findings bind to those ids, and a no-op
+re-segmentation still mints fresh ids.
+
+### 8.2 The invalidation function
+
+`invalidate_findings_for_version(db, *, document_version_id,
+actor_user_id, organization_id) -> int` (the organisation id is
+resolved the way `clause_service._organization_id` does, from the
+version's contract id, and passed in — the lookup is not duplicated):
+
+- One UPDATE statement (SQLAlchemy `update()`), not a row-by-row
+  loop: `candidate_status = 'stale'`,
+  `invalidation_reason = 'RESEGMENTED'` on every row with
+  `candidate_status = 'proposed'` for the version. No other column
+  is touched (`risk_findings` has no `updated_at` column).
+  Already-stale/invalidated rows are untouched. The UPDATE is
+  permitted by the narrow `risk_findings_update` RLS policy
+  (migration 009, `docs/m3/10` §5): USING `candidate_status =
+  'proposed'` + membership, WITH CHECK `candidate_status IN
+  ('stale', 'invalidated')` with the `stale`-iff-reason table CHECK.
+- It takes the ALREADY-OPEN session/transaction from
+  `segment_version` and never commits, rolls back, or opens its own
+  transaction. The caller must have set the tenant context on the
+  session, as `segment_version` does.
+- It records a content-free audit event `risk.findings_invalidated`
+  (`document_version_id`, `invalidated_count`, `reason =
+  'RESEGMENTED'`) in the SAME transaction — but ONLY when
+  `invalidated_count > 0`. A zero-findings re-segmentation writes no
+  invalidation event.
+- It returns the invalidated count (counted from the UPDATE's
+  `RETURNING` ids, so the count is exact).
+
+Placement in `segment_version`: immediately AFTER the clause DELETE
+and BEFORE the new inserts. The invalidation matches on
+`document_version_id`, not on clause ids, so it would work either
+before or after the delete — after is chosen so the findings go
+stale at the moment their clause rows disappear (their clause links
+null out via ON DELETE SET NULL in the same statement).
+
+### 8.3 Atomicity guarantee
+
+The invalidation is part of the SAME transaction as the
+re-segmentation. If any later step fails (parent validation, span
+validation), the whole transaction rolls back — including the
+invalidation AND the `clauses.segmented` audit event AND the
+`risk.findings_invalidated` event. A failed re-segmentation leaves
+the old clauses intact, the findings still `proposed`, and no
+invalidation event. Pinned by
+`test_invalidation_atomicity_parent_failure_rolls_back`.
+
+### 8.4 Version-row lock protocol
+
+At the START of `segment_version`'s transaction (after the version
+is loaded and confirmed segmentable, before the DELETE and before
+the previous-count read), the service executes `SELECT ...
+FOR UPDATE` on the `document_versions` row. This is the SAME lock
+the analysis service takes (workstream C2): the two operations
+serialize — whoever holds the lock first completes, the other
+waits, then sees the new state. The lock is held for the whole
+transaction (DELETE → invalidation → inserts → validation →
+audit → commit), so no concurrent writer can change the clause
+set, or invalidate findings, underneath a running segmentation
+or analysis. Recorded also in `docs/m2/01` §7 so the next
+workstream does not remove it. Pinned by
+`test_concurrent_segmentation_blocks_on_version_lock` (the second
+caller blocks and times out with a short `lock_timeout`, then the
+first completes and a later call succeeds).
+
+### 8.5 What was NOT built
+
+No trigger, no stable-id mechanism, no immutable snapshot
+(founder §1 — none without a new founder decision). No change to
+the segmentation logic, parent validation, span validation, the
+`clauses.segmented` audit event shape (it keeps its M3-A
+enrichment), or the idempotency semantics of clause rows.
+
+### 8.6 Test evidence
+
+`backend/tests/integration/test_resegmentation_invalidation.py`,
+serial, as `pactscope_app` (JUnit counts from the XML): **8 passed
+/ 0 failed / 0 skipped**.
+
+| Test | What it proves |
+|---|---|
+| `test_byte_identical_resegmentation_stales_findings` | Same pages + same classifier version → findings `stale` + `RESEGMENTED`; clause rows idempotent in content with fresh ids; finding + span rows retained, clause links NULL; one invalidation event with count 2; current-only list empty, stale list returns them; old evidence reference fails `STALE` in the verifier while a fresh reference verifies `OK` (persisted + verifier agreement); a further re-segmentation writes NO second event (already-stale rows untouched). |
+| `test_changed_shape_resegmentation_stales_findings` | 6 → 2 clause shape: same staleness assertions. |
+| `test_classifier_version_change_resegmentation_stales_findings` | Classifier-version change: same assertions; reason still `RESEGMENTED` (finer codes unused). |
+| `test_no_silent_transfer_new_run_produces_new_findings` | A new run produces NEW finding rows (new ids); no old id reused, no old finding flips back to `proposed`. |
+| `test_invalidation_atomicity_parent_failure_rolls_back` | Bad parent (422) after the invalidation → full rollback: clauses unchanged, findings still `proposed`, no invalidation event, no new `clauses.segmented` event. |
+| `test_zero_findings_resegmentation_writes_no_event` | No findings → no `risk.findings_invalidated` event. |
+| `test_concurrent_segmentation_blocks_on_version_lock` | A second `segment_version` blocks on the version-row lock (short `lock_timeout`, timeout error not deadlock); first completes, later call succeeds. |
+| `test_concurrent_analysis_and_resegmentation` | Analysis running while a re-segmentation is attempted: the two serialize on the version-row lock; the analysis run completes, then the re-segmentation stales every finding it produced — no `proposed` row cites a deleted clause id. Honest scope note (in the test): the overlap is opportunistic — the analysis is synchronous and fast — while the deterministic blocking proof is the lock test above. |
+
+Findings in these tests are created through C2's REAL analysis
+service (`app/services/analysis.py`, `run_analysis`), which landed
+in the working tree while this workstream was running — the tests
+were first written with findings created directly through the ORM
+models (the task's sanctioned fallback while C2 had not landed),
+then switched to the real service and re-run green. The
+deterministic rules fire 7 findings on the standard fixture; no
+count is hardcoded — the tests use `len(finding_ids)`. The only
+fakes are the `segment_document` replacements for the
+changed-shape / classifier-change / parent-failure cases. Every
+test exercises the REAL `segment_version` path.
+
+Regression: the related suites (`test_clauses`,
+`test_parent_clause_invariant`, `test_evidence_verifier` unit +
+integration, `test_migration_009`, `test_migration_009_rls`,
+`test_migration_compatibility`) pass 87/87 in the same run as the
+new tests, and the FULL backend suite passes **545 passed / 0
+failed / 0 errors / 6 skipped** (JUnit counts from the XML; the 6
+skips are pre-existing coordinator-gated evaluations, unrelated to
+this workstream).

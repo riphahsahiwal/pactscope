@@ -5,6 +5,9 @@ import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
 import {
+  CandidatesPanel,
+} from "@/components/candidates-panel";
+import {
   ClausePanel,
   pageStartOffsets,
   splitTextForClause,
@@ -603,6 +606,13 @@ export default function DocumentViewerPage({
                   activeClauseId={activeClause?.id ?? null}
                   onSelectClause={onSelectClause}
                   onShowInText={onShowClauseInText}
+                />
+                <CandidatesPanel
+                  key={`candidates-${segmentationRefresh}`}
+                  token={token}
+                  contractId={ids.id}
+                  versionId={version.id}
+                  isDocx={isDocx}
                 />
               </div>
             ) : null}

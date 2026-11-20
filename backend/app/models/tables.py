@@ -276,3 +276,345 @@ class AuditEvent(Base):
     resource_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+
+RISK_CATEGORIES = (
+    "liability_cap",
+    "indemnity_scope",
+    "termination_rights",
+    "auto_renewal",
+    "payment_terms",
+    "confidentiality_survival",
+    "ip_ownership",
+    "governing_law",
+    "limitation_period",
+    "change_of_control",
+    "missing_provision",
+)
+
+
+class AnalysisRun(Base):
+    """One risk-analysis run over a document version (M3-B,
+    migration 009, docs/m3/07 §8.1.6, docs/m3/10).
+
+    Runs are immutable records: a re-run creates a new run. The
+    service moves ``status`` queued → running → completed/failed/
+    cancelled through the narrow ``analysis_runs_update`` RLS
+    policy; no other column is ever updated. ``model_manifest``
+    content (rule/classifier/taxonomy/rubric/verifier versions,
+    document + page-text hashes, run purpose, D-10 record) is
+    enforced by the service layer, not by a DB CHECK.
+    ``input_fingerprint`` is the deterministic fingerprint of the
+    run inputs; the partial unique index on
+    ``(document_version_id, input_fingerprint) WHERE status =
+    'completed'`` makes completed runs idempotent while letting a
+    failed run be retried. The migration is the source of truth
+    for the schema; this model is the read/write mapping.
+    """
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed', 'cancelled')",
+            name="ck_analysis_runs_status",
+        ),
+        Index(
+            "uq_analysis_runs_version_fingerprint",
+            "document_version_id",
+            "input_fingerprint",
+            unique=True,
+            postgresql_where="status = 'completed'",
+        ),
+        Index("ix_analysis_runs_version_created", "document_version_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    contract_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("contracts.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="queued")
+    error_code: Mapped[str | None] = mapped_column(Text)
+    model_manifest: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    input_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column()
+
+
+class RiskFinding(Base):
+    """One deterministic risk candidate (M3-B, migration 009,
+    docs/m3/07 §8.1.1, docs/m3/10).
+
+    A candidate is a review prompt, not a verdict. ``confidence``
+    is DEFINED as the primary source clause's
+    ``classification_confidence`` at run time — a deterministic
+    uncertainty label, never a probability. ``candidate_status``
+    is the lifecycle state (``proposed`` at persistence;
+    ``verified``/``rejected``/``uncertain`` are unreachable in
+    M3-B — no decisions API — and exist for forward compatibility
+    with M5); ``review_status`` records the human decision and
+    stays ``'unreviewed'`` in M3-B because ``review_decisions``
+    is not created. ``invalidation_reason`` is set iff
+    ``candidate_status = 'stale'``. A persisted candidate is
+    always ``evidence_verification_status = 'verified'`` at
+    persistence (failed ones are never stored, design §6). The
+    clause link nulls out on re-segmentation (ON DELETE SET NULL)
+    while the finding and its evidence spans are retained as stale
+    history; deleting the document version cascades the finding
+    (retention semantics for synthetic data). The migration is the
+    source of truth for the schema; this model is the read/write
+    mapping.
+    """
+
+    __tablename__ = "risk_findings"
+    __table_args__ = (
+        CheckConstraint(
+            "risk_category IN ('liability_cap', 'indemnity_scope', "
+            "'termination_rights', 'auto_renewal', 'payment_terms', "
+            "'confidentiality_survival', 'ip_ownership', 'governing_law', "
+            "'limitation_period', 'change_of_control', 'missing_provision')",
+            name="ck_risk_findings_category",
+        ),
+        CheckConstraint(
+            "severity IN ('informational', 'low', 'medium', 'high', 'critical', 'unrated')",
+            name="ck_risk_findings_severity",
+        ),
+        CheckConstraint(
+            "confidence IN ('high', 'medium', 'low')",
+            name="ck_risk_findings_confidence",
+        ),
+        CheckConstraint(
+            "review_status IN ('unreviewed', 'accepted', 'rejected', 'edited', 'uncertain')",
+            name="ck_risk_findings_review_status",
+        ),
+        CheckConstraint(
+            "candidate_status IN ('proposed', 'verified', 'rejected', 'uncertain', "
+            "'stale', 'invalidated')",
+            name="ck_risk_findings_candidate_status",
+        ),
+        CheckConstraint(
+            "invalidation_reason IN ('RESEGMENTED', 'BOUNDARY_CHANGED', "
+            "'CLASSIFIER_VERSION_CHANGED', 'CLAUSE_REMOVED', 'CLAUSE_RETYPE')",
+            name="ck_risk_findings_invalidation_reason",
+        ),
+        CheckConstraint(
+            "(candidate_status = 'stale') = (invalidation_reason IS NOT NULL)",
+            name="ck_risk_findings_stale_reason",
+        ),
+        CheckConstraint(
+            "evidence_verification_status IN ('verified', 'failed', 'needs_review')",
+            name="ck_risk_findings_verification_status",
+        ),
+        Index("ix_risk_findings_run_severity", "analysis_run_id", "severity", "review_status"),
+        Index("ix_risk_findings_contract_status", "contract_id", "candidate_status"),
+        Index("ix_risk_findings_rule", "rule_id", "rule_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    analysis_run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    contract_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("contracts.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    document_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    primary_clause_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("clauses.id", ondelete="SET NULL"),
+    )
+    risk_category: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(Text, nullable=False)
+    severity_rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    suggested_review_question: Mapped[str | None] = mapped_column(Text)
+    confidence: Mapped[str] = mapped_column(Text, nullable=False)
+    source_method: Mapped[str] = mapped_column(Text, nullable=False, default="rule")
+    rule_id: Mapped[str] = mapped_column(Text, nullable=False)
+    rule_version: Mapped[str] = mapped_column(Text, nullable=False)
+    taxonomy_version: Mapped[str] = mapped_column(Text, nullable=False)
+    rubric_version: Mapped[str] = mapped_column(Text, nullable=False)
+    classifier_version: Mapped[str] = mapped_column(Text, nullable=False)
+    review_status: Mapped[str] = mapped_column(Text, nullable=False, default="unreviewed")
+    candidate_status: Mapped[str] = mapped_column(Text, nullable=False, default="proposed")
+    invalidation_reason: Mapped[str | None] = mapped_column(Text)
+    evidence_verification_status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="verified"
+    )
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+
+class EvidenceSpan(Base):
+    """One verified evidence span for a candidate (M3-B, migration
+    009, docs/m3/07 §8.1.2, docs/m3/10).
+
+    The span is the whole clause span (``[start_char:end_char]``
+    into the version-level concatenated text), never a sub-span
+    the rule carves out. ``page_number``/``end_page`` name the
+    pages holding the first and last characters; for DOCX both
+    are 1. ``quoted_text`` must equal
+    ``concatenated[start_char:end_char]`` exactly (verified by the
+    evidence verifier before persistence, never by a DB CHECK).
+    The clause link nulls out when the clause row is deleted by
+    re-segmentation (ON DELETE SET NULL) — the span keeps its
+    offsets + quoted text as the historical record. The migration
+    is the source of truth for the schema; this model is the
+    read/write mapping.
+    """
+
+    __tablename__ = "evidence_spans"
+    __table_args__ = (
+        CheckConstraint("page_number > 0", name="ck_evidence_spans_page_number"),
+        CheckConstraint("end_page >= page_number", name="ck_evidence_spans_end_page"),
+        CheckConstraint("start_char >= 0", name="ck_evidence_spans_start_char"),
+        CheckConstraint("end_char > start_char", name="ck_evidence_spans_end_char"),
+        CheckConstraint(
+            "source_kind IN ('clause_span', 'extracted_text', 'reviewer_annotation')",
+            name="ck_evidence_spans_source_kind",
+        ),
+        CheckConstraint(
+            "verification_status IN ('verified', 'failed', 'needs_review')",
+            name="ck_evidence_spans_verification_status",
+        ),
+        Index("ix_evidence_spans_version_clause", "document_version_id", "clause_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    clause_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("clauses.id", ondelete="SET NULL"),
+    )
+    page_number: Mapped[int] = mapped_column(nullable=False)
+    end_page: Mapped[int] = mapped_column(nullable=False)
+    start_char: Mapped[int] = mapped_column(nullable=False)
+    end_char: Mapped[int] = mapped_column(nullable=False)
+    quoted_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_kind: Mapped[str] = mapped_column(Text, nullable=False, default="clause_span")
+    verification_status: Mapped[str] = mapped_column(Text, nullable=False)
+    verifier_version: Mapped[str] = mapped_column(Text, nullable=False)
+    verified_at: Mapped[datetime] = mapped_column(nullable=False)
+    reconstruction_hash: Mapped[str | None] = mapped_column(String(64))
+    rule_id: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+
+class FindingEvidence(Base):
+    """Join between a finding and one of its evidence spans (M3-B,
+    migration 009, docs/m3/07 §8.1.3, docs/m3/10).
+
+    Composite PK ``(finding_id, evidence_span_id)``.
+    ``evidence_role`` is ``supporting_span`` (a clause span the
+    rule read), ``combination_span`` (a span that only counts
+    toward a ``critical`` combination), or ``absence`` (an absence
+    candidate's inventory check — dormant in M3-B, no absence
+    candidates are persisted). Join rows are immutable. The
+    migration is the source of truth for the schema; this model is
+    the read/write mapping.
+    """
+
+    __tablename__ = "finding_evidence"
+    __table_args__ = (
+        CheckConstraint(
+            "evidence_role IN ('supporting_span', 'absence', 'combination_span')",
+            name="ck_finding_evidence_role",
+        ),
+        Index("ix_finding_evidence_span", "evidence_span_id"),
+    )
+
+    finding_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("risk_findings.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    evidence_span_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("evidence_spans.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    evidence_role: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+
+class RiskRuleOutcome(Base):
+    """One rule outcome — candidate, abstention, or rejected
+    verification — for a run (M3-B, migration 009, docs/m3/07
+    §8.1.5, docs/m3/10).
+
+    Content-free by construction: no contract text in any column.
+    ``finding_id`` is set iff ``outcome = 'candidate'``;
+    ``abstention_reason`` (an A-01…A-07 code plus a sub-code,
+    e.g. ``A-01/X-02``) is set iff ``outcome = 'abstained'``;
+    ``verification_failure_code`` is set iff ``outcome =
+    'rejected_verification'``. Outcome rows are immutable run
+    records. The migration is the source of truth for the schema;
+    this model is the read/write mapping.
+    """
+
+    __tablename__ = "risk_rule_outcomes"
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('candidate', 'abstained', 'rejected_verification')",
+            name="ck_risk_rule_outcomes_outcome",
+        ),
+        CheckConstraint(
+            "(outcome = 'abstained') = (abstention_reason IS NOT NULL)",
+            name="ck_risk_rule_outcomes_abstention",
+        ),
+        CheckConstraint(
+            "(outcome = 'candidate') = (finding_id IS NOT NULL)",
+            name="ck_risk_rule_outcomes_finding",
+        ),
+        CheckConstraint(
+            "(outcome = 'rejected_verification') = (verification_failure_code IS NOT NULL)",
+            name="ck_risk_rule_outcomes_failure_code",
+        ),
+        Index("ix_risk_rule_outcomes_run_rule", "analysis_run_id", "rule_id"),
+        Index("ix_risk_rule_outcomes_run_outcome", "analysis_run_id", "outcome"),
+        Index("ix_risk_rule_outcomes_version_rule", "document_version_id", "rule_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    analysis_run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    document_version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    rule_id: Mapped[str] = mapped_column(Text, nullable=False)
+    rule_version: Mapped[str] = mapped_column(Text, nullable=False)
+    clause_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("clauses.id", ondelete="SET NULL"),
+    )
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    finding_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("risk_findings.id", ondelete="CASCADE"),
+    )
+    candidate_category: Mapped[str] = mapped_column(Text, nullable=False)
+    abstention_reason: Mapped[str | None] = mapped_column(Text)
+    verification_failure_code: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())

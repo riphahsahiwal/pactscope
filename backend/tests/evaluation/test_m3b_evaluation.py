@@ -1,0 +1,1074 @@
+"""M3-B workstream F: end-to-end evaluation + error analysis (evaluation author).
+
+Evaluates ``m3b-rules-1`` against the independently authored
+``m3b-eval-1`` dataset at TWO levels, per ``docs/m3/07`` §9 and
+``docs/m3/14-m3b-evaluation.md``:
+
+- GOLD level (rule behaviour on correctly specified synthetic gold
+  clauses): clause inputs are built from the manifest's gold
+  annotations — correct clause type, correct spans, correct text —
+  the same reconstruction the integrity test
+  (``test_m3b_dataset.py``) uses. ``evaluate_rules`` runs on them;
+  matching is mechanical (same category AND same clause-id SET;
+  severity NOT part of the match).
+- END-TO-END level (the real pipeline): for each contract the REAL
+  extraction (``parse_document``) + the REAL segmentation
+  (``clause_service.segment_version`` — the same function the API's
+  segment endpoint calls) + the REAL persistence gate
+  (``analysis.run_analysis``) run over the fixture file. No HTTP
+  upload is used, so the 10 uploads/hour/user quota is never
+  touched; every step below the HTTP layer is the production code
+  path (the upload worker runs ``parse_document`` on the stored
+  file, the API segment endpoint calls ``segment_version``).
+
+Upstream errors are NOT hidden: the four deliberately included
+upstream-classification-error cases are attributed per FP/FN
+(segmenter's actual label vs the gold label), and the end-to-end
+gap vs gold level is split into upstream error vs rule error.
+
+TEST is evaluated ONCE at the gate (``test_m3b_gold_test`` /
+``test_m3b_e2e_test``). No threshold, label, or harness change is
+made after seeing TEST results except to fix a harness bug, and any
+such fix is re-run on DEV first and documented in
+``docs/m3/14-m3b-evaluation.md``. The ``m2a``–``m2d-eval-1`` corpora
+are NOT used here at all (see ``test_no_m2_corpora_used``).
+
+Results are printed (``pytest -s``) AND written as JSON to
+``<repo>/.tmp/m3b-eval-results.json`` so the evaluation author can
+transcribe the exact tables into ``docs/m3/14-m3b-evaluation.md``.
+The JSON file is scratch, not a deliverable.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import uuid
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.auth.dependencies import CurrentUser
+from app.database.session import get_session_factory
+from app.database.tenant import set_tenant_context
+from app.repositories import clauses as clauses_repo
+from app.repositories import documents as documents_repo
+from app.repositories import risk as risk_repo
+from app.services import analysis as analysis_service
+from app.services import clause_service
+from app.services.evidence import build_reference, verify_evidence
+from app.services.extraction import parse_document
+from app.services.risk_rules import evaluate_rules
+from app.services.segmentation import join_pages
+from tests.conftest import (
+    ORG_A_ID,
+    ORG_B_ID,
+    USER_A_EMAIL,
+    USER_A_ID,
+    USER_B_EMAIL,
+    USER_B_ID,
+    _super_conn,
+)
+from tests.evaluation.m3b_metrics import (
+    CategoryMetrics,
+    EmittedKey,
+    GoldKey,
+    dedup_emitted,
+    match_emitted_to_gold,
+    table_lines,
+)
+from tests.evaluation.test_m3b_dataset import (
+    ACTIVE_CATEGORIES,
+    FIXTURES,
+    load_manifest,
+)
+
+# Gate: the spent m3b-eval-1 TEST tests run ONLY when this is set to "1".
+# Added in M3-B-R1: the R1 full-suite run executed them once by accident
+# (this file carried no skip gate), after the corpus had already been
+# evaluated once in M3-B. The corpus is spent — never run TEST for
+# tuning. Same pattern as PACTSCOPE_RUN_M3B_R1_EVAL.
+_M3B_TEST_GATE_ENV_VAR = "PACTSCOPE_RUN_M3B_TEST"
+_M3B_TEST_GATE_SKIP_REASON = (
+    "m3b-eval-1 TEST is spent (evaluated once in M3-B). Do not run "
+    "for tuning. Set PACTSCOPE_RUN_M3B_TEST=1 only for an explicit, "
+    "recorded re-run."
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+RESULTS_JSON = REPO_ROOT / ".tmp" / "m3b-eval-results.json"
+
+PDF_MIME = "application/pdf"
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+# Deterministic UUID namespace for evaluation-owned rows, so a re-run
+# of the harness addresses the same contract/version ids.
+EVAL_NS = uuid.UUID("5b3b0000-0000-4000-8000-0000000000f1")
+
+CLASSIFIER = "m2c-rules-1"
+
+
+# ---------------------------------------------------------------------------
+# Manifest / gold-input construction
+# ---------------------------------------------------------------------------
+
+
+def _parse_number_heading(text: str) -> tuple[str | None, str | None]:
+    """Derive (clause_number, heading) from a manifest clause's text.
+
+    The segmenter stores the FIRST SUB-CLAUSE number (e.g. ``7.1``)
+    as ``clause_number``, not the section number (``7``) — verified
+    112/112 on the DEV segmented rows. So the number is the first
+    line-start ``N.N`` in the text, falling back to the ``Clause N:``
+    section number. The heading is the section title after
+    ``Clause N:`` (matching the segmenter's attached section
+    heading); a bare ``N.N ...`` clause has no section heading and
+    yields None — NOTE this differs from the segmenter, which
+    stores a long first-line fragment as the heading for single-line
+    DOCX clauses (see the evaluation doc §2.7: the heading-strip
+    interaction is an end-to-end-only phenomenon, quantified by a
+    DEV counterfactual probe).
+    """
+    first_line = text.split("\n", 1)[0].strip()
+    match = re.match(r"Clause\s+(\d+(?:\.\d+)*)\s*:\s*(.+?)\s*$", first_line)
+    heading = match.group(2) if match else None
+    sub = re.search(r"(?m)^(\d+\.\d+(?:\.\d+)*)\b", text)
+    if sub:
+        return sub.group(1), heading
+    if match:
+        return match.group(1), heading
+    match = re.match(r"(\d+(?:\.\d+)*)\s+\S", first_line)
+    if match:
+        return match.group(1), heading
+    return None, heading
+
+
+def _gold_clause(manifest_clause: dict, ordinal: int) -> SimpleNamespace:
+    """One gold clause input: correct type, spans, text (integrity-test
+    reconstruction), high confidence (correctly specified), no rival
+    (the manifest records rivals per annotation, not per clause)."""
+    number, heading = _parse_number_heading(manifest_clause["expected_text"])
+    return SimpleNamespace(
+        id=uuid.uuid5(EVAL_NS, manifest_clause["id"]),
+        clause_type=manifest_clause["label"],
+        classification_confidence="high",
+        secondary_candidate=None,
+        text_content=manifest_clause["expected_text"],
+        start_char=manifest_clause["start_char"],
+        end_char=manifest_clause["end_char"],
+        start_page=manifest_clause["start_page"],
+        end_page=manifest_clause["end_page"],
+        parent_clause_id=None,
+        ordinal=ordinal,
+        clause_number=number,
+        heading=heading,
+    )
+
+
+def _gold_inputs(contract: dict) -> tuple[list[SimpleNamespace], list[SimpleNamespace]]:
+    clauses = [_gold_clause(c, i) for i, c in enumerate(contract["clauses"])]
+    pages = [
+        SimpleNamespace(page_number=i + 1, extraction_quality="good")
+        for i in range(contract["page_count"])
+    ]
+    return clauses, pages
+
+
+def _gold_keys(contract: dict) -> list[GoldKey]:
+    return [
+        GoldKey(
+            category=ann["category"],
+            clause_ids=frozenset(ann["clause_ids"]),
+            severity=ann["severity"],
+            annotation_id=ann["id"],
+        )
+        for ann in contract["risk_annotations"]
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Metric assembly (shared by gold and end-to-end levels)
+# ---------------------------------------------------------------------------
+
+
+def _assemble_metrics(
+    split: str,
+    level: str,
+    per_contract: list[dict],
+    *,
+    raw_candidates_by_cat: dict[str, int],
+    abstentions_by_cat: dict[str, int],
+    rejected_by_cat: dict[str, int],
+    attempted_by_cat: dict[str, int],
+) -> tuple[list[CategoryMetrics], CategoryMetrics, dict]:
+    """Build per-category + overall metrics from per-contract matches."""
+    manifest = load_manifest()
+    rows: list[CategoryMetrics] = []
+    detail: dict[str, dict] = {}
+    for cat in ACTIVE_CATEGORIES:
+        tp = sum(c["tp"][cat] for c in per_contract)
+        fp = sum(c["fp"][cat] for c in per_contract)
+        fn = sum(c["fn"][cat] for c in per_contract)
+        support = sum(
+            1
+            for cid in manifest["splits"][split]
+            for ann in manifest["contracts"][cid]["risk_annotations"]
+            if ann["category"] == cat
+        )
+        hn_total = sum(
+            1
+            for cid in manifest["splits"][split]
+            for hn in manifest["contracts"][cid]["hard_negatives"]
+            if hn["category"] == cat
+        )
+        hn_emitted = sum(c["hn_emitted"][cat] for c in per_contract)
+        rows.append(
+            CategoryMetrics(
+                category=cat,
+                tp=tp,
+                fp=fp,
+                fn=fn,
+                support=support,
+                hard_negatives_total=hn_total,
+                hard_negatives_emitted=hn_emitted,
+                raw_candidates=raw_candidates_by_cat.get(cat, 0),
+                abstentions=abstentions_by_cat.get(cat, 0),
+                rejected=rejected_by_cat.get(cat, 0),
+                attempted=attempted_by_cat.get(cat, 0),
+            )
+        )
+        detail[cat] = {
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
+            "support": support,
+            "hn_emitted": hn_emitted,
+            "hn_total": hn_total,
+        }
+    overall = CategoryMetrics(
+        category="OVERALL",
+        tp=sum(r.tp for r in rows),
+        fp=sum(r.fp for r in rows),
+        fn=sum(r.fn for r in rows),
+        support=sum(r.support for r in rows),
+        hard_negatives_total=sum(r.hard_negatives_total for r in rows),
+        hard_negatives_emitted=sum(r.hard_negatives_emitted for r in rows),
+        raw_candidates=sum(raw_candidates_by_cat.values()),
+        abstentions=sum(abstentions_by_cat.values()),
+        rejected=sum(rejected_by_cat.values()),
+        attempted=sum(attempted_by_cat.values()),
+    )
+    return rows, overall, detail
+
+
+def _print_and_store(split: str, level: str, rows, overall, extra: dict) -> None:
+    title = f"M3-B {level} — {split.upper()}  (FDP = FP/(TP+FP); precision = 1 - FDP)"
+    for line in table_lines(rows, title, overall=overall):
+        print(line)
+    print(
+        f"raw candidates: {overall.raw_candidates}  "
+        f"distinct emitted keys: {overall.tp + overall.fp}  "
+        f"abstentions: {overall.abstentions}  "
+        f"rejected at gate: {overall.rejected}/{overall.attempted}  "
+        f"severity agreements: {extra.get('severity_agreements')} "
+        f"of {overall.tp} TPs"
+    )
+    RESULTS_JSON.parent.mkdir(exist_ok=True)
+    stored = {}
+    if RESULTS_JSON.exists():
+        stored = json.loads(RESULTS_JSON.read_text(encoding="utf-8"))
+    stored[f"{split}:{level}"] = {
+        "overall": {
+            "tp": overall.tp,
+            "fp": overall.fp,
+            "fn": overall.fn,
+            "support": overall.support,
+            "precision": overall.precision,
+            "recall": overall.recall,
+            "f1": overall.f1,
+            "fdp": overall.fdp,
+            "rejection_rate": overall.rejection_rate,
+            "abstention_rate": overall.abstention_rate,
+            "coverage": overall.coverage,
+            "raw_candidates": overall.raw_candidates,
+            "abstentions": overall.abstentions,
+            "rejected": overall.rejected,
+            "attempted": overall.attempted,
+            "hn_emitted": overall.hard_negatives_emitted,
+            "hn_total": overall.hard_negatives_total,
+        },
+        "per_category": {
+            r.category: {
+                "tp": r.tp,
+                "fp": r.fp,
+                "fn": r.fn,
+                "support": r.support,
+                "precision": r.precision,
+                "recall": r.recall,
+                "f1": r.f1,
+                "fdp": r.fdp,
+                "rejection_rate": r.rejection_rate,
+                "abstention_rate": r.abstention_rate,
+                "coverage": r.coverage,
+                "raw_candidates": r.raw_candidates,
+                "abstentions": r.abstentions,
+                "rejected": r.rejected,
+                "attempted": r.attempted,
+                "hn_emitted": r.hard_negatives_emitted,
+                "hn_total": r.hard_negatives_total,
+            }
+            for r in rows
+        },
+        "extra": extra,
+    }
+    RESULTS_JSON.write_text(json.dumps(stored, indent=2), encoding="utf-8")
+
+
+def _hn_emitted_for_contract(contract: dict, emitted_keys: list[EmittedKey]) -> dict[str, int]:
+    """Hard negatives (incorrectly) emitted, per category.
+
+    A hard negative counts as emitted when any emitted key of the
+    same category cites its clause id. (The integrity test already
+    asserts no hard negative shares a clause with a same-category
+    gold annotation, so an emitted key citing it is an FP by
+    construction.)
+    """
+    counts = {cat: 0 for cat in ACTIVE_CATEGORIES}
+    for hn in contract["hard_negatives"]:
+        for key in emitted_keys:
+            if key.category == hn["category"] and hn["clause_id"] in key.clause_ids:
+                counts[hn["category"]] += 1
+                break
+    return counts
+
+
+# ---------------------------------------------------------------------------
+# GOLD level
+# ---------------------------------------------------------------------------
+
+
+def _evaluate_gold_split(split: str) -> dict:
+    """Run the gold level over one split; returns the full result dict."""
+    manifest = load_manifest()
+    per_contract: list[dict] = []
+    raw_by_cat: dict[str, int] = {c: 0 for c in ACTIVE_CATEGORIES}
+    abst_by_cat: dict[str, int] = {c: 0 for c in ACTIVE_CATEGORIES}
+    fp_list: list[dict] = []
+    fn_list: list[dict] = []
+    sev_agree = 0
+    sev_disagree: list[dict] = []
+    double_fires: list[dict] = []
+    for contract_id in manifest["splits"][split]:
+        contract = manifest["contracts"][contract_id]
+        clauses, pages = _gold_inputs(contract)
+        result = evaluate_rules(
+            clauses,
+            pages,
+            document_version_id=uuid.uuid5(EVAL_NS, contract_id),
+            classifier_version=CLASSIFIER,
+        )
+        id_map = {c.id: mc["id"] for c, mc in zip(clauses, contract["clauses"], strict=True)}
+        raw = [
+            (
+                cand.category,
+                frozenset(id_map[e.clause_id] for e in cand.evidence),
+                cand.rule_id,
+                cand.severity,
+            )
+            for cand in result.candidates
+        ]
+        emitted = dedup_emitted(raw)
+        gold = _gold_keys(contract)
+        match = match_emitted_to_gold(emitted, gold)
+        sev_agree += match.severity_agreements
+        for gold_key, sevs in match.severity_disagreements:
+            sev_disagree.append(
+                {
+                    "contract": contract_id,
+                    "annotation": gold_key.annotation_id,
+                    "category": gold_key.category,
+                    "clause_ids": sorted(gold_key.clause_ids),
+                    "gold_severity": gold_key.severity,
+                    "emitted_severities": sorted(sevs),
+                }
+            )
+        for cand in result.candidates:
+            raw_by_cat[cand.category] += 1
+        for abst in result.abstentions:
+            abst_by_cat[abst.category] += 1
+        tp_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+        fp_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+        fn_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+        for key in match.tp_keys:
+            tp_cat[key.category] += 1
+        for key in match.fp_keys:
+            fp_cat[key.category] += 1
+            fp_list.append(
+                {
+                    "contract": contract_id,
+                    "category": key.category,
+                    "clause_ids": sorted(key.clause_ids),
+                    "rule_ids": sorted(key.rule_ids),
+                    "severities": sorted(key.severities),
+                }
+            )
+        for key in match.fn_keys:
+            fn_cat[key.category] += 1
+            fn_list.append(
+                {
+                    "contract": contract_id,
+                    "category": key.category,
+                    "clause_ids": sorted(key.clause_ids),
+                    "annotation": key.annotation_id,
+                    "gold_severity": key.severity,
+                }
+            )
+        # Double-fire: one (category, clause-set) key produced by >1 rule.
+        for key in emitted:
+            if len(key.rule_ids) > 1:
+                double_fires.append(
+                    {
+                        "contract": contract_id,
+                        "category": key.category,
+                        "clause_ids": sorted(key.clause_ids),
+                        "rule_ids": sorted(key.rule_ids),
+                    }
+                )
+        per_contract.append(
+            {
+                "tp": tp_cat,
+                "fp": fp_cat,
+                "fn": fn_cat,
+                "hn_emitted": _hn_emitted_for_contract(contract, emitted),
+            }
+        )
+    rows, overall, _detail = _assemble_metrics(
+        split,
+        "gold",
+        per_contract,
+        raw_candidates_by_cat=raw_by_cat,
+        abstentions_by_cat=abst_by_cat,
+        rejected_by_cat={c: 0 for c in ACTIVE_CATEGORIES},
+        attempted_by_cat={c: 0 for c in ACTIVE_CATEGORIES},
+    )
+    extra = {
+        "severity_agreements": sev_agree,
+        "severity_disagreements": sev_disagree,
+        "false_positives": fp_list,
+        "false_negatives": fn_list,
+        "double_fires": double_fires,
+    }
+    _print_and_store(split, "gold", rows, overall, extra)
+    return {"rows": rows, "overall": overall, "extra": extra}
+
+
+def test_m3b_gold_dev() -> None:
+    """GOLD level, DEV split (development material, reported not gated)."""
+    result = _evaluate_gold_split("dev")
+    assert result["overall"].support == 68
+
+
+@pytest.mark.skipif(
+    os.environ.get(_M3B_TEST_GATE_ENV_VAR) != "1",
+    reason=_M3B_TEST_GATE_SKIP_REASON,
+)
+def test_m3b_gold_test() -> None:
+    """GOLD level, TEST split — the gate run. Evaluated ONCE; see
+    the module docstring for the no-changes-after-TEST rule."""
+    result = _evaluate_gold_split("test")
+    assert result["overall"].support == 105
+
+
+# ---------------------------------------------------------------------------
+# END-TO-END level (real pipeline, test DB)
+# ---------------------------------------------------------------------------
+
+
+def _app_session(user_id: uuid.UUID = USER_A_ID):  # type: ignore[no-untyped-def]
+    db = get_session_factory()()
+    set_tenant_context(db, user_id)
+    return db
+
+
+def _user_a() -> CurrentUser:
+    return CurrentUser(user_id=USER_A_ID, email=USER_A_EMAIL, organization_ids=(ORG_A_ID,))
+
+
+def _user_b() -> CurrentUser:
+    return CurrentUser(user_id=USER_B_ID, email=USER_B_EMAIL, organization_ids=(ORG_B_ID,))
+
+
+@pytest.fixture()
+def eval_seed():  # type: ignore[no-untyped-def]
+    """Truncate the test DB (incl. risk tables) and seed orgs/users.
+
+    Same pattern as conftest.seeded_db, extended to the M3-B risk
+    tables, which seeded_db does not truncate. Test DB only.
+    """
+    conn = _super_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "TRUNCATE audit_events, risk_findings, evidence_spans, "
+                "finding_evidence, risk_rule_outcomes, analysis_runs, "
+                "clauses, document_pages, document_versions, contracts, "
+                "organization_members, organizations, auth.users "
+                "RESTART IDENTITY CASCADE"
+            )
+            cur.execute(
+                "INSERT INTO auth.users (id, email) VALUES (%s, %s), (%s, %s)",
+                (
+                    str(USER_A_ID),
+                    USER_A_EMAIL,
+                    str(USER_B_ID),
+                    USER_B_EMAIL,
+                ),
+            )
+            cur.execute(
+                "INSERT INTO organizations (id, name, slug) VALUES "
+                "(%s, 'Synthetic Org A', 'synthetic-org-a'), "
+                "(%s, 'Synthetic Org B', 'synthetic-org-b')",
+                (str(ORG_A_ID), str(ORG_B_ID)),
+            )
+            cur.execute(
+                "INSERT INTO organization_members (organization_id, user_id, role) "
+                "VALUES (%s, %s, 'owner'), (%s, %s, 'owner')",
+                (str(ORG_A_ID), str(USER_A_ID), str(ORG_B_ID), str(USER_B_ID)),
+            )
+    finally:
+        conn.close()
+    yield
+
+
+def _eval_contract_id(contract_id: str) -> uuid.UUID:
+    return uuid.uuid5(EVAL_NS, f"contract:{contract_id}")
+
+
+def _eval_version_id(contract_id: str) -> uuid.UUID:
+    return uuid.uuid5(EVAL_NS, f"version:{contract_id}")
+
+
+def _setup_e2e_contract(contract: dict) -> tuple[uuid.UUID, uuid.UUID]:
+    """Insert one fixture contract + version + real parsed pages.
+
+    Extraction is the REAL M1 pipeline (``parse_document`` on the
+    fixture bytes); pages are stored exactly as the upload worker
+    stores them. Segmentation and analysis then run on those rows
+    through the service layer.
+    """
+    contract_id = _eval_contract_id(contract["id"])
+    version_id = _eval_version_id(contract["id"])
+    data = (FIXTURES / contract["filename"]).read_bytes()
+    mime = PDF_MIME if contract["filename"].endswith(".pdf") else DOCX_MIME
+    parsed = parse_document(data, mime)
+    file_sha = hashlib.sha256(data).hexdigest()
+    conn = _super_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO contracts (id, organization_id, title, contract_type, "
+                "status, created_by) VALUES (%s, %s, %s, %s, 'draft', %s)",
+                (
+                    str(contract_id),
+                    str(ORG_A_ID),
+                    f"m3b-eval-1 {contract['id']}",
+                    contract["contract_type"],
+                    str(USER_A_ID),
+                ),
+            )
+            cur.execute(
+                "INSERT INTO document_versions (id, contract_id, version_number, "
+                "storage_bucket, storage_object_key, mime_type, file_size_bytes, "
+                "sha256, extraction_status, created_by) VALUES (%s, %s, 1, "
+                "'pactscope-test', %s, %s, %s, %s, 'ready', %s)",
+                (
+                    str(version_id),
+                    str(contract_id),
+                    f"m3b-eval/{contract['filename']}",
+                    mime,
+                    len(data),
+                    file_sha,
+                    str(USER_A_ID),
+                ),
+            )
+            for page in parsed.pages:
+                cur.execute(
+                    "INSERT INTO document_pages (id, document_version_id, "
+                    "page_number, text_content, extraction_quality) VALUES "
+                    "(gen_random_uuid(), %s, %s, %s, 'good')",
+                    (str(version_id), page.page_number, page.text),
+                )
+    finally:
+        conn.close()
+    return contract_id, version_id
+
+
+def _run_e2e_contract(contract: dict) -> dict:
+    """Segment + analyse one contract through the real pipeline.
+
+    Returns the per-contract match detail, including the upstream
+    attribution for every FP/FN.
+    """
+    contract_id, version_id = _setup_e2e_contract(contract)
+    db = _app_session()
+    try:
+        _version, clauses = clause_service.segment_version(db, _user_a(), version_id)
+        run = analysis_service.run_analysis(
+            db,
+            _user_a(),
+            contract_id=contract_id,
+            document_version_id=version_id,
+            purpose="evaluation",
+        )
+        assert run.status == "completed", f"run {run.id} status {run.status}"
+        findings = risk_repo.list_findings_for_contract(db, USER_A_ID, contract_id, limit=1000)
+        outcomes = risk_repo.list_outcomes_for_run(db, USER_A_ID, run.id)
+        # Everything below reads ORM rows: do it while the session is
+        # open (attributes expire on commit; detached access fails).
+        offset_map: dict[tuple[int, int], dict] = {
+            (c["start_char"], c["end_char"]): c for c in contract["clauses"]
+        }
+        seg_by_manifest: dict[str, str | None] = {}
+        unmapped_segments: list[dict] = []
+        for clause in clauses:
+            key = (clause.start_char, clause.end_char)
+            manifest_clause = offset_map.get(key)
+            if manifest_clause is None:
+                unmapped_segments.append(
+                    {
+                        "ordinal": clause.ordinal,
+                        "clause_type": clause.clause_type,
+                        "start_char": clause.start_char,
+                        "end_char": clause.end_char,
+                    }
+                )
+            else:
+                # Snapshot the label as a plain string: the ORM row
+                # is detached after the session closes.
+                seg_by_manifest[manifest_clause["id"]] = clause.clause_type
+        raw: list[tuple[str, frozenset, str, str]] = []
+        for finding in findings:
+            spans = risk_repo.list_spans_for_finding(db, USER_A_ID, finding.id)
+            clause_keys: set[str | None] = set()
+            for span, _role in spans:
+                clause_keys.add(_manifest_id_for_span(span, clauses, offset_map))
+            raw.append(
+                (
+                    finding.risk_category,
+                    # An unmapped span stays None in the set, so the
+                    # key can never match gold: it is an upstream
+                    # boundary error, not a rule match.
+                    frozenset(clause_keys),
+                    finding.rule_id,
+                    finding.severity,
+                )
+            )
+        outcome_rows = [(o.outcome, o.candidate_category) for o in outcomes]
+        run_id = str(run.id)
+        run_status = run.status
+        findings_count = len(findings)
+        segmented_count = len(clauses)
+    finally:
+        db.close()
+    emitted = dedup_emitted(raw)
+    gold = _gold_keys(contract)
+    match = match_emitted_to_gold(emitted, gold)
+    # Attribution: a segmented clause whose label differs from gold
+    # (or which the segmenter did not emit at all) is upstream error;
+    # otherwise it is rule error.
+    by_manifest = {c["id"]: c for c in contract["clauses"]}
+
+    def _attribution(clause_ids: list[str]) -> str:
+        for cid in clause_ids:
+            if cid is None:
+                return "upstream-error"
+            seg_label = seg_by_manifest.get(cid)
+            if seg_label is None and cid not in seg_by_manifest:
+                return "upstream-error"
+            if seg_label != by_manifest[cid]["label"]:
+                return "upstream-error"
+        return "rule-error"
+
+    fp_list: list[dict] = []
+    for key in match.fp_keys:
+        # key=str: a key may contain None (unmapped span).
+        clause_ids = sorted(key.clause_ids, key=str)
+        fp_list.append(
+            {
+                "contract": contract["id"],
+                "category": key.category,
+                "clause_ids": clause_ids,
+                "rule_ids": sorted(key.rule_ids),
+                "severities": sorted(key.severities),
+                "attribution": _attribution(clause_ids),
+                "segmented_labels": {cid: seg_by_manifest.get(cid) for cid in clause_ids},
+                "gold_labels": {
+                    cid: by_manifest[cid]["label"] for cid in clause_ids if cid is not None
+                },
+            }
+        )
+    fn_list: list[dict] = []
+    for key in match.fn_keys:
+        clause_ids = sorted(key.clause_ids)
+        fn_list.append(
+            {
+                "contract": contract["id"],
+                "category": key.category,
+                "clause_ids": clause_ids,
+                "annotation": key.annotation_id,
+                "gold_severity": key.severity,
+                "attribution": _attribution(clause_ids),
+                "segmented_labels": {cid: seg_by_manifest.get(cid) for cid in clause_ids},
+                "gold_labels": {cid: by_manifest[cid]["label"] for cid in clause_ids},
+            }
+        )
+    sev_disagree = [
+        {
+            "contract": contract["id"],
+            "annotation": g.annotation_id,
+            "category": g.category,
+            "clause_ids": sorted(g.clause_ids),
+            "gold_severity": g.severity,
+            "emitted_severities": sorted(s),
+        }
+        for g, s in match.severity_disagreements
+    ]
+    tp_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    fp_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    fn_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    for key in match.tp_keys:
+        tp_cat[key.category] += 1
+    for key in match.fp_keys:
+        fp_cat[key.category] += 1
+    for key in match.fn_keys:
+        fn_cat[key.category] += 1
+    abst_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    rej_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    att_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    cand_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
+    for outcome_name, outcome_cat in outcome_rows:
+        if outcome_name == "abstained":
+            abst_by_cat[outcome_cat] += 1
+        elif outcome_name == "rejected_verification":
+            rej_by_cat[outcome_cat] += 1
+            att_by_cat[outcome_cat] += 1
+        elif outcome_name == "candidate":
+            cand_by_cat[outcome_cat] += 1
+            att_by_cat[outcome_cat] += 1
+    return {
+        "contract": contract["id"],
+        "run_id": run_id,
+        "run_status": run_status,
+        "segmented_clauses": segmented_count,
+        "manifest_clauses": len(contract["clauses"]),
+        "unmapped_segments": unmapped_segments,
+        "tp": tp_cat,
+        "fp": fp_cat,
+        "fn": fn_cat,
+        "hn_emitted": _hn_emitted_for_contract(contract, emitted),
+        "false_positives": fp_list,
+        "false_negatives": fn_list,
+        "severity_agreements": match.severity_agreements,
+        "severity_disagreements": sev_disagree,
+        "abstentions": abst_by_cat,
+        "rejected": rej_by_cat,
+        "attempted": att_by_cat,
+        "candidates": cand_by_cat,
+        "findings_persisted": findings_count,
+    }
+
+
+def _manifest_id_for_span(span, clauses, offset_map):  # type: ignore[no-untyped-def]
+    """Map one persisted evidence span back to a manifest clause id."""
+    manifest_clause = offset_map.get((span.start_char, span.end_char))
+    return manifest_clause["id"] if manifest_clause is not None else None
+
+
+def _evaluate_e2e_split(split: str) -> dict:
+    manifest = load_manifest()
+    per_contract: list[dict] = []
+    raw_by_cat: dict[str, int] = {c: 0 for c in ACTIVE_CATEGORIES}
+    abst_by_cat: dict[str, int] = {c: 0 for c in ACTIVE_CATEGORIES}
+    rej_by_cat: dict[str, int] = {c: 0 for c in ACTIVE_CATEGORIES}
+    att_by_cat: dict[str, int] = {c: 0 for c in ACTIVE_CATEGORIES}
+    fp_list: list[dict] = []
+    fn_list: list[dict] = []
+    sev_agree = 0
+    sev_disagree: list[dict] = []
+    upstream_fp = upstream_fn = rule_fp = rule_fn = 0
+    for contract_id in manifest["splits"][split]:
+        contract = manifest["contracts"][contract_id]
+        detail = _run_e2e_contract(contract)
+        per_contract.append(detail)
+        for cat in ACTIVE_CATEGORIES:
+            raw_by_cat[cat] += detail["candidates"][cat]
+            abst_by_cat[cat] += detail["abstentions"][cat]
+            rej_by_cat[cat] += detail["rejected"][cat]
+            att_by_cat[cat] += detail["attempted"][cat]
+        fp_list.extend(detail["false_positives"])
+        fn_list.extend(detail["false_negatives"])
+        sev_agree += detail["severity_agreements"]
+        sev_disagree.extend(detail["severity_disagreements"])
+        for item in detail["false_positives"]:
+            if item["attribution"] == "upstream-error":
+                upstream_fp += 1
+            else:
+                rule_fp += 1
+        for item in detail["false_negatives"]:
+            if item["attribution"] == "upstream-error":
+                upstream_fn += 1
+            else:
+                rule_fn += 1
+    rows, overall, _detail = _assemble_metrics(
+        split,
+        "end-to-end",
+        per_contract,
+        raw_candidates_by_cat=raw_by_cat,
+        abstentions_by_cat=abst_by_cat,
+        rejected_by_cat=rej_by_cat,
+        attempted_by_cat=att_by_cat,
+    )
+    extra = {
+        "severity_agreements": sev_agree,
+        "severity_disagreements": sev_disagree,
+        "false_positives": fp_list,
+        "false_negatives": fn_list,
+        "upstream_attribution": {
+            "fp_upstream": upstream_fp,
+            "fp_rule": rule_fp,
+            "fn_upstream": upstream_fn,
+            "fn_rule": rule_fn,
+        },
+        "per_contract": [
+            {
+                "contract": d["contract"],
+                "run_id": d["run_id"],
+                "segmented_clauses": d["segmented_clauses"],
+                "manifest_clauses": d["manifest_clauses"],
+                "unmapped_segments": d["unmapped_segments"],
+                "findings_persisted": d["findings_persisted"],
+            }
+            for d in per_contract
+        ],
+    }
+    _print_and_store(split, "end-to-end", rows, overall, extra)
+    return {"rows": rows, "overall": overall, "extra": extra}
+
+
+def test_m3b_e2e_dev(eval_seed) -> None:  # type: ignore[no-untyped-def]
+    """END-TO-END level, DEV split (development material, reported not gated)."""
+    result = _evaluate_e2e_split("dev")
+    assert result["overall"].support == 68
+
+
+@pytest.mark.skipif(
+    os.environ.get(_M3B_TEST_GATE_ENV_VAR) != "1",
+    reason=_M3B_TEST_GATE_SKIP_REASON,
+)
+def test_m3b_e2e_test(eval_seed) -> None:  # type: ignore[no-untyped-def]
+    """END-TO-END level, TEST split — the gate run. Evaluated ONCE;
+    see the module docstring for the no-changes-after-TEST rule."""
+    result = _evaluate_e2e_split("test")
+    assert result["overall"].support == 105
+
+
+# ---------------------------------------------------------------------------
+# Stale / invalid-reference scenarios (zero invariants)
+# ---------------------------------------------------------------------------
+
+
+def test_m3b_stale_after_resegmentation(eval_seed) -> None:  # type: ignore[no-untyped-def]
+    """Re-segmentation stales old findings; none is exposed as current
+    verified (design §7.2). Uses one DEV contract through the real
+    pipeline, then re-segments the same version."""
+    manifest = load_manifest()
+    contract = manifest["contracts"]["m3b-nda-01"]
+    contract_id, version_id = _setup_e2e_contract(contract)
+    db = _app_session()
+    try:
+        clause_service.segment_version(db, _user_a(), version_id)
+        run = analysis_service.run_analysis(
+            db,
+            _user_a(),
+            contract_id=contract_id,
+            document_version_id=version_id,
+            purpose="evaluation",
+        )
+        assert run.status == "completed"
+        before = risk_repo.list_findings_for_contract(db, USER_A_ID, contract_id, limit=1000)
+        assert before, "expected at least one persisted finding to stale"
+        # Re-segment the same version (delete + re-insert, new ids).
+        clause_service.segment_version(db, _user_a(), version_id)
+        current = risk_repo.list_findings_for_contract(db, USER_A_ID, contract_id, limit=1000)
+        stale = risk_repo.list_findings_for_contract(
+            db,
+            USER_A_ID,
+            contract_id,
+            candidate_status="stale",
+            limit=1000,
+        )
+        assert current == [], f"{len(current)} findings still exposed as current"
+        assert len(stale) == len(before), (
+            f"{len(stale)} stale vs {len(before)} persisted before re-segmentation"
+        )
+        assert all(f.candidate_status == "stale" for f in stale)
+        assert all(f.invalidation_reason is not None for f in stale)
+    finally:
+        db.close()
+
+
+def test_m3b_invalid_reference_rejected(eval_seed) -> None:  # type: ignore[no-untyped-def]
+    """A candidate whose quoted text is forged rejects at the gate
+    (TEXT_MISMATCH) and persists NO rows (design §6.2)."""
+    manifest = load_manifest()
+    contract = manifest["contracts"]["m3b-nda-01"]
+    contract_id, version_id = _setup_e2e_contract(contract)
+    db = _app_session()
+    try:
+        _version, clauses = clause_service.segment_version(db, _user_a(), version_id)
+        run = analysis_service.run_analysis(
+            db,
+            _user_a(),
+            contract_id=contract_id,
+            document_version_id=version_id,
+            purpose="evaluation",
+        )
+        assert run.status == "completed"
+        set_tenant_context(db, USER_A_ID)
+        pages = documents_repo.list_pages(db, USER_A_ID, version_id, limit=100, offset=0)
+        joined = join_pages(pages)
+        page_quality = {p.page_number: p.extraction_quality for p in pages}
+        children_ids = {c.parent_clause_id for c in clauses if c.parent_clause_id is not None}
+        evaluation = evaluate_rules(
+            clauses, pages, document_version_id=version_id, classifier_version=CLASSIFIER
+        )
+        assert evaluation.candidates, "expected engine candidates to forge"
+        original = evaluation.candidates[0]
+        forged_evidence = tuple(
+            replace(ev, quoted_text=ev.quoted_text + " FORGED") for ev in original.evidence
+        )
+        forged = replace(original, evidence=forged_evidence)
+        findings_before = risk_repo.list_findings_for_contract(
+            db, USER_A_ID, contract_id, limit=1000
+        )
+        result = analysis_service.gate_candidate(
+            db,
+            _user_a(),
+            run=run,
+            candidate=forged,
+            joined_text=joined.text,
+            page_quality=page_quality,
+            children_ids=children_ids,
+        )
+        assert result.outcome == "rejected", f"forged candidate persisted: {result}"
+        assert result.failure_code in ("TEXT_MISMATCH", "INVALID_OFFSET"), result.failure_code
+        findings = risk_repo.list_findings_for_contract(db, USER_A_ID, contract_id, limit=1000)
+        assert len(findings) == len(findings_before), "forged candidate added a finding row"
+        outcomes = risk_repo.list_outcomes_for_run(db, USER_A_ID, run.id)
+        forged_rejections = [
+            o
+            for o in outcomes
+            if o.outcome == "rejected_verification"
+            and o.verification_failure_code in ("TEXT_MISMATCH", "INVALID_OFFSET")
+        ]
+        assert forged_rejections, "no rejected_verification outcome for the forgery"
+    finally:
+        db.close()
+
+
+def test_m3b_cross_tenant_isolated(eval_seed) -> None:  # type: ignore[no-untyped-def]
+    """A second tenant's user cannot analyse or list another tenant's
+    contract: 404, no leakage (design §3.1 P-06)."""
+    manifest = load_manifest()
+    contract = manifest["contracts"]["m3b-nda-01"]
+    contract_id, version_id = _setup_e2e_contract(contract)
+    db = _app_session()
+    try:
+        clause_service.segment_version(db, _user_a(), version_id)
+        run = analysis_service.run_analysis(
+            db,
+            _user_a(),
+            contract_id=contract_id,
+            document_version_id=version_id,
+            purpose="evaluation",
+        )
+        assert run.status == "completed"
+        from app.core.errors import ApiError
+
+        with pytest.raises(ApiError) as excinfo:
+            analysis_service.run_analysis(
+                db,
+                _user_b(),
+                contract_id=contract_id,
+                document_version_id=version_id,
+                purpose="evaluation",
+            )
+        assert excinfo.value.status_code == 404
+        assert excinfo.value.code == "RESOURCE_NOT_FOUND"
+        findings_b = risk_repo.list_findings_for_contract(db, USER_B_ID, contract_id, limit=1000)
+        assert findings_b == [], f"cross-tenant leak: {len(findings_b)} findings"
+    finally:
+        db.close()
+
+
+def test_m3b_zero_incorrectly_verified_refs(eval_seed) -> None:  # type: ignore[no-untyped-def]
+    """Zero-invariant evidence: every persisted evidence span
+    re-verifies OK through the M3-A verifier, and no persisted span
+    carries a non-'verified' status (design §4.3/§6). Runs the full
+    DEV e2e set and re-verifies every span it persisted."""
+    result = _evaluate_e2e_split("dev")
+    assert result["overall"].support == 68
+    manifest = load_manifest()
+    db = _app_session()
+    try:
+        bad: list[str] = []
+        checked = 0
+        for contract_id in manifest["splits"]["dev"]:
+            eval_contract = _eval_contract_id(contract_id)
+            findings = risk_repo.list_findings_for_contract(
+                db, USER_A_ID, eval_contract, limit=1000
+            )
+            for finding in findings:
+                spans = risk_repo.list_spans_for_finding(db, USER_A_ID, finding.id)
+                for span, _role in spans:
+                    assert span.verification_status == "verified", (
+                        f"span {span.id} status {span.verification_status}"
+                    )
+                    assert span.clause_id is not None
+                    clause = clauses_repo.get_clause(db, USER_A_ID, span.clause_id)
+                    assert clause is not None
+                    reference = build_reference(clause, eval_contract)
+                    outcome = verify_evidence(db, USER_A_ID, reference)
+                    checked += 1
+                    if outcome.status.value != "OK":
+                        bad.append(f"{finding.id}:{span.id}:{outcome.status.value}")
+        assert checked > 0, "no spans re-verified"
+        assert bad == [], f"incorrectly verified refs: {bad}"
+        print(f"re-verified {checked} persisted spans, all OK")
+    finally:
+        db.close()
+
+
+def test_no_m2_corpora_used() -> None:
+    """The M3-B evaluation material is ``m3b-eval-1`` ONLY. The
+    ``m2a``–``m2d-eval-1`` corpora are not used as training or
+    evaluation material here; this harness reads only the m3b
+    manifest and fixtures."""
+    manifest = load_manifest()
+    assert manifest["dataset_version"] == "m3b-eval-1"
+    assert set(manifest["splits"]) == {"dev", "test"}
+    # The manifest is FROZEN at the M3-B rule set (see
+    # test_m3b_dataset.py, which pins the literal value and the
+    # manifest SHA-256): it records which rule set the dataset was
+    # evaluated against, not the live engine version. The engine
+    # has moved to m3b-rules-2 (M3-B-R1 heading-interface fix), so
+    # the equality with RULE_SET_VERSION no longer holds by design
+    # — pin the frozen value instead of the live constant.
+    assert manifest["rule_set_version"] == "m3b-rules-1"
+    fixture_names = {p.name for p in FIXTURES.iterdir() if p.is_file()}
+    assert not any(name.startswith(("m2a", "m2b", "m2c", "m2d")) for name in fixture_names)
+    assert "manifest.json" in fixture_names

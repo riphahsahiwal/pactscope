@@ -45,7 +45,7 @@ For upload, use `multipart/form-data`; do not manually set the multipart boundar
 }
 ```
 
-Suggested stable codes: `VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `FILE_TYPE_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INGESTION_FAILED`, `ANALYSIS_FAILED`, `NEEDS_OCR`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MODEL_UNAVAILABLE`.
+Suggested stable codes: `VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `RESOURCE_NOT_FOUND`, `CONFLICT`, `FILE_TYPE_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INGESTION_FAILED`, `ANALYSIS_FAILED`, `NEEDS_OCR`, `RATE_LIMITED`, `INTERNAL_ERROR`, `MODEL_UNAVAILABLE`, `NOT_SEGMENTED`, `CLASSIFIER_VERSION_UNKNOWN`, `VERSION_CHANGED`, `REVIEW_NOT_COMPLETE` (the last four are M3-B analysis preconditions, §8).
 
 Do not include stack traces, SQL, secrets, internal file paths, tokens, or contract excerpts in generic errors. Cross-tenant resource lookups should avoid disclosing resource existence.
 
@@ -66,16 +66,17 @@ All routes are relative to `/api/v1`.
 | GET | `/documents/{document_version_id}/pages` | Page text and extraction metadata — **implemented (M1)** |
 | GET | `/documents/{document_version_id}/download` | Authorized download of the stored original — **implemented (M1)** |
 | POST | `/documents/{document_version_id}/retry-extraction` | Re-run extraction on the same stored bytes — **implemented (M1)** |
-| POST | `/contracts/{contract_id}/analyze` | Start an analysis run — not implemented (M2+) |
-| GET | `/analysis-runs/{run_id}` | Run status/configuration metadata — not implemented (M2+) |
+| POST | `/contracts/{contract_id}/analyze` | Start an analysis run — **implemented (M3-B)**; runs synchronously, returns 200 with the completed (or failed) run (see §8) |
+| GET | `/analysis-runs/{run_id}` | Run status/configuration metadata — **implemented (M3-B)** |
+| GET | `/analysis-runs/{run_id}/outcomes` | Run diagnostics (per-rule outcome counts + per-category abstention rates) — **implemented (M3-B)** |
 | POST | `/documents/{document_version_id}/segment` | Segment a version into clauses — **implemented (M2-A)**; 409 unless the version is `ready`/`partial`; writes audit event `clauses.segmented` (content-free metadata) |
 | GET | `/documents/{document_version_id}/clauses` | List clauses for a version, paginated, `clause_type` filter — **implemented (M2-A)** |
 | GET | `/contracts/{contract_id}/clauses` | List extracted clauses — not implemented (contract-level clause listing is not part of M2-A; use the version endpoint) |
 | GET | `/clauses/{clause_id}` | Clause details and source location — **implemented (M2-A)** |
 | GET | `/documents/{document_version_id}/clauses/search` | Search clauses of a version by keyword/exact text, ranked deterministically (exact phrase > all terms > any term, ordinal tie-break); version-scoped only — **implemented (M3-A)** |
-| GET | `/contracts/{contract_id}/findings` | List risk findings — not implemented (M2+) |
-| GET | `/findings/{finding_id}` | Finding and evidence details — not implemented (M2+) |
-| POST | `/findings/{finding_id}/decisions` | Record human review decision — not implemented (M2+) |
+| GET | `/contracts/{contract_id}/findings` | List risk findings — **implemented (M3-B)**; server-side filtering, current findings by default (see §9) |
+| GET | `/findings/{finding_id}` | Finding and evidence details — **implemented (M3-B)** |
+| POST | `/findings/{finding_id}/decisions` | Record human review decision — not implemented (no decisions in M3-B, founder §8) |
 | GET | `/contracts/{contract_id}/graph` | Clause dependency graph — not implemented (M2+) |
 | POST | `/contracts/{contract_id}/reports` | Generate a report — not implemented (M2+) |
 | GET | `/contracts/{contract_id}/reports` | List reports — not implemented (M2+) |
@@ -158,50 +159,135 @@ Content-Type: application/json
 ```json
 {
   "document_version_id": "00000000-0000-0000-0000-000000000002",
-  "playbook_id": null,
-  "review_perspective": "neutral",
-  "analysis_profile": "baseline"
+  "purpose": "evaluation"
 }
 ```
 
-Illustrative response `202`:
+**Implemented (M3-B) — DEVIATION from the design's 202 + background
+task, recorded in `docs/m3/12` §6:** analysis runs synchronously
+and returns `200` with the completed run. Analysis is fast and
+CPU-trivial; synchronous execution is deterministically testable
+with no polling flakes, and the run lifecycle is still fully
+recorded as rows. If the founder wants async later, that is a
+separate decision. A failed run is returned with status `failed`
+and a content-free `error_code` (`DATA_INTEGRITY` for a halt,
+`INTERNAL_ERROR` otherwise); the caller retries with a fresh
+POST, which creates a new run. `purpose` is `evaluation`
+(default) or `review`; a `review`-purpose run without a recorded
+D-10 review is refused with 422 `REVIEW_NOT_COMPLETE` (D-10 is
+deferred with no record in M3-B, so all review-purpose runs
+refuse). No `playbook_id`, `review_perspective`, or
+`analysis_profile` in M3-B (no playbook exists; the category is
+dormant by design).
+
+Response `200`:
 
 ```json
 {
-  "analysis_run_id": "00000000-0000-0000-0000-000000000003",
-  "status": "queued",
-  "pipeline_version": "TBD"
+  "id": "00000000-0000-0000-0000-000000000003",
+  "document_version_id": "00000000-0000-0000-0000-000000000002",
+  "contract_id": "00000000-0000-0000-0000-000000000001",
+  "status": "completed",
+  "error_code": null,
+  "rule_version": "m3b-rules-3",
+  "classifier_version": "m2c-rules-2",
+  "taxonomy_version": "0.2",
+  "rubric_version": "0.1",
+  "verifier_version": "evidence-verifier-1",
+  "run_purpose": "evaluation",
+  "summary": {
+    "candidates_persisted": 6,
+    "rejected_verification": 0,
+    "abstentions": 5,
+    "per_category": {
+      "liability_cap": {"candidates": 2, "rejected_verification": 0, "abstentions": 2}
+    }
+  },
+  "created_at": "2026-11-20T00:00:00Z",
+  "completed_at": "2026-11-20T00:00:01Z"
 }
 ```
 
-`review_perspective` values may include `party_a`, `party_b`, and `neutral`; exact party identification and defaulting behavior must be agreed before implementation. A playbook is optional until that feature exists.
+Error codes: 404 cross-tenant contract/version; 409
+`NOT_SEGMENTED` (version not segmented); 422
+`CLASSIFIER_VERSION_UNKNOWN` / `REVIEW_NOT_COMPLETE` /
+`VERSION_CHANGED`. Re-running the same inputs returns the same
+completed run (same run id, same candidate ids); a failed run
+never satisfies idempotency, and a re-segmentation always
+produces a new run (`docs/m3/12` §4).
 
 ## 9. Finding response example
+
+**Implemented (M3-B).** Severity is shown as `review_priority`:
+"Review priority: \<label\>" — never as a bare risk score. Every
+findings view carries the disclaimer: `disclaimer` is the first
+line, always; `disclaimer_full` is the provisional design §10.4
+draft (both paragraphs), flagged `disclaimer_provisional: true`
+— it must never be presented as settled text.
 
 ```json
 {
   "id": "00000000-0000-0000-0000-000000000004",
+  "analysis_run_id": "00000000-0000-0000-0000-000000000003",
+  "contract_id": "00000000-0000-0000-0000-000000000001",
+  "document_version_id": "00000000-0000-0000-0000-000000000002",
+  "primary_clause_id": "00000000-0000-0000-0000-000000000005",
   "risk_category": "liability_cap",
   "severity": "medium",
-  "title": "Review interaction between indemnity and liability cap",
-  "explanation": "Potential cross-clause interaction requiring reviewer assessment.",
-  "confidence": null,
+  "review_priority": "Review priority: medium",
+  "title": "Potential issue: liability cap wording appears unclear",
+  "explanation": "This clause appears to state no cap amount and no exclusion for the cap. Review priority: medium. ...",
+  "severity_rationale": "cap amount and scope are both unstated in the clause text",
+  "confidence": "high",
+  "source_method": "rule",
+  "rule_id": "m3b-liability_cap-01",
+  "rule_version": "m3b-rules-3",
+  "taxonomy_version": "0.2",
+  "rubric_version": "0.1",
+  "classifier_version": "m2c-rules-2",
   "review_status": "unreviewed",
+  "candidate_status": "proposed",
+  "invalidation_reason": null,
+  "evidence_verification_status": "verified",
   "evidence": [
     {
+      "id": "00000000-0000-0000-0000-000000000006",
+      "clause_id": "00000000-0000-0000-0000-000000000005",
       "document_version_id": "00000000-0000-0000-0000-000000000002",
-      "page_number": 7,
+      "start_char": 0,
+      "end_char": 73,
+      "page_number": 1,
+      "end_page": 1,
       "quoted_text": "<source excerpt returned from the authorized document>",
-      "start_char": null,
-      "end_char": null,
-      "verification_status": "verified"
+      "verification_status": "verified",
+      "verifier_version": "evidence-verifier-1",
+      "evidence_role": "supporting_span"
     }
   ],
-  "disclaimer": "Automated review suggestion; not legal advice."
+  "disclaimer": "Automated review suggestion; not legal advice.",
+  "disclaimer_full": "<provisional design §10.4 draft — see docs/m3/12 §9>",
+  "disclaimer_provisional": true
 }
 ```
 
-The example is illustrative. Placeholder text must never be returned as though it were extracted evidence. If evidence verification fails, suppress the finding from normal report output or mark it explicitly unsupported in an internal/debug view.
+The example is illustrative. Placeholder text must never be returned as though it were extracted evidence. If evidence verification fails, the candidate is never persisted at all (design §6) — it appears only in the run-diagnostics view as a count + reason code, never in a findings list.
+
+### Findings list
+
+`GET /contracts/{contract_id}/findings` — server-side filtering:
+`severity`, `review_status`, `candidate_status` (default excludes
+`stale`/`invalidated` — current findings only; pass an explicit
+`candidate_status=stale` for the historical view), `risk_category`,
+`rule_id`, `limit` (default 20), `offset`. Unknown filter values
+are 422 `VALIDATION_ERROR`. Response: `{items, total, disclaimer,
+disclaimer_full, disclaimer_provisional}`.
+
+### Run diagnostics
+
+`GET /analysis-runs/{run_id}/outcomes` — per-rule outcome counts
+(candidates / abstentions / rejected-verification) + per-category
+abstention rates (abstentions / all outcomes in the category).
+Content-free (counts + reason codes only).
 
 ## 10. Graph response example
 
@@ -225,6 +311,11 @@ The example is illustrative. Placeholder text must never be returned as though i
 ```
 
 ## 11. Review decision example
+
+> Not implemented in M3-B (founder §8: no approval/rejection
+> decisions). The endpoint below is a proposal for M5, when the
+> `review_decisions` table arrives with it. `POST
+> /findings/{finding_id}/decisions` is not routed in M3-B.
 
 ```http
 POST /api/v1/findings/{finding_id}/decisions
@@ -270,8 +361,8 @@ tenant's version/clause, 401 without a token. Clause fields: `id`,
 `start_char`, `end_char`, `ordinal`, `classification_confidence`
 (`high`/`medium`/`low` — a deterministic uncertainty label, not a
 probability), `classifier_version` (the active rules version —
-`m2c-rules-1` as of M2-C; rows segmented earlier carry
-`m2a-rules-2`), `created_at`.
+`m2c-rules-2` as of M3-B-R2; rows segmented earlier carry
+`m2a-rules-2` or `m2c-rules-1`), `created_at`.
 `text_content` always equals the version's concatenated page text
 at `[start_char:end_char]` (see `docs/m2/01`). Clause display: a
 read-only clause panel in the document viewer (M2-C, `docs/m2/09`).

@@ -392,6 +392,212 @@ export interface UploadProgress {
   total: number;
 }
 
+// ---------------------------------------------------------------------------
+// Risk analysis (M3-B; docs/API.md §5/§8/§9, docs/m3/12). The analysis
+// runs synchronously: POST /analyze returns 200 with the completed
+// (or failed) run — the UI never polls for a queued run. Findings
+// are contract-scoped server-side and exclude stale/invalidated
+// candidates by default; callers filter to one document version
+// client-side (there is no version filter on the list endpoint).
+// ---------------------------------------------------------------------------
+
+export type AnalysisPurpose = "evaluation" | "review";
+
+export interface AnalysisRun {
+  id: string;
+  document_version_id: string;
+  contract_id: string;
+  status: string;
+  error_code: string | null;
+  rule_version: string;
+  classifier_version: string;
+  taxonomy_version: string;
+  rubric_version: string;
+  verifier_version: string;
+  run_purpose: string;
+  summary: Record<string, unknown>;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface EvidenceSpan {
+  id: string;
+  clause_id: string | null;
+  document_version_id: string;
+  start_char: number;
+  end_char: number;
+  page_number: number;
+  end_page: number;
+  quoted_text: string;
+  verification_status: string;
+  verifier_version: string;
+  evidence_role: string | null;
+}
+
+export interface RiskFinding {
+  id: string;
+  analysis_run_id: string;
+  contract_id: string;
+  document_version_id: string;
+  primary_clause_id: string | null;
+  risk_category: string;
+  severity: string;
+  review_priority: string;
+  title: string;
+  explanation: string;
+  severity_rationale: string;
+  confidence: string;
+  source_method: string;
+  rule_id: string;
+  rule_version: string;
+  taxonomy_version: string;
+  rubric_version: string;
+  classifier_version: string;
+  review_status: string;
+  candidate_status: string;
+  invalidation_reason: string | null;
+  evidence_verification_status: string;
+  evidence: EvidenceSpan[];
+  disclaimer: string;
+  disclaimer_full: string;
+  disclaimer_provisional: boolean;
+  created_at: string;
+}
+
+export interface RiskFindingList {
+  items: RiskFinding[];
+  total: number;
+  disclaimer: string;
+  disclaimer_full: string;
+  disclaimer_provisional: boolean;
+}
+
+export interface PerRuleOutcome {
+  rule_id: string;
+  candidates: number;
+  abstentions: number;
+  rejected_verification: number;
+}
+
+export interface RunOutcomes {
+  run_id: string;
+  candidates: number;
+  abstentions: number;
+  rejected_verification: number;
+  per_rule: PerRuleOutcome[];
+  per_category_abstention_rates: Record<string, number>;
+}
+
+export interface ListFindingsParams {
+  severity?: string;
+  review_status?: string;
+  candidate_status?: string;
+  risk_category?: string;
+  rule_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/**
+ * Run an analysis over a version (M3-B; synchronous 200 with the
+ * completed run). `purpose` is "evaluation" (default) or "review";
+ * a review-purpose run without a recorded D-10 review is refused
+ * with 422 REVIEW_NOT_COMPLETE, and an unsegmented version with
+ * 409 NOT_SEGMENTED. Re-running the same inputs returns the same
+ * completed run (same run id, no duplicate candidates).
+ */
+export function analyzeContract(
+  token: string,
+  contractId: string,
+  documentVersionId: string,
+  purpose: AnalysisPurpose = "evaluation",
+): Promise<AnalysisRun> {
+  return requestJson<AnalysisRun>(
+    `/api/v1/contracts/${contractId}/analyze`,
+    token,
+    "POST",
+    { document_version_id: documentVersionId, purpose },
+  );
+}
+
+/** One analysis run: status, configuration, summary counts. */
+export function getAnalysisRun(
+  token: string,
+  runId: string,
+): Promise<AnalysisRun> {
+  return request<AnalysisRun>(`/api/v1/analysis-runs/${runId}`, token);
+}
+
+/** One page of a contract's current findings, server-side filtered. */
+export function listFindings(
+  token: string,
+  contractId: string,
+  params: ListFindingsParams = {},
+): Promise<RiskFindingList> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return request<RiskFindingList>(
+    `/api/v1/contracts/${contractId}/findings${suffix}`,
+    token,
+  );
+}
+
+/**
+ * All current findings of a contract, in list order. The list
+ * endpoint is paginated (default limit 20 server-side), so this
+ * follows pages until `total` is reached. Stale/invalidated
+ * findings are excluded by the server default — they are never
+ * re-added client-side.
+ */
+export async function listAllFindings(
+  token: string,
+  contractId: string,
+): Promise<RiskFindingList> {
+  const all: RiskFinding[] = [];
+  const limit = 100;
+  let offset = 0;
+  let total = Infinity;
+  let disclaimer = "";
+  let disclaimerFull = "";
+  let disclaimerProvisional = true;
+  while (all.length < total) {
+    const page = await listFindings(token, contractId, { limit, offset });
+    total = page.total;
+    disclaimer = page.disclaimer;
+    disclaimerFull = page.disclaimer_full;
+    disclaimerProvisional = page.disclaimer_provisional;
+    all.push(...page.items);
+    offset += page.items.length;
+    if (page.items.length === 0) break;
+  }
+  return {
+    items: all,
+    total,
+    disclaimer,
+    disclaimer_full: disclaimerFull,
+    disclaimer_provisional: disclaimerProvisional,
+  };
+}
+
+/** One finding with its verified evidence spans. */
+export function getFinding(
+  token: string,
+  findingId: string,
+): Promise<RiskFinding> {
+  return request<RiskFinding>(`/api/v1/findings/${findingId}`, token);
+}
+
+/** Run diagnostics: per-rule counts + per-category abstention rates. */
+export function getRunOutcomes(
+  token: string,
+  runId: string,
+): Promise<RunOutcomes> {
+  return request<RunOutcomes>(`/api/v1/analysis-runs/${runId}/outcomes`, token);
+}
+
 /**
  * Upload one file with progress events and cancellation (doc 05 §3).
  * fetch() reports no upload progress, so this uses XMLHttpRequest.

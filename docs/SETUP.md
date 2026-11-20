@@ -117,8 +117,18 @@ make db-migrate DB=test   # migrations on the test DB
   reports "Unable to locate package") and restart the cluster with
   `scripts/db-start.sh`; the data directory is not affected. This
   happened during M0 (2026-11-17) and again at the start of L3
-  (2026-11-18). A durable fallback exists in the `pgserver` Python
-  package (`~/.local/lib/python3.12/site-packages/pgserver/pginstall/bin/`,
+  (2026-11-18). **If `scripts/db-start.sh` itself fails because the
+  apt binaries are gone (it hardcodes the apt path), do NOT fight
+  it: start the cluster directly with the pgserver fallback
+  binaries (2026-11-20, twice in one night during M3-B workstream
+  E).** Recreate the `postgres` user if it is missing (`id postgres`
+  first; it was uid 103 / gid 105), `chmod 711 /home/hatch`, then
+  `~/.local/lib/python3.12/site-packages/pgserver/pginstall/bin/pg_ctl
+  -D ~/workspace/pactscope/.pgdata start` (run as the `postgres`
+  user or via `sudo -u postgres`). The data directory survives
+  intact and the cluster comes up clean; verify with
+  `alembic current` on dev + test. A durable fallback exists in the
+  `pgserver` Python package (`~/.local/lib/python3.12/site-packages/pgserver/pginstall/bin/`,
   pg_dump 16.2 works from there); the `~/workspace/postgres/pgsql`
   copy does NOT work (its binaries expect hashed libpq sonames from
   the pgserver install). Tooling that shells out to pg_dump/pg_restore
