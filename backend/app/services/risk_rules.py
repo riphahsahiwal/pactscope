@@ -2051,11 +2051,23 @@ def _rule_auto_renewal_03(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
+#: Payment-timing patterns (design §2.6 rule -01). Month-end
+#: timing ("within 14 days after the end of each month", docs/m3/14
+#: §6.1: m3b-franchise-01-c03, fresh m3b-r1-saas-01-c06) and the
+#: remainder-of-period shape ("shall pay all subscription fees
+#: for the remainder of the then-current Subscription Period",
+#: docs/m3/16 §4 case 8: m3b-saas-01-c08) are stated timings.
 _TIMING_RES = (
     re.compile(
         _NUMBER_TOKEN + r"\s*(days?)['\u2019]?\b[^.;]{0,50}?"
         r"\b(?:of receiving|after invoice|of the invoice date|after the invoice|"
-        r"following receipt|of receipt)\b",
+        r"following receipt|of receipt|after the end of (?:each|the) month|"
+        r"after month end)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bfor the remainder of\b[^.;]{0,40}?"
+        r"\b(?:subscription period|term|period)\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -2076,7 +2088,10 @@ def _rule_payment_terms_01(ctx: _Ctx) -> Outcome:
             abstentions.append(_abstain("m3b-payment_terms-01", "payment_terms", clause, reason))
             continue
         body = _operative_text(clause)
-        if not _has(body, "fee", "fees", "price", "payable", "payment of", "charges"):
+        # "levy" is a fee word (docs/m3/14 §6.2: m3b-franchise-01-r01,
+        # fresh m3b-r1-supply-01-r02 and m3b-r1-franchise-01-r01 state
+        # an advertising/marketing levy with no timing pattern).
+        if not _has(body, "fee", "fees", "price", "payable", "payment of", "charges", "levy"):
             abstentions.append(_abstain("m3b-payment_terms-01", "payment_terms", clause, "A-02"))
             continue
         lowered = _norm(body)
@@ -2177,15 +2192,23 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, reason))
             continue
         body = _operative_text(clause)
-        currencies = {code for code, _value in _find_amounts(body)}
+        # Currencies come from amounts AND bare mentions
+        # ("invoiced in USD", "billed in USD" — docs/m3/14 §6.2.4:
+        # the corpora state the second currency as a bare mention
+        # with no figure attached). The design's trigger needs an
+        # amount in a currency token, so at least one span in the
+        # pair must state an actual amount — two bare mentions
+        # alone do not fire.
+        currencies = _find_currency_codes(body)
+        has_amount = bool(_find_amounts(body))
         if not currencies:
-            # The anchor states no amount at all — there is
+            # The anchor states no currency at all — there is
             # nothing to compare currencies on (A-02).
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, "A-02"))
             continue
         partner = None
         partner_body = ""
-        if len(currencies) >= 2:
+        if len(currencies) >= 2 and has_amount:
             partner = clause  # same clause states two currencies
             partner_body = body
         else:
@@ -2194,10 +2217,11 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
                     continue
                 if _exclusion_reason(other, ctx, "payment_terms") is not None:
                     continue
-                other_currencies = {code for code, _v in _find_amounts(_operative_text(other))}
-                if other_currencies - currencies:
+                other_body = _operative_text(other)
+                other_currencies = _find_currency_codes(other_body)
+                if other_currencies - currencies and (has_amount or _find_amounts(other_body)):
                     partner = other
-                    partner_body = _operative_text(other)
+                    partner_body = other_body
                     break
         if partner is None:
             abstentions.append(_abstain("m3b-payment_terms-04", "payment_terms", clause, "A-02"))
@@ -2210,7 +2234,7 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
         if clause.id in emitted_anchors:
             continue
         emitted_anchors.add(clause.id)
-        other_codes = {c for c, _v in _find_amounts(partner_body)} - currencies
+        other_codes = _find_currency_codes(partner_body) - currencies
         evidence = [ctx.evidence(clause)]
         if partner.id != clause.id:
             evidence.append(ctx.evidence(partner))
@@ -2219,11 +2243,12 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
             "payment_terms",
             "medium",
             "payment currencies appear mixed with no conversion stated",
-            f"state amounts in {sorted(currencies)[0]} and in "
+            f"state {sorted(currencies)[0]} and "
             f"{sorted(other_codes)[0] if other_codes else sorted(currencies)[-1]} "
             "with no currency-conversion pattern",
-            "Amounts appear in two different currency tokens and "
-            "neither span states a conversion pattern.",
+            "Two different currency tokens appear (as amounts or "
+            "as bare mentions) and neither span states a conversion "
+            "pattern.",
             "two currencies with no conversion pattern",
             evidence,
             clause,

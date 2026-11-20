@@ -1862,3 +1862,117 @@ def test_r1_lp01_effective_explained_by_a_period_does_not_pair():
         ]
     )
     assert "m3b-limitation_period-01" not in _rule_ids(result)
+
+
+def test_r1_pt01_month_end_timing_recognised():
+    """docs/m3/14 §6.1 — m3b-franchise-01-c03 (and fresh
+    m3b-r1-saas-01-c06): "shall be paid within 14 days after the
+    end of each month" IS a stated payment timing, so PT-01 must
+    not fire on it."""
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "The Franchisee shall pay the Franchisor a royalty of 5% of "
+                "gross sales each month. The royalty shall be paid within 14 "
+                "days after the end of each month. The royalty payable in any "
+                "month shall not exceed SGD 15,000.",
+            )
+        ]
+    )
+    assert "m3b-payment_terms-01" not in _rule_ids(result)
+
+
+def test_r1_pt01_remainder_of_period_timing_recognised():
+    """docs/m3/16 §4 case 8 — m3b-saas-01-c08 (e2e): "shall pay all
+    subscription fees for the remainder of the then-current
+    Subscription Period" states the fees' period, so PT-01 must
+    not fire on it."""
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "If this Agreement is ended, the Customer shall pay all "
+                "subscription fees for the remainder of the then-current "
+                "Subscription Period, and the Provider shall have no duty to "
+                "refund any fees already paid.",
+            )
+        ]
+    )
+    assert "m3b-payment_terms-01" not in _rule_ids(result)
+
+
+def test_r1_pt01_levy_is_a_fee():
+    """docs/m3/14 §6.2 — m3b-franchise-01-r01 (and fresh
+    m3b-r1-supply-01-r02, m3b-r1-franchise-01-r01): an advertising
+    levy stated with no timing pattern is a PT-01 positive; "levy"
+    is a fee word."""
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "The Franchisee shall pay an advertising levy of SGD 3,000 per "
+                "quarter into the Franchisor's advertising fund. The levy shall "
+                "be paid by bank transfer to the Franchisor's account in "
+                "Singapore.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-payment_terms-01")
+    assert len(found) == 1 and found[0].severity == "medium"
+    # Negative: a levy WITH a stated timing must not fire.
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "The Franchisee shall pay an advertising levy of NZD 3,000 "
+                "each quarter. The levy shall be paid within 14 days after "
+                "the end of each month.",
+            )
+        ]
+    )
+    assert "m3b-payment_terms-01" not in _rule_ids(result)
+
+
+def test_r1_pt04_bare_currency_mention_fires():
+    """docs/m3/14 §6.2 — m3b-service-01-r04 (and fresh
+    m3b-r1-service-01-r04): fees stated as an SGD/NZD amount in
+    one clause and expenses "invoiced in USD" / "billed in USD"
+    with no USD figure in the next — the bare currency mention is
+    the second currency token, so PT-04 must fire."""
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "The Customer shall pay the Service Provider a monthly fee "
+                "of SGD 18,000 for the Services.",
+            ),
+            _clause(
+                "payment",
+                "The Customer shall reimburse the Service Provider for spare "
+                "parts and consumables used in the Services. Such costs shall "
+                "be invoiced in USD and the Customer shall pay each such "
+                "invoice in full.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-payment_terms-04")
+    assert len(found) == 1 and found[0].severity == "medium"
+    assert len(found[0].evidence) == 2
+    # Negative: two bare currency mentions with NO amount anywhere
+    # state no amount at all, so PT-04 must not fire (the design's
+    # trigger needs an amount in a currency token).
+    result = _run(
+        [
+            _clause(
+                "payment",
+                "Such costs shall be invoiced in USD and the Customer shall "
+                "pay each such invoice in full.",
+            ),
+            _clause(
+                "payment",
+                "Other costs are billed in AUD and are payable on demand.",
+            ),
+        ]
+    )
+    assert "m3b-payment_terms-04" not in _rule_ids(result)
