@@ -25,6 +25,7 @@ from app.services.risk_rules import (
     RULE_SET_VERSION,
     SURVIVAL_MONTHS,
     _dedup_evidence,
+    _find_amounts,
     _make_candidate,
     contains_forbidden_phrase,
     evaluate_rules,
@@ -1431,3 +1432,223 @@ def test_abstention_reasons_are_known_codes():
             "limitation_period",
             "change_of_control",
         }
+
+
+# ---------------------------------------------------------------------------
+# M3-B-R1 workstream C — pattern-gap fixes (``m3b-rules-2``).
+# Each test names the docs/m3/14 case it covers. Red-green: every test
+# below failed on the pre-fix code and passes after its fix group.
+# ---------------------------------------------------------------------------
+
+
+def test_r1_currency_sgd_cap_recognised_lc01():
+    """docs/m3/14 §6.1.3 — m3b-service-01-c08 (and TEST
+    m3b-supply-02-c05): a stated SGD cap must count as a cap amount,
+    so liability_cap-01 does not fire on it."""
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "Neither Party's total liability under this Agreement shall not "
+                "exceed SGD 200,000.",
+            )
+        ]
+    )
+    assert "m3b-liability_cap-01" not in _rule_ids(result)
+    assert _find_amounts("cap SGD 200,000") == [("SGD", 200000.0)]
+
+
+def test_r1_currency_nzd_aud_recognised():
+    """Fresh corpus (m3b-r1-eval-1) currencies: NZD amounts and AUD
+    bare mentions must be visible to the amount parser — the m3b
+    corpus used SGD, the fresh corpus uses NZD + USD/AUD."""
+    assert _find_amounts("no more than NZD 60,000") == [("NZD", 60000.0)]
+    assert _find_amounts("fees of AUD 3,000") == [("AUD", 3000.0)]
+    assert _find_amounts("Singapore dollars 5,000") == [("SGD", 5000.0)]
+    assert _find_amounts("5,000 New Zealand dollars") == [("NZD", 5000.0)]
+    # Word-collision guard: codes that are ordinary English words
+    # (ALL, TRY, MAD, ...) are NOT in the currency set, so a bare
+    # word + number is never read as an amount.
+    assert _find_amounts("The Customer shall pay all 500 invoices.") == []
+    assert _find_amounts("The Supplier shall try 500 samples.") == []
+
+
+def test_r1_cap_fallback_neither_shall_exceed():
+    """docs/m3/14 §6.1.3 — the fallback cap pattern needs "shall not
+    exceed" while the text says "shall exceed" with "Neither"
+    carrying the negation. A bare-number cap of that shape must
+    still count as a cap amount."""
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "Neither Party's total liability shall exceed 150,000.",
+            )
+        ]
+    )
+    assert "m3b-liability_cap-01" not in _rule_ids(result)
+
+
+def test_r1_lc04_critical_triple_fires_on_sgd():
+    """docs/m3/14 §6.2.3 — m3b-supply-01-r04: cap SGD 50,000 +
+    uncapped indemnity + fees SGD 240,000/year. The critical triple
+    abstained A-01/X-08 because SGD was invisible; it must fire."""
+    result = _run(
+        [
+            _clause(
+                "liability_cap",
+                "The Supplier's total liability under this Agreement shall not "
+                "exceed SGD 50,000.",
+            ),
+            _clause(
+                "indemnity",
+                "The Supplier shall indemnify the Customer against any and all "
+                "losses, costs and legal fees, howsoever arising.",
+            ),
+            _clause(
+                "payment",
+                "The Customer shall pay the Supplier fees of SGD 240,000 per year.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-liability_cap-04")
+    assert len(found) == 1 and found[0].severity == "critical"
+    assert len(found[0].evidence) == 3
+
+
+def test_r1_days_possessive_tr02_notice_recognised():
+    """docs/m3/14 §6.1.2 — m3b-service-01-c04 / m3b-supply-01-c09 /
+    m3b-franchise-01-c08 / m3b-distribution-01-c08 (and TEST
+    m3b-franchise-02-c08): "90 days' written notice" must count as
+    a notice period, so termination_rights-02 does not fire."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "Either Party may end this Agreement by giving the other Party "
+                "90 days' written notice.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-02" not in _rule_ids(result)
+    # Control: an exit right with genuinely no notice still fires.
+    result = _run(
+        [_clause("termination", "Either Party may end this Agreement at any time.")]
+    )
+    assert "m3b-termination_rights-02" in _rule_ids(result)
+
+
+def test_r1_days_possessive_ar01_opt_out_recognised():
+    """docs/m3/14 §6.2.1 — m3b-service-01-c03: "gives at least 60
+    days' written notice ... that it does not wish to renew" is a
+    real opt-out, so auto_renewal-01 (no opt-out) and -02 (short
+    opt-out) do not fire."""
+    result = _run(
+        [
+            _clause(
+                "renewal",
+                "This agreement shall renew automatically for further periods "
+                "of 12 months each, unless either Party gives at least 60 "
+                "days' written notice before the renewal date that it does "
+                "not wish to renew.",
+            )
+        ]
+    )
+    assert "m3b-auto_renewal-01" not in _rule_ids(result)
+    assert "m3b-auto_renewal-02" not in _rule_ids(result)
+
+
+def test_r1_tr_negation_denied_exit_is_no_exit():
+    """docs/m3/16 §4 case 4 — m3b-service-01-c15: "the Service
+    Provider shall have no right to end this Agreement because of
+    the change" is an explicit DENIAL of an exit right. TR-01 and
+    TR-02 must not read it as an exit right."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "If the Customer's ownership changes, the Service Provider "
+                "shall be told at once, but the Service Provider shall have "
+                "no right to end this Agreement because of the change.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-01" not in _rule_ids(result)
+    assert "m3b-termination_rights-02" not in _rule_ids(result)
+    # Control: an un-negated exit right with no notice still fires TR-02.
+    result = _run(
+        [_clause("termination", "The Supplier may end this Agreement at any time.")]
+    )
+    assert "m3b-termination_rights-02" in _rule_ids(result)
+
+
+def test_r1_tr01_one_sided_with_denial_and_recipient():
+    """docs/m3/14 §6.2 — m3b-supply-01-r07 / m3b-distribution-01-r06:
+    "The Supplier may end ... by giving 30 days' written notice.
+    The Customer shall have no right to end ..." — only the
+    Supplier holds an exit right (the Customer's is denied, and
+    the Customer is only the notice recipient). TR-01 must fire."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Supplier may end this Agreement at any time by giving "
+                "30 days' written notice to the Customer. The Customer shall "
+                "have no right to end this Agreement under this clause.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-termination_rights-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    # Negative: both parties hold an exit right — no candidate.
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Supplier may end this Agreement at any time. The Customer "
+                "may end this Agreement at any time.",
+            )
+        ]
+    )
+    assert "m3b-termination_rights-01" not in _rule_ids(result)
+
+
+def test_r1_tr01_nda_role_names_are_parties():
+    """docs/m3/14 §6.2 — m3b-nda-01-r04 (and fresh m3b-r1-nda-01-r04):
+    "Only the Disclosing Party may end the Agreement; no exit right
+    for the Receiving Party." The NDA role names are party names for
+    one-sidedness checks."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Disclosing Party may end this Agreement at any time by "
+                "giving 30 days' written notice to the Receiving Party.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-termination_rights-01")
+    assert len(found) == 1
+
+
+def test_r1_tr03_shall_pay_consequence_and_negated_duty():
+    """docs/m3/14 §6.2 — m3b-saas-01-r04: consequences name only the
+    Customer's payment duty ("shall pay all subscription fees ..."),
+    while the Provider's mention is a negated duty ("shall have no
+    duty to refund"). TR-03 must fire on "shall pay" and must not
+    count the negated duty as the Provider's."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "If this Agreement is ended, the Customer shall pay all "
+                "subscription fees for the remainder of the then-current "
+                "Subscription Period, and the Provider shall have no duty to "
+                "refund any fees already paid. If the Customer's ownership "
+                "changes, the Provider may end this Agreement by giving 30 "
+                "days' notice.",
+            )
+        ]
+    )
+    found = _candidates(result, "m3b-termination_rights-03")
+    assert len(found) == 1 and found[0].severity == "medium"

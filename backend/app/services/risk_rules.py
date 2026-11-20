@@ -562,10 +562,91 @@ def _parse_number_token(token: str) -> float | None:
 
 _NUMBER_TOKEN = r"(\d+(?:,\d+)*(?:\.\d+)?|[a-z]+(?:-[a-z]+)?)"
 
+#: Three-letter ISO 4217 currency codes the amount parser
+#: recognises (M3-B-R1 workstream C — the M3-B corpus used SGD,
+#: which the old four-code list missed entirely, and the fresh
+#: corpus uses NZD with USD/AUD bare mentions). The list is
+#: curated, NOT the full ISO table: codes that collide with
+#: ordinary English words (ALL, BOB, MAD, PEN, SOS, TOP, TRY,
+#: RON, GEL, COP, ...) are deliberately excluded, so a bare word
+#: + number ("pay all 500 invoices", "shall try 500 samples")
+#: is never read as an amount (tested). A code is recognised
+#: only adjacent to a number, in either order.
+_CURRENCY_CODES = frozenset(
+    {
+        "USD",
+        "GBP",
+        "EUR",
+        "PKR",
+        "SGD",
+        "NZD",
+        "AUD",
+        "CAD",
+        "JPY",
+        "CHF",
+        "CNY",
+        "HKD",
+        "INR",
+        "KRW",
+        "SEK",
+        "NOK",
+        "DKK",
+        "ZAR",
+        "BRL",
+        "MXN",
+        "AED",
+        "SAR",
+        "THB",
+        "MYR",
+        "IDR",
+        "PHP",
+        "VND",
+        "PLN",
+        "CZK",
+        "HUF",
+        "ILS",
+        "QAR",
+        "KWD",
+        "BHD",
+        "OMR",
+        "JOD",
+        "LKR",
+        "BDT",
+        "NPR",
+        "NGN",
+        "KES",
+        "EGP",
+        "UAH",
+        "BGN",
+        "ISK",
+        "KZT",
+        "UZS",
+        "TWD",
+        "CLP",
+        "UYU",
+        "DOP",
+        "GTQ",
+        "HNL",
+        "NIO",
+        "CRC",
+        "PAB",
+        "JMD",
+        "TTD",
+        "BBD",
+        "XCD",
+        "BSD",
+        "BZD",
+        "FJD",
+    }
+)
+
 #: Currency tokens, normalised to a three-letter code. The bare
 #: ``$``/``£``/``€`` symbols and the spelled-out names map to the
 #: same code, so a cap in "$" and fees in "USD" compare as the
 #: same currency (design §2.2 rule -04: "same currency token").
+#: "dollar(s)" alone maps to USD, as before — a bare "dollars"
+#: with no qualifier is ambiguous (NZD/AUD/SGD all use it) and
+#: the pre-existing mapping is kept rather than guessed.
 _CURRENCY_ALIASES = {
     "$": "USD",
     "usd": "USD",
@@ -583,11 +664,40 @@ _CURRENCY_ALIASES = {
     "rupee": "PKR",
     "rupees": "PKR",
 }
+_CURRENCY_ALIASES.update({code.lower(): code for code in _CURRENCY_CODES})
+
+_CODE_ALT = "|".join(sorted(code.lower() for code in _CURRENCY_CODES))
 
 _AMOUNT_RE = re.compile(
-    r"(?:(usd|gbp|eur|pkr|\$|£|€)\s*(\d+(?:,\d+)*(?:\.\d+)?)"
-    r"|(\d+(?:,\d+)*(?:\.\d+)?)\s*(usd|gbp|eur|pkr|dollars?|pounds?|euros?|rupees?))",
+    r"(?:(" + _CODE_ALT + r"|\$|£|€)\s*(\d+(?:,\d+)*(?:\.\d+)?)"
+    r"|(\d+(?:,\d+)*(?:\.\d+)?)\s*(" + _CODE_ALT + r"|dollars?|pounds?|euros?|rupees?))",
     re.IGNORECASE,
+)
+
+#: Multi-word spelled-out currency names ("Singapore dollars",
+#: "New Zealand dollars") — handled separately because the token
+#: after the number is the qualifier, not "dollars".
+_MULTIWORD_CURRENCY_NAMES = {
+    "singapore": "SGD",
+    "new zealand": "NZD",
+    "australian": "AUD",
+    "canadian": "CAD",
+    "hong kong": "HKD",
+    "us": "USD",
+    "nz": "NZD",
+}
+_MULTIWORD_NAME_ALT = "|".join(
+    sorted(_MULTIWORD_CURRENCY_NAMES, key=len, reverse=True)
+)
+_MULTIWORD_AMOUNT_RES = (
+    re.compile(
+        r"(" + _MULTIWORD_NAME_ALT + r")\s+dollars?\s*(\d+(?:,\d+)*(?:\.\d+)?)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(" + _MULTIWORD_NAME_ALT + r")\s+dollars?\b",
+        re.IGNORECASE,
+    ),
 )
 
 
@@ -607,7 +717,47 @@ def _find_amounts(text: str) -> list[tuple[str, float]]:
             continue
         if code is not None:
             found.append((code, value))
+    for pattern in _MULTIWORD_AMOUNT_RES:
+        for match in pattern.finditer(text):
+            if pattern is _MULTIWORD_AMOUNT_RES[0]:
+                name, digits = match.group(1), match.group(2)
+            else:
+                digits, name = match.group(1), match.group(2)
+            code = _MULTIWORD_CURRENCY_NAMES.get(name.lower())
+            try:
+                value = float(digits.replace(",", ""))
+            except ValueError:
+                continue
+            if code is not None:
+                found.append((code, value))
     return found
+
+
+def _find_currency_codes(text: str) -> set[str]:
+    """Every currency code mentioned in ``text`` — from amounts
+    plus bare mentions ("invoiced in USD", "billed in AUD") with
+    no figure attached. Used by ``m3b-payment_terms-04``: the
+    design's trigger needs amounts in two currency tokens, and
+    the corpora state the second currency as a bare mention
+    (docs/m3/14 §6.2.4; fresh corpus "billed in USD/AUD").
+    A bare "dollars" maps to USD, as in :data:`_CURRENCY_ALIASES`."""
+    codes = {code for code, _value in _find_amounts(text)}
+    lowered = _norm(text)
+    for code in _CURRENCY_CODES:
+        if re.search(r"\b" + code.lower() + r"\b", lowered):
+            codes.add(code)
+    for name, code in _MULTIWORD_CURRENCY_NAMES.items():
+        if re.search(r"\b" + re.escape(name) + r"\s+dollars?\b", lowered):
+            codes.add(code)
+    if re.search(r"\bdollars?\b", lowered):
+        codes.add("USD")
+    if re.search(r"\bpounds?\b", lowered):
+        codes.add("GBP")
+    if re.search(r"\beuros?\b", lowered):
+        codes.add("EUR")
+    if re.search(r"\brupees?\b", lowered):
+        codes.add("PKR")
+    return codes
 
 
 _DURATION_RE = re.compile(_NUMBER_TOKEN + r"\s*(days?|months?|years?)\b", re.IGNORECASE)
@@ -672,6 +822,8 @@ _PARTY_PHRASES = (
     "the distributor",
     "the contractor",
     "the consultant",
+    "the disclosing party",
+    "the receiving party",
     "party a",
     "party b",
 )
@@ -883,6 +1035,14 @@ _CAP_AMOUNT_RES = (
     re.compile(r"\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:times|x)\b[^.;]{0,60}?\bfees?\b"),
     re.compile(r"\bmultiple of\b[^.;]{0,60}?\bfees?\b"),
     re.compile(r"\b(?:maximum|shall not exceed|up to)\b[^.;]{0,80}?\d"),
+    # M3-B-R1 workstream C (docs/m3/14 §6.1.3): the cap can be
+    # stated as "shall exceed" with "Neither" carrying the
+    # negation, or as "no more than" / "must/may not exceed".
+    # These are maximum wordings with no currency amount attached.
+    re.compile(r"\bneither\b[^.;]{0,60}?\bshall exceed\b[^.;]{0,80}?\d"),
+    re.compile(r"\b(?:must not|may not|shall not)\s+exceed\b[^.;]{0,80}?\d"),
+    re.compile(r"\bno more than\b[^.;]{0,80}?\d"),
+    re.compile(r"\bnot(?:\s+be)?\s+more than\b[^.;]{0,80}?\d"),
 )
 
 
@@ -963,9 +1123,12 @@ _AUTO_RENEWAL_PHRASES = (
 #: giving 30 days written notice" are both the same pattern. The
 #: number may be digits or a word number ("thirty days") — both
 #: parse; a duration with no number at all is not an opt-out
-#: pattern (A-02 for -02/-03, and -01 fires instead).
+#: pattern (A-02 for -02/-03, and -01 fires instead). The unit
+#: may carry a possessive apostrophe ("60 days' written notice",
+#: docs/m3/14 §6.1.2) — every number+days+notice pattern in this
+#: module allows it, as does every other duration pattern below.
 _OPT_OUT_RE_A = re.compile(
-    _NUMBER_TOKEN + r"\s*(days?|months?)\s+(?:prior\s+)?(?:written\s+)?notice\b"
+    _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\s+(?:prior\s+)?(?:written\s+)?notice\b"
     r"[^.;]{0,80}?\b(?:not wish to renew|does not wish to renew|opt out|"
     r"not to renew|does not want to renew)\b",
     re.IGNORECASE,
@@ -974,7 +1137,7 @@ _OPT_OUT_RE_B = re.compile(
     r"\b(?:not wish to renew|does not wish to renew|opt out|not to renew|"
     r"does not want to renew)\b[^.;]{0,80}?"
     + _NUMBER_TOKEN
-    + r"\s*(days?|months?)\s+(?:prior\s+)?(?:written\s+)?notice\b",
+    + r"\s*(days?|months?)['\u2019]?\s+(?:prior\s+)?(?:written\s+)?notice\b",
     re.IGNORECASE,
 )
 
@@ -1009,7 +1172,7 @@ _SURVIVAL_RES = (
     re.compile(r"\bsurviv\w*\b"),
     re.compile(r"\bcontinues?\s+after\b"),
     re.compile(
-        _NUMBER_TOKEN + r"\s*(years?|months?)\s+after\b[^.;]{0,40}?"
+        _NUMBER_TOKEN + r"\s*(years?|months?)['\u2019]?\s+after\b[^.;]{0,40}?"
         r"\b(?:ends?|terminates?|termination|expiry|expires?)\b",
         re.IGNORECASE,
     ),
@@ -1040,7 +1203,7 @@ def _cross_ref_to(text: str, target_number: str | None) -> bool:
 def _notice_period_days(text: str) -> float | None:
     """A number + days/months + "notice" period in days, or None."""
     match = re.search(
-        _NUMBER_TOKEN + r"\s*(days?|months?)\s+(?:prior\s+)?(?:written\s+)?notice\b",
+        _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\s+(?:prior\s+)?(?:written\s+)?notice\b",
         text,
         re.IGNORECASE,
     )
@@ -1456,6 +1619,80 @@ _EXIT_RIGHT_PHRASES = (
     "end the agreement",
 )
 
+#: Negation markers that deny an exit right (M3-B-R1 workstream C,
+#: docs/m3/16 §4 case 4): "shall have no right to end" states NO
+#: exit right, and a termination rule must not read it as one. A
+#: marker counts only in the same sentence, immediately before the
+#: exit-right phrase.
+_EXIT_NEGATION_PHRASES = (
+    "no right to",
+    "shall not",
+    "may not",
+    "must not",
+    "does not have",
+    "do not have",
+    "not entitled to",
+    "no entitlement to",
+    "not have the right to",
+)
+
+
+def _exit_phrase_matches(text: str) -> list[tuple[int, int, bool]]:
+    """(start, end, negated) for every exit-right phrase in
+    ``text``. A phrase is negated when a negation marker appears
+    in the same sentence immediately before it."""
+    lowered = _norm(text)
+    matches: list[tuple[int, int, bool]] = []
+    for phrase in _EXIT_RIGHT_PHRASES:
+        pattern = r"\b" + re.escape(_norm(phrase)) + r"\b"
+        for match in re.finditer(pattern, lowered):
+            before = lowered[max(0, match.start() - 60) : match.start()]
+            before = before.split(".")[-1].split(";")[-1]
+            # A trailing "no" belongs to the phrase itself ("shall
+            # have no right to terminate" — the "no" precedes
+            # "right to terminate", so it is not inside `before`).
+            negated = _has(before, *_EXIT_NEGATION_PHRASES) or bool(
+                re.search(r"\bno\s*$", before)
+            )
+            matches.append((match.start(), match.end(), negated))
+    return matches
+
+
+def _has_exit_right(text: str) -> bool:
+    """True when ``text`` states an exit right that is NOT negated
+    ("shall have no right to end" is a denial, not a right)."""
+    return any(not negated for _start, _end, negated in _exit_phrase_matches(text))
+
+
+def _exit_right_holders(text: str) -> tuple[str, ...]:
+    """Parties holding an exit right in ``text``: for each
+    un-negated exit-right phrase, the party phrase nearest before
+    it in the same sentence (the subject — "The Supplier may
+    end"). A party named only as the notice recipient ("giving
+    notice to the Customer") or in a denial ("The Customer shall
+    have no right to end") is NOT a holder. This is what
+    ``m3b-termination_rights-01`` counts (design §2.4 says "one
+    party-name pattern present, the other absent" — the corpora
+    routinely name the other party as the notice recipient, which
+    the letter would misread as two-sided; see docs/m3/11 §6)."""
+    lowered = _norm(text)
+    holders: set[str] = set()
+    for start, _end, negated in _exit_phrase_matches(text):
+        if negated:
+            continue
+        before = lowered[max(0, start - 80) : start]
+        before = before.split(".")[-1].split(";")[-1]
+        best: str | None = None
+        best_index = -1
+        for phrase in _PARTY_PHRASES:
+            index = before.rfind(phrase)
+            if index > best_index:
+                best_index = index
+                best = phrase
+        if best is not None:
+            holders.add(best)
+    return tuple(sorted(holders))
+
 
 def _rule_termination_rights_01(ctx: _Ctx) -> Outcome:
     candidates: list[RuleCandidate] = []
@@ -1469,7 +1706,7 @@ def _rule_termination_rights_01(ctx: _Ctx) -> Outcome:
             )
             continue
         body = _operative_text(clause)
-        if not _has(body, *_EXIT_RIGHT_PHRASES):
+        if not _has_exit_right(body):
             abstentions.append(
                 _abstain("m3b-termination_rights-01", "termination_rights", clause, "A-02")
             )
@@ -1479,7 +1716,7 @@ def _rule_termination_rights_01(ctx: _Ctx) -> Outcome:
                 _abstain("m3b-termination_rights-01", "termination_rights", clause, "A-02")
             )
             continue
-        parties = _parties_in(body)
+        parties = _exit_right_holders(body)
         if len(parties) != 1:
             abstentions.append(
                 _abstain("m3b-termination_rights-01", "termination_rights", clause, "A-02")
@@ -1491,12 +1728,19 @@ def _rule_termination_rights_01(ctx: _Ctx) -> Outcome:
                 continue
             if _exclusion_reason(other, ctx, "termination_rights") is not None:
                 continue
-            other_parties = _parties_in(_operative_text(other))
-            if any(p not in parties for p in other_parties) and _has(
-                _operative_text(other), *_EXIT_RIGHT_PHRASES
-            ):
+            other_body = _operative_text(other)
+            other_holders = _exit_right_holders(other_body)
+            if any(h not in parties for h in other_holders):
                 other_names_exit = True
                 break
+            # Residual limitation (docs/m3/17): an "either party"
+            # / "the other party" grant in the other clause has no
+            # extractable holder, so it does not suppress the
+            # anchor — the same blind spot the old party-count
+            # check had ("either party" is not a party phrase).
+            # On both DEV corpora such grants are breach-
+            # conditional, and gold still counts the anchor
+            # one-sided, so the blind spot matches gold here.
         if other_names_exit:
             abstentions.append(
                 _abstain("m3b-termination_rights-01", "termination_rights", clause, "A-02")
@@ -1531,7 +1775,7 @@ def _rule_termination_rights_02(ctx: _Ctx) -> Outcome:
             )
             continue
         body = _operative_text(clause)
-        if not _has(body, *_EXIT_RIGHT_PHRASES):
+        if not _has_exit_right(body):
             abstentions.append(
                 _abstain("m3b-termination_rights-02", "termination_rights", clause, "A-02")
             )
@@ -1560,7 +1804,19 @@ def _rule_termination_rights_02(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
-_CONSEQUENCE_PHRASES = ("must pay", "payment for work completed", "return of")
+#: Consequence phrases (design §2.4 rule -03). "shall pay" is
+#: the same payment-duty shape as "must pay" in the corpora's
+#: formal voice ("the Customer shall pay all subscription fees").
+_CONSEQUENCE_PHRASES = ("must pay", "shall pay", "payment for work completed", "return of")
+
+#: A negated duty ("shall have no duty to refund") is NOT a duty:
+#: a party named only inside one must not count as a consequences
+#: party (docs/m3/14 §6.2, m3b-saas-01-r04 — the Provider's "no
+#: duty to refund" sits next to the Customer's payment duty).
+_NEGATED_DUTY_RE = re.compile(
+    r"[^,;.]*\b(?:have no duty to|has no duty to|no obligation to|"
+    r"under no obligation to)\b[^,;.]*"
+)
 
 
 def _parties_near_consequence(text: str) -> tuple[str, ...]:
@@ -1569,7 +1825,8 @@ def _parties_near_consequence(text: str) -> tuple[str, ...]:
     about whose payment duty the consequences pattern names —
     not about every party named anywhere in the clause (the
     terminating party is named by the exit right, not by the
-    consequences)."""
+    consequences). Negated-duty spans are removed first, so a
+    party named only by a "no duty to ..." denial does not count."""
     lowered = _norm(text)
     index = -1
     for phrase in _CONSEQUENCE_PHRASES:
@@ -1579,6 +1836,7 @@ def _parties_near_consequence(text: str) -> tuple[str, ...]:
     if index < 0:
         return ()
     window = lowered[max(0, index - 40) : index + 160]
+    window = _NEGATED_DUTY_RE.sub("", window)
     return _parties_in(window)
 
 
@@ -1593,7 +1851,7 @@ def _rule_termination_rights_03(ctx: _Ctx) -> Outcome:
             )
             continue
         body = _operative_text(clause)
-        if not _has(body, *_EXIT_RIGHT_PHRASES) or not _has(body, *_CONSEQUENCE_PHRASES):
+        if not _has_exit_right(body) or not _has(body, *_CONSEQUENCE_PHRASES):
             abstentions.append(
                 _abstain("m3b-termination_rights-03", "termination_rights", clause, "A-02")
             )
@@ -1632,11 +1890,11 @@ def _rule_termination_rights_03(ctx: _Ctx) -> Outcome:
 #: days" and "14 days to remedy" are both cure periods.
 _CURE_RES = (
     re.compile(
-        _NUMBER_TOKEN + r"\s*(days?|months?)\b[^.;]{0,40}?\b(?:remedy|cure|rectify)\b",
+        _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\b[^.;]{0,40}?\b(?:remedy|cure|rectify)\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:remedy|cure|rectify)\b[^.;]{0,40}?" + _NUMBER_TOKEN + r"\s*(days?|months?)\b",
+        r"\b(?:remedy|cure|rectify)\b[^.;]{0,40}?" + _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\b",
         re.IGNORECASE,
     ),
 )
@@ -1795,7 +2053,7 @@ def _rule_auto_renewal_03(ctx: _Ctx) -> Outcome:
 
 _TIMING_RES = (
     re.compile(
-        _NUMBER_TOKEN + r"\s*(days?)\b[^.;]{0,50}?"
+        _NUMBER_TOKEN + r"\s*(days?)['\u2019]?\b[^.;]{0,50}?"
         r"\b(?:of receiving|after invoice|of the invoice date|after the invoice|"
         r"following receipt|of receipt)\b",
         re.IGNORECASE,
@@ -2396,7 +2654,7 @@ _DEADLINE_VERBS = ("notify", "give notice", "provide notice", "report", "claim",
 
 _DEADLINE_RE = re.compile(
     r"\b(notify|give notice|provide notice|report|claim|raise)\b"
-    r"[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN + r"\s*days?\b",
+    r"[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN + r"\s*days?['\u2019]?\b",
     re.IGNORECASE,
 )
 
@@ -2474,7 +2732,7 @@ def _rule_limitation_period_01(ctx: _Ctx) -> Outcome:
 
 
 _DEEMED_RE = re.compile(
-    _NUMBER_TOKEN + r"\s*(days?|months?)\b[^.;]{0,60}?"
+    _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\b[^.;]{0,60}?"
     r"\b(?:after sending|after delivery|deemed received|deemed to be received)\b",
     re.IGNORECASE,
 )
