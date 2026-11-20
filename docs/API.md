@@ -74,6 +74,7 @@ All routes are relative to `/api/v1`.
 | GET | `/contracts/{contract_id}/clauses` | List extracted clauses — not implemented (contract-level clause listing is not part of M2-A; use the version endpoint) |
 | GET | `/clauses/{clause_id}` | Clause details and source location — **implemented (M2-A)** |
 | GET | `/documents/{document_version_id}/clauses/search` | Search clauses of a version by keyword/exact text, ranked deterministically (exact phrase > all terms > any term, ordinal tie-break); version-scoped only — **implemented (M3-A)** |
+| GET | `/documents/{document_version_id}/segmentation-quality` | Deterministic segmentation-quality diagnostic for a version — **implemented (M3-C)**; computed on read, no rows persisted (see §12c) |
 | GET | `/contracts/{contract_id}/findings` | List risk findings — **implemented (M3-B)**; server-side filtering, current findings by default (see §9) |
 | GET | `/findings/{finding_id}` | Finding and evidence details — **implemented (M3-B)** |
 | POST | `/findings/{finding_id}/decisions` | Record human review decision — not implemented (no decisions in M3-B, founder §8) |
@@ -361,8 +362,8 @@ tenant's version/clause, 401 without a token. Clause fields: `id`,
 `start_char`, `end_char`, `ordinal`, `classification_confidence`
 (`high`/`medium`/`low` — a deterministic uncertainty label, not a
 probability), `classifier_version` (the active rules version —
-`m2c-rules-2` as of M3-B-R2; rows segmented earlier carry
-`m2a-rules-2` or `m2c-rules-1`), `created_at`.
+`m2c-rules-3` as of M3-C; rows segmented earlier carry
+`m2a-rules-2`, `m2c-rules-1`, or `m2c-rules-2`), `created_at`.
 `text_content` always equals the version's concatenated page text
 at `[start_char:end_char]` (see `docs/m2/01`). Clause display: a
 read-only clause panel in the document viewer (M2-C, `docs/m2/09`).
@@ -370,6 +371,27 @@ read-only clause panel in the document viewer (M2-C, `docs/m2/09`).
 ## 12b. Clause search (M3-A)
 
 `GET /documents/{id}/clauses/search?q=...&limit=20&offset=0` returns 200 with `document_version_id`, the echoed `query`, ranked `items`, `total`, and `message` (set only on zero matches: "No clauses in this document version match the query."). Each hit is a clause plus `score` (integer ranking signal, not a probability), `match_kind` (`exact_phrase` / `all_terms` / `any_term`), `matched_terms`, absolute `match_start_char` / `match_end_char` (same coordinate system as `start_char` / `end_char`), and `snippet` (always an exact substring of `text_content`). 404 for another tenant's version, 401 without a token, 422 for a blank query. Version-scoped only; no contract-scoped search. Full definition: `docs/m3/05`.
+
+## 12c. Segmentation quality (M3-C)
+
+`GET /documents/{id}/segmentation-quality` returns 200 with
+`document_version_id`, `classifier_version` (null when the version was
+never segmented), `clause_count`, `quality_band` (`ok` /
+`uncertain` / `incomplete-signals`), `limitation_statement` (plain
+language, never a legal conclusion), `signals` (the U1–U10 uncertainty
+signals that fired, each with `signal`, `title`, `detail`, `count`, and
+`evidence` — clause ordinals, page numbers, offsets, short verbatim
+heading lines — capped at 25 evidence items per signal), and
+`heading_line_count`. Clause text is never returned. The diagnostic is
+computed on read from stored clauses + pages; no rows are persisted and
+no completeness percentage exists anywhere in the response (no
+defensible denominator exists). An unsegmented version returns 200 with
+band `incomplete-signals` and zero clauses. 404 for another tenant's
+version, 401 without a token. The viewer shows the limitation warning
+whenever the band is not `ok`, including alongside an empty risk
+result — a version with zero candidates and a non-`ok` diagnostic must
+never look like evidence that the contract is safe. Full definition:
+`docs/m3/29`.
 
 ## 13. Rate limits and file limits
 
