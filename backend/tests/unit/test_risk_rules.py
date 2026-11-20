@@ -1652,3 +1652,213 @@ def test_r1_tr03_shall_pay_consequence_and_negated_duty():
     )
     found = _candidates(result, "m3b-termination_rights-03")
     assert len(found) == 1 and found[0].severity == "medium"
+
+
+def test_r1_lp01_hours_pair_fires():
+    """docs/m3/14 §6.2 — m3b-nda-01-r14 (and fresh m3b-r1-nda-01-r14,
+    m3b-r1-saas-01-r08, m3b-r1-franchise-01-r14): the same notify
+    duty stated as 72 hours in one clause and 48 hours in another
+    is an LP-01 inconsistency (72h = 3 days, 48h = 2 days)."""
+    result = _run(
+        [
+            _clause(
+                "confidentiality",
+                "The Receiving Party shall notify the Disclosing Party within "
+                "72 hours after discovering any unauthorised disclosure.",
+            ),
+            _clause(
+                "data_protection",
+                "The Receiving Party shall notify the Disclosing Party within "
+                "48 hours after discovering a personal data breach.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-limitation_period-01")
+    assert len(found) == 1 and found[0].severity == "high"
+
+
+def test_r1_lp01_notice_period_vs_effectiveness_fires():
+    """docs/m3/14 §6.2 — m3b-nda-01-r13 / m3b-supply-01-r12 (and
+    fresh m3b-r1-nda-01-r13): the termination notice period stated
+    as "giving 30 days' written notice" in one clause and as
+    "effective/takes effect 14 days after it is sent" in the
+    notices clause is the same give-notice duty with two numbers."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Supplier may end this Agreement at any time by giving "
+                "30 days' written notice to the Customer.",
+            ),
+            _clause(
+                "notices",
+                "Any notice of termination under this Agreement shall be "
+                "given in writing and shall be effective 14 days after it "
+                "is sent.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-limitation_period-01")
+    assert len(found) == 1 and found[0].severity == "high"
+    # "takes effect" is the same shape (fresh m3b-r1-nda-01-c16).
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Disclosing Party may end this agreement at any time by "
+                "giving 30 days' written notice to the Receiving Party.",
+            ),
+            _clause(
+                "notices",
+                "Any notice to end this agreement must be given in writing "
+                "and takes effect 14 days after it is sent.",
+            ),
+        ]
+    )
+    assert len(_candidates(result, "m3b-limitation_period-01")) == 1
+
+
+def test_r1_lp01_notice_within_form_fires():
+    """docs/m3/14 §6.2 — m3b-franchise-01-r13: "shall notify the
+    Party in breach within 14 days" vs "A notice of breach ...
+    shall be given in writing within 30 days after the breach is
+    discovered" — the notice-within form is the same notify duty."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "If either Party fails to carry out a material duty, the "
+                "other Party shall notify the Party in breach within 14 "
+                "days after discovering the failure.",
+            ),
+            _clause(
+                "notices",
+                "A notice of breach under this Agreement shall be given in "
+                "writing within 30 days after the breach is discovered.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-limitation_period-01")
+    assert len(found) == 1 and found[0].severity == "high"
+
+
+def test_r1_lp01_distinct_duties_do_not_pair():
+    """docs/m3/11 §6 — verb keys stay distinct: a notify deadline
+    (breach, 14 days) and a give-notice deadline (termination, 90
+    days) are different duties, so LP-01 must not pair them
+    (m3b-franchise-01-c07 notify vs c08 give-notice shape)."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "If either Party fails to carry out a material duty, the "
+                "other Party shall notify the Party in breach within 14 "
+                "days after discovering the failure.",
+            ),
+            _clause(
+                "termination",
+                "The Franchisor may end this agreement at any time by giving "
+                "90 days' written notice to the Franchisee.",
+            ),
+        ]
+    )
+    assert "m3b-limitation_period-01" not in _rule_ids(result)
+
+
+def test_r1_lp01_opt_out_deadline_excluded():
+    """docs/m3/14 §6.2 — a renewal opt-out notice deadline is a
+    different duty from a termination notice deadline: "must give
+    written notice of non-renewal at least 14 days before the end
+    of the Term" (m3b-service-01-c02 shape) must not pair with
+    "giving 30 days' written notice" to fire LP-01."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Supplier may end this Agreement at any time by giving "
+                "30 days' written notice to the Customer.",
+            ),
+            _clause(
+                "term",
+                "If a party does not wish to renew this Agreement, it must "
+                "give 14 days' written notice before the renewal date.",
+            ),
+        ]
+    )
+    assert "m3b-limitation_period-01" not in _rule_ids(result)
+
+
+def test_r1_lp02_after_posting_deemed_fires():
+    """docs/m3/14 §6.2 — fresh m3b-r1-supply-01-r13: termination
+    notice of 7 days against a notices clause that counts a notice
+    as received "30 days after posting" — LP-02 must recognise
+    the after-posting deemed-receipt shape."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "If the Supplier fails to deliver on time, the Customer may "
+                "end this agreement by giving 7 days' written notice.",
+            ),
+            _clause(
+                "notices",
+                "Any notice under this agreement must be in writing and sent "
+                "by post to the address in schedule 2. A notice sent by post "
+                "counts as received 30 days after posting.",
+            ),
+        ]
+    )
+    found = _candidates(result, "m3b-limitation_period-02")
+    assert len(found) == 1 and found[0].severity == "medium"
+
+
+def test_r1_lp01_two_notice_periods_do_not_pair():
+    """docs/m3/14 §6.2 — fresh m3b-r1-franchise-01-c08/c10: two
+    notice-period forms ("giving 90 days' written notice" at any
+    time vs "giving 30 days' written notice" for late delivery)
+    are different duties with different triggers, so LP-01 must
+    not pair them — only a period form against an effectiveness
+    form is the same notice measured two ways."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Franchisor may end this agreement at any time by giving "
+                "90 days' written notice to the Franchisee.",
+            ),
+            _clause(
+                "termination",
+                "The Franchisor may end this agreement by giving 30 days' "
+                "written notice to the Franchisee.",
+            ),
+        ]
+    )
+    assert "m3b-limitation_period-01" not in _rule_ids(result)
+
+
+def test_r1_lp01_effective_explained_by_a_period_does_not_pair():
+    """docs/m3/14 §6.2 — fresh m3b-r1-franchise-01-c08/c10/c23: an
+    effectiveness period that agrees with a stated notice period
+    (takes effect 30 days; giving 30 days' written notice) is
+    explained by that route, so it must not pair with the other
+    route's 90-day notice period to fire LP-01."""
+    result = _run(
+        [
+            _clause(
+                "termination",
+                "The Franchisor may end this agreement at any time by giving "
+                "90 days' written notice to the Franchisee.",
+            ),
+            _clause(
+                "termination",
+                "The Franchisor may end this agreement by giving 30 days' "
+                "written notice to the Franchisee.",
+            ),
+            _clause(
+                "notices",
+                "A notice to end this agreement takes effect 30 days after "
+                "it is sent.",
+            ),
+        ]
+    )
+    assert "m3b-limitation_period-01" not in _rule_ids(result)

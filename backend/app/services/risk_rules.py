@@ -2652,25 +2652,142 @@ def _rule_governing_law_03(ctx: _Ctx) -> Outcome:
 
 _DEADLINE_VERBS = ("notify", "give notice", "provide notice", "report", "claim", "raise")
 
-_DEADLINE_RE = re.compile(
-    r"\b(notify|give notice|provide notice|report|claim|raise)\b"
-    r"[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN + r"\s*days?['\u2019]?\b",
+#: "within"-form deadline: verb ... within N days/hours/months.
+_DEADLINE_WITHIN_RE = re.compile(
+    r"\b(" + "|".join(_DEADLINE_VERBS) + r")\b"
+    r"[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN + r"\s*(days?|hours?|months?)['\u2019]?\b",
     re.IGNORECASE,
 )
 
+#: Notice-period form: giving/give N days' (written) notice.
+#: The period IS the notice deadline — the same "give notice"
+#: duty as the effectiveness form below (docs/m3/14 §6.2:
+#: m3b-nda-01-r13, m3b-supply-01-r12 state the termination
+#: notice as "giving 30 days' written notice" in one clause).
+_DEADLINE_NOTICE_PERIOD_RE = re.compile(
+    r"\b(?:giving|give|gives|given)\s+" + _NUMBER_TOKEN
+    + r"\s*(days?|months?)['\u2019]?\s+(?:written\s+)?notice\b",
+    re.IGNORECASE,
+)
 
-def _deadlines_in(text: str) -> list[tuple[str, float]]:
-    """(duty verb, days) for every "verb ... within N days" deadline
-    in ``text``. The duty key is the verb alone: the design's
-    example is the same deadline phrase with two different
-    numbers, and the verb is the phrase's stable core."""
-    found: list[tuple[str, float]] = []
-    for match in _DEADLINE_RE.finditer(text):
+#: Effectiveness form: a notice ... effective / takes effect /
+#: becomes effective N days after it is sent. The effectiveness
+#: period IS the notice period for that notice (docs/m3/14
+#: §6.2: m3b-nda-01-c16 "shall be effective 14 days after it is
+#: sent", fresh m3b-r1-nda-01-c16 "takes effect 14 days after it
+#: is sent").
+_DEADLINE_EFFECTIVE_RE = re.compile(
+    r"\bnotice\b[^.;]{0,120}?\b(?:shall be effective|is effective|"
+    r"will be effective|takes effect|becomes effective|become effective)\b"
+    r"[^.;]{0,40}?" + _NUMBER_TOKEN + r"\s*(days?|hours?|months?)['\u2019]?\s+after it is sent\b",
+    re.IGNORECASE,
+)
+
+#: Notice-within form: a notice (of breach, of termination) ...
+#: shall be given in writing within N days. The duty is the
+#: notification the notice carries, so the key is "notify"
+#: (docs/m3/14 §6.2: m3b-franchise-01-c18 "A notice of breach
+#: ... shall be given in writing within 30 days" against c07
+#: "shall notify the Party in breach within 14 days").
+_DEADLINE_NOTICE_WITHIN_RE = re.compile(
+    r"\bnotice\b[^.;]{0,60}?\bwithin\s+" + _NUMBER_TOKEN
+    + r"\s*(days?|hours?|months?)['\u2019]?\b",
+    re.IGNORECASE,
+)
+
+#: A deadline shaped as a renewal opt-out is a different duty
+#: from a termination/breach notice deadline and must not pair
+#: with one (docs/m3/14 §6.2). Checked in a +/-120-char window
+#: around the match.
+_OPT_OUT_DEADLINE_PHRASES = (
+    "does not wish to renew",
+    "not wish to renew",
+    "opt out",
+    "does not want to renew",
+    "not to renew",
+    "non-renewal",
+    "before the renewal date",
+)
+
+
+def _deadline_unit_days(number: float, unit: str) -> float:
+    """A deadline number in its unit, as days: hours count as
+    N/24 and months as N*30, so "within 72 hours" and "within
+    48 hours" are the same duty with different numbers
+    (docs/m3/14 §6.2)."""
+    if unit.startswith("hour"):
+        return number / 24.0
+    if unit.startswith("month"):
+        return number * 30.0
+    return number
+
+
+def _deadlines_in(text: str) -> list[tuple[str, float, str]]:
+    """(duty key, days, form) for every deadline shape in
+    ``text``: the "within" form, the notice-period form ("giving
+    N days' written notice"), the effectiveness form ("shall be
+    effective N days after it is sent"), and the notice-within
+    form ("a notice ... shall be given ... within N days"). The
+    duty key is the verb alone — notify, give notice, ... — and
+    keys stay distinct (a notify deadline never pairs with a
+    give-notice deadline). The form matters for "give notice":
+    two notice-period forms are different duties when their
+    termination triggers differ (fresh m3b-r1-franchise-01-c08
+    "at any time ... 90 days" vs c10 "for late delivery ... 30
+    days" is NOT an LP-01 pair in gold), while a notice-period
+    form against an effectiveness form is the same notice
+    measured two ways (m3b-nda-01-r13). A deadline shaped as a
+    renewal opt-out is a different duty and is excluded."""
+    lowered = _norm(text)
+    found: list[tuple[str, float, str]] = []
+
+    def _is_opt_out(start: int, end: int) -> bool:
+        window = lowered[max(0, start - 120) : end + 120]
+        return any(phrase in window for phrase in _OPT_OUT_DEADLINE_PHRASES)
+
+    for match in _DEADLINE_WITHIN_RE.finditer(lowered):
         value = _parse_number_token(match.group(2))
-        if value is None:
+        if value is None or _is_opt_out(match.start(), match.end()):
             continue
-        found.append((match.group(1).lower(), value))
+        found.append(
+            (match.group(1).lower(), _deadline_unit_days(value, match.group(3).lower()), "within")
+        )
+
+    for match in _DEADLINE_NOTICE_PERIOD_RE.finditer(lowered):
+        value = _parse_number_token(match.group(1))
+        if value is None or _is_opt_out(match.start(), match.end()):
+            continue
+        found.append(("give notice", _deadline_unit_days(value, match.group(2).lower()), "period"))
+
+    for match in _DEADLINE_EFFECTIVE_RE.finditer(lowered):
+        value = _parse_number_token(match.group(1))
+        if value is None or _is_opt_out(match.start(), match.end()):
+            continue
+        found.append(("give notice", _deadline_unit_days(value, match.group(2).lower()), "effective"))
+
+    for match in _DEADLINE_NOTICE_WITHIN_RE.finditer(lowered):
+        value = _parse_number_token(match.group(1))
+        if value is None or _is_opt_out(match.start(), match.end()):
+            continue
+        found.append(("notify", _deadline_unit_days(value, match.group(2).lower()), "notice-within"))
+
     return found
+
+
+def _deadline_pair_forms(form_a: str, form_b: str) -> bool:
+    """Whether two deadline forms may pair as the same duty.
+    Every form pairs with every other form — except that two
+    "give notice" deadlines pair only when one is a notice-period
+    form and the other an effectiveness form: two notice-period
+    forms with different triggers are different duties (fresh
+    m3b-r1-franchise-01-c08/c10, 90 vs 30 days), while a period
+    against an effectiveness form is the same notice measured
+    two ways (m3b-nda-01-r13)."""
+    if form_a == "period" and form_b == "period":
+        return False
+    if form_a == "effective" and form_b == "effective":
+        return False
+    return True
 
 
 def _rule_limitation_period_01(ctx: _Ctx) -> Outcome:
@@ -2687,7 +2804,7 @@ def _rule_limitation_period_01(ctx: _Ctx) -> Outcome:
     all there is no outcome to record."""
     candidates: list[RuleCandidate] = []
     abstentions: list[RuleAbstention] = []
-    by_verb: dict[str, list[tuple[Any, float]]] = {}
+    by_verb: dict[str, list[tuple[Any, float, str]]] = {}
     for clause in ctx.clauses:
         exclusion = _exclusion_reason(clause, ctx, "limitation_period")
         deadlines = _deadlines_in(_operative_text(clause))
@@ -2697,21 +2814,36 @@ def _rule_limitation_period_01(ctx: _Ctx) -> Outcome:
                     _abstain("m3b-limitation_period-01", "limitation_period", clause, exclusion)
                 )
             continue
-        for verb, days in deadlines:
-            by_verb.setdefault(verb, []).append((clause, days))
+        for verb, days, form in deadlines:
+            by_verb.setdefault(verb, []).append((clause, days, form))
     for verb in sorted(by_verb):
         entries = by_verb[verb]
-        first: tuple[Any, float] | None = None
-        second: tuple[Any, float] | None = None
-        for clause, days in entries:
+        # An effectiveness period that agrees with a stated
+        # notice period is explained by that route and is not an
+        # inconsistency against any period form (fresh
+        # m3b-r1-franchise-01: effective 30 agrees with the
+        # 30-day notice period, so it does not pair with the
+        # 90-day one). An effectiveness period that agrees with
+        # NO stated period pairs with the first period form
+        # (m3b-nda-01-r13: effective 14 against period 30).
+        period_values = {days for _clause, days, form in entries if form == "period"}
+        first: tuple[Any, float, str] | None = None
+        second: tuple[Any, float, str] | None = None
+        for clause, days, form in entries:
             if first is None:
-                first = (clause, days)
-            elif days != first[1]:
-                second = (clause, days)
-                break
+                first = (clause, days, form)
+                continue
+            if days == first[1] or not _deadline_pair_forms(first[2], form):
+                continue
+            if first[2] == "effective" and first[1] in period_values:
+                continue
+            if form == "effective" and days in period_values:
+                continue
+            second = (clause, days, form)
+            break
         if first is not None and second is not None:
-            clause_a, days_a = first
-            clause_b, days_b = second
+            clause_a, days_a, _form_a = first
+            clause_b, days_b, _form_b = second
             candidate = _make_candidate(
                 "m3b-limitation_period-01",
                 "limitation_period",
@@ -2731,9 +2863,12 @@ def _rule_limitation_period_01(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
+#: Deemed-receipt form (docs/m3/14 §6.2, fresh
+#: m3b-r1-supply-01-r13): "counts as received 30 days after
+#: posting" is the same deemed-receipt shape as "after sending".
 _DEEMED_RE = re.compile(
     _NUMBER_TOKEN + r"\s*(days?|months?)['\u2019]?\b[^.;]{0,60}?"
-    r"\b(?:after sending|after delivery|deemed received|deemed to be received)\b",
+    r"\b(?:after sending|after delivery|after posting|deemed received|deemed to be received)\b",
     re.IGNORECASE,
 )
 
