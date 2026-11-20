@@ -73,7 +73,10 @@ RUBRIC_VERSION = "0.1"
 #: it is the active classifier version (``segmentation.
 #: ACTIVE_CLASSIFIER_VERSION``); without this registration
 #: ``analysis.run_analysis`` rejects its clauses at P-02.
-KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")
+#: ``m2c-rules-3`` registered 2026-11-21 (M3-C workstream C):
+#: it is now the active classifier version; ``m2c-rules-2``
+#: stays registered (preserved, runnable, selectable).
+KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2", "m2c-rules-3")
 
 #: Fixed numeric thresholds, part of the rule definitions
 #: (design §2.5 rule -02, §2.7 rule -02; OQ-05). Recorded here

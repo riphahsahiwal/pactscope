@@ -1,7 +1,7 @@
 # M2-A · 01 — Deterministic Clause Segmentation: Design
 
 - **Status:** implemented, DEV evaluation passing (see §11)
-- **Classifier version:** `m2c-rules-2` (active as of M3-B-R2; `m2c-rules-1` and `m2a-rules-2` frozen — see §15)
+- **Classifier version:** `m2c-rules-3` (active as of M3-C; `m2c-rules-2`, `m2c-rules-1`, and `m2a-rules-2` frozen — see §5 and §16)
 - **Owner workstream:** C (segmentation baseline)
 - **References:** `docs/m1/06-taxonomy-risk-rubric.md` §2 (taxonomy v0.1, segmentation
   rules), `docs/DATABASE.md` §4/§6 (clauses table proposal, RLS),
@@ -197,7 +197,7 @@ ambiguous region is one clause, type `other`, low confidence.
   same-top parent resolution, guarded parent-first inheritance.
   DEV evaluation: exact F1 1.000 (60/60), classification accuracy
   1.000 (see docs/m2/08 §2.3.1).
-- `m2c-rules-2` (active as of M3-B-R2; see §15) — classifier-only
+- `m2c-rules-2` (frozen — was active through M3-B-R2; see §15) — classifier-only
   fixes for the force-majeure / renewal / notices / ip scoring
   contests lost on attested R1 DEV phrasing, plus heading-once
   scoring, tie/rival confidence capping, and one narrow
@@ -206,6 +206,16 @@ ambiguous region is one clause, type `other`, low confidence.
   1.000, completeness 0.750 → 0.800; m2d TEST exact F1 0.966 →
   1.000, completeness 0.810 → 0.845; R1 DEV full-document
   classification 104/132 → 132/132 (see docs/m3/20 §4–§5).
+- `m2c-rules-3` (active as of M3-C; see §16) — the segmenter's
+  classification/scoring rules are identical to `m2c-rules-2`; the
+  version bump records a PIPELINE change: PDF extraction now
+  inserts a blank line at layout-detected paragraph breaks
+  (vertical gap ≫ modal line pitch, via pypdf `visitor_text`),
+  so the v2 paragraph-split machinery operates on PDFs exactly as
+  on DOCX, plus a page-boundary guard and per-clause uncertainty
+  flags (U1–U10). Evaluation: m2a–m2d, R1 DEV, and R2 DEV
+  identical to v2 on every split (see §16.4); m3c DEV exact F1
+  0.958, completeness 0.884 (see docs/m3/28 §7).
 
 Bumping the version is the only way the pipeline changes: the same pages +
 the same pipeline version always produce identical clause rows (see §7).
@@ -950,3 +960,241 @@ fails its `_require_rule_version` assert first.
   `segmentation.py` and `clause_service.py` (final run
   2026-11-20). A clean full-backend-suite run is still owed and
   must be scheduled with the coordinator first (docs/m3/20 §9).
+
+## 16. M3-C rules `m2c-rules-3` (workstream C, 2026-11-21)
+
+M3-C fixes the frozen failure `m3b-r2-franchise-02` (a TEST PDF with
+unnumbered ALL-CAPS headings whose 40 gold clauses came out as 16
+one-per-section segments; 28 of 46 end-to-end false negatives) by
+fixing the GENERAL class, never by tuning on that document's text.
+The audit (`docs/m3/25`) established that text-only heuristics are
+not sufficient for the general class (F12): the resolving signal is
+the vertical gap between successive text lines versus the document's
+modal line pitch, plus heading font size/bold, and pypdf 7.1.0 can
+provide all three via the `visitor_text` callback with the current
+stack and no new dependency (F8). The full design, evidence, and
+per-case triage are in `docs/m3/28`; this section records the
+version, the rules, and the verification numbers.
+
+### 16.1 Design: the extractor surfaces paragraph structure
+
+PDF extraction inserts a blank line (`"\n\n"`) at layout-detected
+paragraph breaks, so the existing `_expand_paragraph_regions`
+machinery (§15.2, previously a no-op on PDFs — audit F5) operates
+on PDFs exactly as on DOCX. The rejected alternative — a
+segmenter-side layout input — would have needed a new geometry
+channel through stored page rows, `clause_service`, and the DB; the
+extraction-side insertion reuses existing machinery, needs no schema
+change, and is byte-identical on uniform-layout corpora.
+
+- **Break rule** (`backend/app/services/extraction.py`,
+  `_layout_paragraph_breaks`): a gap between successive visual
+  lines is a paragraph break when gap ≥ 1.4 × modal line pitch
+  AND gap − modal pitch ≥ 4.0 pt (`LAYOUT_PARAGRAPH_GAP_RATIO =
+  1.4`, `LAYOUT_PARAGRAPH_GAP_MIN_EXTRA_PT = 4.0`). The modal pitch
+  is the smallest gap among those with the highest count (wraps are
+  the tightest spacing). Calibration on synthetic fixtures: 4 pt of
+  extra spacing (18 pt gap) does not fire — conservative; 6/8/10 pt
+  fire; 1 pt jitter (15 pt) never fires; uniform corpora (14.0 pt
+  pitch, no extra spacing) never fire.
+- **Visual lines:** pypdf splits one visual line into several
+  plain-text lines when the font changes mid-line, so fragments are
+  grouped by shared baseline y (tolerance 2.0 pt) into visual lines
+  before gaps are measured. Fragments must zip 1:1 with the
+  plain-text non-empty lines; any blank line already in the plain
+  text, any length/text mismatch, or any non-positive gap
+  (multi-column) falls back to plain text unchanged, recorded in the
+  page metadata `layout_status` (`"ok"`, `"unaligned"`,
+  `"unordered"`, `"no_geometry"`). The visitor never raises; a bad
+  font matrix or non-numeric y degrades to `"unaligned"` and the
+  plain text is kept.
+- **Font size/bold are NOT split signals** (considered and
+  rejected): headings are already detected by text regexes; size and
+  bold identify headings, not paragraph breaks; a break after a
+  heading is harmless because the heading is already a boundary.
+  Gap-only splitting.
+- **First-line indent is NOT implemented** (no DEV evidence; B's
+  corpus does not use it) — recorded as a known unhandled signal in
+  `docs/m3/28` §8.
+- **Offsets stay self-consistent by construction:** the segmenter
+  works on the STORED page text, so whatever the extractor stores
+  is what offsets are measured against. On uniform-layout corpora
+  the stored text is byte-identical (verified by SHA-256 over 99
+  fixture files); on typeset corpora the stored text gains blank
+  lines and later offsets shift, but `validate_spans` still passes
+  for every segmented clause. Page metadata now carries
+  `layout_status`, `layout_paragraph_breaks`, and
+  `layout_modal_pitch_pt`.
+
+### 16.2 The `m2c-rules-3` segmenter changes
+
+The classification/scoring rules are identical under v3 and v2
+(verified by a unit test comparing clause rows on blank-line-free
+text, excluding `classifier_version` and flags). The version bump
+exists because the PIPELINE behaviour changed and clause rows must
+record which pipeline produced them.
+
+- **Page-boundary guard (v3-only, fixes audit F4):** a blank line
+  that is only the `join_pages` artefact — an empty line whose end
+  offset equals the next page's start — never splits a region in
+  `_expand_paragraph_regions`. A genuine paragraph break coinciding
+  with a page end is unknowable from the text, so v3 under-segments
+  conservatively there and flags U5. Cost case on m3c DEV
+  franchise-01: two gold clauses merged into one because the
+  genuine break fell exactly on a page end (see `docs/m3/28` §7).
+- **Per-clause uncertainty flags (v3-only):**
+  `SegmentedClause.uncertainty_flags: tuple[str, ...]` (new field,
+  default empty; frozen/v2 rows carry `()` so their outputs are
+  unchanged). Flags are computed by `_attach_uncertainty_flags`
+  (pure; medians computed once per document) and exposed as
+  `summarize_uncertainty(clauses) -> dict[str, list[int]]` (flag →
+  sorted clause ordinals) and
+  `unrecognised_heading_lines(text, clauses) -> list[tuple[int,
+  str]]` (U4: line-start offset + line text). The definitions are
+  reconciled to workstream D's diagnostic
+  (`backend/app/services/segmentation_quality.py`,
+  `docs/m3/29` §5) — see `docs/m3/28` §5 for the exact
+  definitions, the two deliberate deviations from D (U9
+  `Clause 1:` prefix handling; U10 empty-block guard), and the
+  cross-check test proving the flags agree clause-for-clause with
+  D's recomputation on four fixtures.
+- **`PIPELINE_VERSION` bumped to `"m3c-extraction-1"`**
+  (coordinator decision, M3-C workstream E, `docs/m3/30` §2):
+  the extractor now inserts blank lines at layout-detected
+  paragraph breaks (docs/m3/28 §2), so the version records the
+  changed pipeline instead of claiming the M1 pipeline. The
+  ripple C deferred is closed here: the `ingestion.py` hardcoded
+  fallbacks now reference the `PIPELINE_VERSION` constant, and
+  the extraction-metadata assertions pin the new value. The
+  classifier version on the clause rows records the pipeline
+  change as well; see `docs/m3/28` §6.
+
+### 16.3 Registration (all three places together — §15.1a)
+
+1. `backend/app/services/segmentation.py`:
+   `ACTIVE_CLASSIFIER_VERSION = "m2c-rules-3"`,
+   `KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1",
+   "m2c-rules-2", "m2c-rules-3")`, frozen
+   `CLASSIFIER_VERSION = "m2a-rules-2"` default untouched,
+   `CLASSIFIER_VERSION_V2 = "m2c-rules-2"` added.
+2. `backend/app/services/risk_rules.py`:
+   `KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1",
+   "m2c-rules-2", "m2c-rules-3")` (only line changed).
+3. This document: §5 + this §16.
+
+### 16.4 Verification
+
+- New unit tests: `backend/tests/unit/test_segmentation_m3c.py`
+  (18 tests) + `backend/tests/unit/test_extraction_layout_m3c.py`
+  (7 tests), red-green verified (the segmentation file failed
+  collection before the fix — `ImportError: summarize_uncertainty`;
+  the extraction file failed 6/7 before the fix). 25/25 pass;
+  `ruff check` clean on both services, `risk_rules.py`, and both
+  test files.
+- No regression under `m2c-rules-3` (probe importing the existing
+  harnesses, `~/workspace/m3c-scratch/eval_m3c.py`): m2a DEV
+  1.000 / 1.000, m2a TEST 1.000 / 0.983, m2b 1.000 / 1.000, m2c
+  DEV 1.000 / 1.000, m2c TEST 1.000 / 0.931, m2d DEV 1.000 /
+  0.817, m2d TEST 1.000 / 0.845 — identical to v2 on all seven
+  splits. Frozen-version reproduction: the same probe under
+  `m2c-rules-1` and under `m2c-rules-2` reproduces the recorded
+  baselines exactly (v1: m2d DEV 0.942 / 0.750, m2d TEST 0.966 /
+  0.810; v2: as above).
+- R1 DEV full-document under v3: exact spans 132/132,
+  classification 132/132, completeness 1.000 — identical to v2
+  and recorded. R2 DEV: exact spans 197/204, classification
+  185/197, completeness 0.907 — identical to v2 and recorded
+  (per-contract nda 29/29, service 34/34, supply 35/37, saas
+  32/35, franchise 34/36, distribution 33/33).
+- R2 harness DEV (`test_m3b_r2_gold_dev` +
+  `test_m3b_r2_e2e_dev`, `PACTSCOPE_M3B_R2_CLASSIFIER_VERSION=
+  m2c-rules-3 PACTSCOPE_M3B_R2_RULE_VERSION=m3b-rules-3`): both
+  PASS under v3 (gold OVERALL 0.955/0.980/0.967, support 150;
+  e2e OVERALL 0.891/0.873/0.882, support 150).
+- R1 harness DEV (`test_m3b_r1_e2e_dev`, alone): PASSES under v3
+  (OVERALL 1.000/1.000/1.000, support 78). Running
+  `test_m3b_r1_gold_dev` + `test_m3b_r1_e2e_dev` together in one
+  invocation errored in the `eval_seed` fixture setup
+  (`UniqueViolation` on `users_pkey`) — the same failure occurs
+  when any two DB suites run against the single shared test DB
+  concurrently (also seen with D's `test_segmentation_quality_api`
+  and D's own `tests/unit tests/api` run); it is a shared-DB
+  fixture-contention effect, not a v3 effect. The pair was
+  re-run with a quiet DB and passed 2/2.
+- DOCX behaviour unchanged: 11 DOCX contracts (m2a/m2b/m2c/m2d
+  DOCX contracts + `m1/gold-msa.docx`) produce identical clause
+  rows under v3 vs v2 excluding `classifier_version` and
+  `uncertainty_flags`.
+- m3c DEV harness under v3
+  (`PACTSCOPE_M3C_CLASSIFIER_VERSION=m2c-rules-3
+  PACTSCOPE_M3C_RULE_VERSION=m3b-rules-3`):
+  `test_m3c_dataset_integrity` PASSES (corpus matches the
+  2026-11-21 02:19 PKT freeze hashes);
+  `test_m3c_gold_dev` PASSES (OVERALL 1.000/1.000/1.000, support
+  194); `test_m3c_segmentation_dev` PASSES (exact-boundary
+  P=0.980 R=0.936 F1=0.958, TP 250/267, 255 predicted, 0 invalid;
+  matched-only classification accuracy 0.944, macro-F1 0.916;
+  abstentions 6 (2.4%); completeness 0.884 (236/267); targeted
+  unnumbered-PDF family P=0.935 R=0.809 F1=0.867, TP 72/89).
+  v2-vs-v3 on the same DEV split: v3 improves by exactly +1 exact
+  span (franchise-01 TP 35→36, F1 0.843→0.857); all other
+  contracts identical. The mechanism is traced per-case in
+  `docs/m3/28` §7.
+- M1 gold / long-MSA (`test_m2a_long_fixtures.py` +
+  `test_fixture_accuracy.py`): 16 pass. The gold tests compare
+  whitespace-normalised text, so inserted blank lines are invisible
+  to them; stored text for gold-nda/gold-supply/long-MSA gains
+  blank lines (13/14/224/458/922) and offsets after each break
+  shift, but spans stay self-consistent per version.
+- D's diagnostic under v3: `test_segmentation_quality.py`
+  34/34 pass; `test_segmentation_quality_api.py` 6/6 pass (with a
+  quiet DB). D's `SAME_LABEL_GUARD_VERSIONS` already covers
+  `m2c-rules-2` and `m2c-rules-3`, and `FLAG_VERSION =
+  "m2c-rules-3"` — no D fallout.
+- m3c e2e DEV (`test_m3c_e2e_dev`): PASSES under v3 (OVERALL
+  0.895/0.789/0.838, support 194).
+- STALE + provenance under v3: the byte-identical STALE test
+  (`tests/integration/test_resegmentation_invalidation.py::
+  test_byte_identical_resegmentation_stales_findings`) PASSES;
+  `test_classifier_version_provenance_r2.py` 2/2 PASS.
+- Full `tests/unit` + `tests/api` suite under v3 (2026-11-21,
+  after the two version-pin fixes in §16.5): **482 tests, 0
+  failures, 0 errors, 0 skipped** (serial, quiet DB; JUnit XML
+  `~/workspace/m3c-scratch/unit-api-m3c.xml`).
+- A clean full-backend-suite run is still owed and must be
+  scheduled with the coordinator first (single shared test DB;
+  suites must run serially — concurrent DB suites collide on the
+  fixed synthetic fixture identities, see above).
+
+### 16.5 Known version-pin fallout
+
+The version bump is registered in the three §15.1a places, but
+other files assert the literal string `"m2c-rules-2"`. Two were
+fixed by workstream C on coordinator assignment (2026-11-21; see
+`docs/m3/28` §9); the rest remain coordinator-owned:
+
+- FIXED: `backend/tests/unit/test_segmentation_m2c_r2.py::
+  test_version_constants` — now pins `m2c-rules-3` as active,
+  `m2c-rules-2` as known/frozen (`CLASSIFIER_VERSION_V2`), and
+  the 4-version `KNOWN_CLASSIFIER_VERSIONS` tuple.
+- FIXED: `backend/tests/api/test_clause_endpoints.py::
+  test_segment_then_list_filter_paginate_and_read` — now asserts
+  the segment response equals `ACTIVE_CLASSIFIER_VERSION` (the
+  literal pin lives in `test_version_constants`).
+- `backend/tests/integration/test_analysis_api.py:72,287` —
+  asserts `body["classifier_version"] == "m2c-rules-2"`.
+  Confirmed 2026-11-21: 12 tests, exactly 2 failures
+  (`test_analyze_happy_path`,
+  `test_get_finding_happy_and_cross_tenant`), 0 errors.
+- `web/e2e/risk-candidates.spec.ts:136,256,334` and
+  `web/e2e/segment-action.spec.ts:184,213,240,296,327,350,381` —
+  assert `"Segmented 15 clauses using m2c-rules-2"` /
+  `"Classifier m2c-rules-2"`.
+- NOT affected: `test_segmentation_quality.py` (literal
+  `"m2c-rules-2"` arguments to `diagnose()` still pass — the
+  diagnostic reports whatever version it is given, and its U10
+  gate covers both v2 and v3);
+  `test_classifier_version_provenance_r2.py` (monkeypatches the
+  version explicitly — 2/2 pass under v3, §16.4);
+  `docs/m3/27` (corpus doc, historical `m2c-rules-2` references
+  describe the generator's observation, still true).

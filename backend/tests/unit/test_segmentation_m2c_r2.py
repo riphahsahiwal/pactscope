@@ -21,6 +21,7 @@ from app.services.segmentation import (
     ACTIVE_CLASSIFIER_VERSION,
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
+    CLASSIFIER_VERSION_V2,
     KNOWN_CLASSIFIER_VERSIONS,
     _classify,
     join_pages,
@@ -202,10 +203,17 @@ def _joined_text(pages: list[ExtractedPage]) -> str:
 
 
 def test_version_constants():
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-2"
+    # M3-C: m2c-rules-3 is active; m2c-rules-2 stays listed as
+    # known/frozen (never edited, still runnable and selectable),
+    # alongside the older frozen versions. This pins the
+    # registration surface (docs/m2/01 §15.1a): ACTIVE and the
+    # KNOWN tuple must move together, in segmentation.py and in
+    # risk_rules.py.
+    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-3"
     assert CLASSIFIER_VERSION == "m2a-rules-2"  # frozen, never edited
     assert CLASSIFIER_VERSION_V1 == "m2c-rules-1"  # preserved, runnable
-    assert KNOWN_CLASSIFIER_VERSIONS == ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")
+    assert CLASSIFIER_VERSION_V2 == "m2c-rules-2"  # frozen since M3-C
+    assert KNOWN_CLASSIFIER_VERSIONS == ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2", "m2c-rules-3")
 
 
 def test_unknown_classifier_version_rejected():
@@ -216,8 +224,8 @@ def test_unknown_classifier_version_rejected():
 def test_default_is_still_frozen_old_version():
     """The ``segment_document`` default stays ``m2a-rules-2`` so the
     existing evaluation harnesses keep measuring the frozen baseline
-    unchanged; the production service passes ``m2c-rules-2``
-    explicitly (docs/m2/01 §15)."""
+    unchanged; the production service passes the active version
+    explicitly (docs/m2/01 §16)."""
     pages = _pages('A. Definitions\nA.1 "Widget" means a thing.\n\nB. Fees\nB.1 Pay the fee.')
     old_default = segment_document(pages)
     old_explicit = segment_document(pages, classifier_version=OLD)

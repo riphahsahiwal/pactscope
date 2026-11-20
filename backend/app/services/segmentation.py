@@ -109,6 +109,20 @@ a persisted row; docs/m3/20 §4); and a wrapped date line
 (``14 January 2031.``) is body text, not a section heading
 (docs/m3/20 §3). ``m2c-rules-1`` stays preserved and runnable.
 
+M3-C adds ``"m2c-rules-3"`` (docs/m3/28): the segmentation rules
+are ``m2c-rules-2`` unchanged — the fix is upstream, in
+extraction (``extraction._layout_paragraph_breaks`` inserts a
+blank line at layout-detected paragraph breaks, so the v2
+paragraph expansion operates on PDFs exactly as on DOCX), plus
+two segmenter-side additions branched on the version: a
+page-boundary guard in the paragraph expansion (a blank line
+that is only the ``join_pages`` artefact never splits a region —
+audit F4), and per-clause uncertainty flags
+(``SegmentedClause.uncertainty_flags``, U1–U10 as defined in
+docs/m3/28 §5, mirroring the workstream-D diagnostic's
+definitions in ``segmentation_quality.py`` so the two agree
+clause-for-clause). ``m2c-rules-2`` stays preserved and runnable.
+
 Scoring (docs/m2/02 §3.4 — the heading is a hint, the body is the
 evidence): each keyword pattern that matches counts once per region
 — heading hits weigh 1, body single-word hits weigh 1, body
@@ -134,7 +148,8 @@ action, or a privileged operation — this module only reads it.
 """
 
 import re
-from dataclasses import dataclass
+import statistics
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.services.risk_text import operative_text
@@ -147,17 +162,24 @@ CLASSIFIER_VERSION = "m2a-rules-2"
 #: name (docs/m3/20 §6).
 CLASSIFIER_VERSION_V1 = "m2c-rules-1"
 
-#: Production (active) classifier version (M3-B-R2, docs/m3/20).
+#: The preserved M3-B-R2 version (docs/m2/01 §15, docs/m3/20).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V2 = "m2c-rules-2"
+
+#: Production (active) classifier version (M3-C, docs/m3/28).
 #: The service passes this explicitly to ``segment_document``;
 #: the ``segment_document`` default stays ``CLASSIFIER_VERSION``
 #: (the frozen baseline) so the evaluation harnesses keep
 #: measuring ``m2a-rules-2`` unchanged unless they ask for the
 #: new rules by name.
-ACTIVE_CLASSIFIER_VERSION = "m2c-rules-2"
+ACTIVE_CLASSIFIER_VERSION = "m2c-rules-3"
 
 KNOWN_CLASSIFIER_VERSIONS = (
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
+    CLASSIFIER_VERSION_V2,
     ACTIVE_CLASSIFIER_VERSION,
 )
 
@@ -748,6 +770,16 @@ class SegmentedClause:
     # duplicate top-level number or a bare-number line): the region
     # was kept whole instead of split (docs/m2/01 §4).
     ambiguous: bool = False
+    # Per-clause uncertainty flags, ``m2c-rules-3`` only (docs/m3/28
+    # §5): the U1–U10 signals of the PDF-structure audit (docs/m3/25
+    # §6) that this clause exhibits, as short codes (``"U1"`` …
+    # ``"U10"``). In-memory only — there is no such column on
+    # ``clauses``, so persisted rows carry no flags and the
+    # workstream-D diagnostic recomputes the same signals from the
+    # stored text (``segmentation_quality.diagnose``); the two
+    # definitions are kept identical so they agree clause-for-clause.
+    # ``()`` for every older version (frozen outputs unchanged).
+    uncertainty_flags: tuple[str, ...] = ()
 
 
 @dataclass
@@ -1569,17 +1601,26 @@ def _is_heading_like_block(block_text: str) -> bool:
 
 
 def _paragraph_blocks(
-    region_start: int, region_end: int, lines: list[tuple[int, int, str]]
+    region_start: int,
+    region_end: int,
+    lines: list[tuple[int, int, str]],
+    skip_blank_starts: frozenset[int] = frozenset(),
 ) -> list[tuple[int, int]]:
     """Blank-line-separated non-empty line blocks in
     ``[region_start, region_end)``. Each block is ``(start, end)``
     covering its non-blank lines (the caller trims whitespace at
-    the edges, so a trailing blank line in a block is harmless)."""
+    the edges, so a trailing blank line in a block is harmless).
+    A blank line whose start is in ``skip_blank_starts`` does not
+    end a block (``m2c-rules-3`` page-boundary guard: a blank line
+    that is only the ``join_pages`` artefact is not a paragraph
+    break — audit F4)."""
     blocks: list[tuple[int, int]] = []
     block_start: int | None = None
     block_end: int | None = None
     for line_start, line_end, line in lines:
         if line_start < region_start or line_start >= region_end:
+            continue
+        if not line.strip() and line_start in skip_blank_starts:
             continue
         if line.strip():
             if block_start is None:
@@ -1642,6 +1683,7 @@ def _expand_paragraph_regions(
     text: str,
     lines: list[tuple[int, int, str]],
     ambiguous_lines: set[int],
+    page_boundary_blank_starts: frozenset[int] = frozenset(),
 ) -> list[tuple[int, int, _Boundary | None]]:
     """Split a region into one clause per blank-line-separated
     paragraph (``m2c-rules-2`` only).
@@ -1694,7 +1736,7 @@ def _expand_paragraph_regions(
         ):
             expanded.append((region_start, region_end, boundary))
             continue
-        blocks = _paragraph_blocks(region_start, region_end, lines)
+        blocks = _paragraph_blocks(region_start, region_end, lines, page_boundary_blank_starts)
         if len(blocks) < 2 or all(_is_heading_like_block(text[s:e]) for s, e in blocks):
             expanded.append((region_start, region_end, boundary))
             continue
@@ -1764,6 +1806,282 @@ def _expand_paragraph_regions(
     return expanded
 
 
+#: Sentence terminators, for the sentence count (a terminator
+#: followed by whitespace or end of text).
+_SENTENCE_COUNT_RE = re.compile(r"[.!?]+(?=\s|$)")
+#: A leading clause number on one line (``1.``, ``1.1(a)``) — not
+#: a sentence, so it is stripped before counting.
+_NUMBERED_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)*(?:\([a-z]\))?[.)]\s*")
+#: U2 long-clause bar and minimum clause count (docs/m3/28 §5):
+#: a clause at least this many times the document median (length
+#: or sentence count), assessed only with at least this many
+#: clauses in the document.
+_U2_LONG_RATIO = 3.0
+_U2_MIN_CLAUSES = 4
+
+
+def _sentence_count(text: str) -> int:
+    """Sentence count by terminator: a ``.``/``!``/``?`` followed by
+    whitespace or end of text. A leading clause number (``1.``) is
+    not a sentence, so the numbered prefix of each line is stripped
+    before counting. Deterministic; abbreviations count as sentences,
+    which only ever over-counts. Identical to
+    ``segmentation_quality._sentence_count`` — the two must agree,
+    because the workstream-D diagnostic recomputes the same U2/U8
+    signals from the stored text."""
+    stripped = [_NUMBERED_PREFIX_RE.sub("", line) for line in text.splitlines()]
+    return len(_SENTENCE_COUNT_RE.findall("\n".join(stripped)))
+
+
+def _clause_text_blocks(clause_text: str, clause_start: int) -> list[tuple[int, str]]:
+    """Blank-line-separated blocks of one clause's text, as
+    ``(start_offset, text)`` in joined-text coordinates. Identical
+    to ``segmentation_quality._paragraph_blocks``: the same split
+    the D diagnostic uses for U9/U10, so the flags agree with it."""
+    blocks: list[tuple[int, str]] = []
+    offset = clause_start
+    for part in clause_text.split("\n\n"):
+        blocks.append((offset, part))
+        offset += len(part) + 2  # the "\n\n" separator
+    return blocks
+
+
+def _is_heading_shaped(line: str) -> bool:
+    """True for a line shaped like a heading: numbered (with a
+    capitalised or quoted rest — a lowercase rest is a wrapped
+    continuation, not a heading), ALL-CAPS, or a lettered marker
+    with a capitalised rest. The segmenter's own shape test, used
+    by ``unrecognised_heading_lines``; the D diagnostic mirrors
+    it as ``segmentation_quality._is_heading_shaped``."""
+    stripped = line.strip()
+    if not stripped:
+        return False
+    numbered = _NUMBERED_RE.match(stripped)
+    if numbered:
+        rest = numbered.group(2).strip()
+        return bool(rest) and (rest[0].isupper() or rest[0] in ('"', "'"))
+    if _UNNUMBERED_RE.match(stripped):
+        return True
+    sub = _SUBCLAUSE_RE.match(stripped)
+    return bool(sub and sub.group(3).strip() and sub.group(3).strip()[0].isupper())
+
+
+def _uncertainty_flags_for_clause(
+    clause: SegmentedClause,
+    text: str,
+    lines: list[tuple[int, int, str]],
+    ambiguous_lines: set[int],
+    page_start_set: set[int],
+    median_len: float,
+    median_sents: float,
+    clause_count: int,
+) -> tuple[str, ...]:
+    """The U1–U10 uncertainty flags (docs/m3/28 §5, audit §6) for
+    one clause, ``m2c-rules-3`` only. Every definition mirrors the
+    workstream-D diagnostic (``segmentation_quality.diagnose``)
+    signal-for-signal, so the segmenter's flags and the
+    diagnostic's recomputation agree clause-for-clause:
+
+    - U1: a clean-sentence single-newline joint inside the clause
+      (``_is_clean_paragraph_break`` on adjacent lines; a blank
+      line between the lines is a paragraph break, a next line
+      starting at a page start is a page break).
+    - U2: length or sentence count >= 3.0x the document median
+      (assessed only with >= 4 clauses).
+    - U3: an ALL-CAPS heading with U1 joints beneath it.
+    - U5: the clause spans a page break.
+    - U6: an ambiguous boundary inside the region
+      (``clause.ambiguous`` — the segmenter's own rule, identical
+      to the diagnostic's "weak line with more content after it").
+    - U7: a weak-boundary line inside the clause, with more
+      content after it, other than the clause's own opening line.
+    - U8: type ``other`` + low confidence + more than one
+      sentence.
+    - U9: a heading-like block after the first blank-line block
+      of the clause's text (blocks starting at a page start are
+      page continuations, not paragraphs).
+    - U10: a later blank-line block that stayed whole under the
+      same-label guard (clean joint, not a different provision).
+
+    Two deliberate deviations from the diagnostic, both
+    documented in docs/m3/28 §5: the flags use the segmenter's
+    own ``_is_heading_like_block`` (which strips a "Clause 1:"
+    prefix before testing for a sentence — the diagnostic's
+    mirror does not, so it misses a block like "Clause 1. General
+    Provisions"), and the U10 joint test guards empty blocks
+    (the diagnostic indexes ``splitlines()[-1]`` / ``[0]``
+    unguarded and raises on an empty interior block)."""
+    flags: list[str] = []
+    cls_lines = [
+        (start, end, line)
+        for start, end, line in lines
+        if clause.start_char <= start < clause.end_char
+    ]
+    has_u1 = False
+    for (prev_start, _pe, prev_line), (next_start, _ne, next_line) in zip(
+        cls_lines, cls_lines[1:], strict=False
+    ):
+        if next_start in page_start_set:
+            continue
+        gap = text[prev_start:next_start]
+        if "\n\n" in gap:
+            continue
+        if _is_clean_paragraph_break(prev_line, next_line):
+            has_u1 = True
+            break
+    if has_u1:
+        flags.append("U1")
+    if clause_count >= _U2_MIN_CLAUSES:
+        length = len(clause.text_content)
+        sents = _sentence_count(clause.text_content)
+        len_ratio = length / median_len if median_len else 0.0
+        sent_ratio = sents / median_sents if median_sents else 0.0
+        if max(len_ratio, sent_ratio) >= _U2_LONG_RATIO:
+            flags.append("U2")
+    heading = (clause.heading or "").strip()
+    if has_u1 and heading and _UNNUMBERED_RE.match(heading):
+        flags.append("U3")
+    if clause.end_page > clause.start_page:
+        flags.append("U5")
+    if clause.ambiguous:
+        flags.append("U6")
+    last_content_start = clause.start_char
+    for line_start, _le, line in cls_lines:
+        if line.strip():
+            last_content_start = line_start
+    if any(clause.start_char < ls < last_content_start for ls in ambiguous_lines):
+        flags.append("U7")
+    if (
+        clause.clause_type == "other"
+        and clause.classification_confidence == "low"
+        and _sentence_count(clause.text_content) > 1
+    ):
+        flags.append("U8")
+    blocks = _clause_text_blocks(clause.text_content, clause.start_char)
+    if any(
+        _is_heading_like_block(block_text)
+        for block_start, block_text in blocks[1:]
+        if block_start not in page_start_set
+    ):
+        flags.append("U9")
+    if len(blocks) >= 2:
+        first_label, _score, _rival, _overridden = _classify_v2(clause.heading, blocks[0][1])
+        for index in range(1, len(blocks)):
+            block_start, block_text = blocks[index]
+            if block_start in page_start_set:
+                continue
+            prev_lines = blocks[index - 1][1].splitlines()
+            block_lines = block_text.splitlines()
+            if not prev_lines or not block_lines:
+                continue
+            if _is_clean_paragraph_break(prev_lines[-1], block_lines[0]) and not (
+                _is_different_provision(block_text, clause.heading, first_label)
+            ):
+                flags.append("U10")
+                break
+    return tuple(flags)
+
+
+def _attach_uncertainty_flags(
+    clauses: list[SegmentedClause],
+    text: str,
+    lines: list[tuple[int, int, str]],
+    ambiguous_lines: set[int],
+    joined: JoinedDocument,
+) -> list[SegmentedClause]:
+    """Attach the U1–U10 flags to every clause (``m2c-rules-3``
+    only). Pure: returns new ``SegmentedClause`` rows with
+    ``uncertainty_flags`` set; the input rows are unchanged.
+    Document medians for U2 are computed once over all clauses."""
+    if not clauses:
+        return clauses
+    lengths = [len(clause.text_content) for clause in clauses]
+    sent_counts = [_sentence_count(clause.text_content) for clause in clauses]
+    median_len = statistics.median(lengths)
+    median_sents = statistics.median(sent_counts)
+    page_start_set = {start for _page, start in joined.page_starts}
+    return [
+        replace(
+            clause,
+            uncertainty_flags=_uncertainty_flags_for_clause(
+                clause,
+                text,
+                lines,
+                ambiguous_lines,
+                page_start_set,
+                median_len,
+                median_sents,
+                len(clauses),
+            ),
+        )
+        for clause in clauses
+    ]
+
+
+def summarize_uncertainty(clauses: list[SegmentedClause]) -> dict[str, list[int]]:
+    """Flag → clause ordinals carrying it, for one segmentation
+    (``m2c-rules-3`` rows; older versions carry no flags, so the
+    result is empty). Pure; the ordinals are sorted."""
+    summary: dict[str, list[int]] = {}
+    for clause in clauses:
+        for flag in clause.uncertainty_flags:
+            summary.setdefault(flag, []).append(clause.ordinal)
+    for ordinals in summary.values():
+        ordinals.sort()
+    return summary
+
+
+def unrecognised_heading_lines(text: str, clauses: list[SegmentedClause]) -> list[tuple[int, str]]:
+    """Heading-shaped lines that produced no clause boundary (U4,
+    docs/m3/28 §5), as ``(line_start_offset, line_text)``. The
+    document-level companion to the per-clause flags: U4 has no
+    clause to attach to, so it is exposed as a pure function over
+    the segmentation output. Mirrors the D diagnostic's U4:
+    heading-shaped lines (``_is_heading_shaped`` or
+    ``_is_title_like``) minus recognised boundary lines (a clause
+    starts there, or the line is the containing clause's own
+    boundary line — its number equals the clause's number, or its
+    lettered marker is the suffix of the clause's number), minus
+    the first-content ALL-CAPS title line (a document title, not
+    a section heading). Pure."""
+    lines = _line_spans(text)
+    first_content_idx = next(
+        (idx for idx, (_s, _e, line) in enumerate(lines) if line.strip()), None
+    )
+    clause_starts = {clause.start_char for clause in clauses}
+
+    def containing_clause(line_start: int) -> SegmentedClause | None:
+        for clause in clauses:
+            if clause.start_char <= line_start < clause.end_char:
+                return clause
+        return None
+
+    def is_recognised(line_start: int, line: str) -> bool:
+        if line_start in clause_starts:
+            return True
+        clause = containing_clause(line_start)
+        if clause is None or not clause.clause_number:
+            return False
+        numbered = _NUMBERED_RE.match(line.strip())
+        if numbered and numbered.group(1) == clause.clause_number:
+            return True
+        sub = _SUBCLAUSE_RE.match(line.strip())
+        if sub:
+            marker = f"({sub.group(1)})" if sub.group(1) else f"{sub.group(2)}."
+            if clause.clause_number.endswith(marker):
+                return True
+        return False
+
+    result: list[tuple[int, str]] = []
+    for idx, (start, _end, line) in enumerate(lines):
+        if idx == first_content_idx and _UNNUMBERED_RE.match(line.strip()):
+            continue
+        if _is_heading_shaped(line) or _is_title_like(line.strip()):
+            if not is_recognised(start, line):
+                result.append((start, line.strip()))
+    return result
+
+
 def _is_heading_only_region(boundary: _Boundary | None, content: str) -> bool:
     """True when a region is a lone heading line with no body under
     it (docs/m2/02 §3.4) — not a clause. A single-line region whose
@@ -1792,21 +2110,29 @@ def segment_document(
     (the default, FROZEN — every existing evaluation harness calls
     with no argument and keeps measuring the frozen baseline),
     ``"m2c-rules-1"`` (preserved — historical evaluations re-run
-    under it by name), or ``"m2c-rules-2"``
+    under it by name), ``"m2c-rules-2"`` (preserved — historical
+    evaluations re-run under it by name), or ``"m2c-rules-3"``
     (``ACTIVE_CLASSIFIER_VERSION``; the production service passes
     it explicitly). Any other value raises ValueError. The frozen
     rule set is never edited: all m2c-rules-1 behaviour is branched
     on ``new_rules``, all m2c-rules-2 behaviour on
-    ``new_rules_v2``.
+    ``new_rules_v2``, all m2c-rules-3 behaviour on
+    ``new_rules_v3``.
     """
     if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
         raise ValueError(f"unknown classifier version: {classifier_version!r}")
     # v1 features (lettered headings, title-case headings,
     # section-body clauses, parent-first inheritance) are shared by
-    # v1 and v2; v2 adds its own behaviour on top. The frozen path
-    # (neither flag) is untouched.
-    new_rules = classifier_version in (CLASSIFIER_VERSION_V1, ACTIVE_CLASSIFIER_VERSION)
-    new_rules_v2 = classifier_version == ACTIVE_CLASSIFIER_VERSION
+    # v1, v2 and v3; v2 adds its own behaviour on top, and v3 adds
+    # the page-boundary guard + uncertainty flags on top of v2.
+    # The frozen path (neither flag) is untouched.
+    new_rules = classifier_version in (
+        CLASSIFIER_VERSION_V1,
+        CLASSIFIER_VERSION_V2,
+        ACTIVE_CLASSIFIER_VERSION,
+    )
+    new_rules_v2 = classifier_version in (CLASSIFIER_VERSION_V2, ACTIVE_CLASSIFIER_VERSION)
+    new_rules_v3 = classifier_version == ACTIVE_CLASSIFIER_VERSION
     if new_rules_v2:
         patterns = _KEYWORD_PATTERNS_V2
     elif new_rules:
@@ -1886,8 +2212,21 @@ def segment_document(
 
     # m2c-rules-2: split a region into one clause per blank-line
     # paragraph (R2 DEV corpus shape — see _expand_paragraph_regions).
+    # m2c-rules-3 adds the page-boundary guard (audit F4): a blank
+    # line whose end is a page start is only the ``join_pages``
+    # artefact, never a paragraph break. A genuine paragraph break
+    # coinciding with a page end is unknowable from the text, so v3
+    # under-segments there and flags the clause U5 instead.
     if new_rules_v2:
-        regions = _expand_paragraph_regions(regions, text, lines, ambiguous_lines)
+        boundary_blanks: frozenset[int] = frozenset()
+        if new_rules_v3:
+            page_start_set = {start for _page, start in joined.page_starts}
+            boundary_blanks = frozenset(
+                line_start
+                for line_start, line_end, line in lines
+                if not line.strip() and line_end in page_start_set
+            )
+        regions = _expand_paragraph_regions(regions, text, lines, ambiguous_lines, boundary_blanks)
 
     clauses: list[SegmentedClause] = []
     stack: list[tuple[int, int, bool]] = []  # (depth, ordinal, is_marker)
@@ -2064,6 +2403,9 @@ def segment_document(
             )
         )
         stack.append((depth, ordinal, is_marker))
+
+    if new_rules_v3:
+        clauses = _attach_uncertainty_flags(clauses, text, lines, ambiguous_lines, joined)
 
     return clauses
 
