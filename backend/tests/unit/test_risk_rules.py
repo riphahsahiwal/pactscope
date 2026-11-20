@@ -1,5 +1,5 @@
-"""Unit tests for the deterministic risk-rules engine (M3-B,
-``m3b-rules-1``, ``backend/app/services/risk_rules.py``).
+"""Unit tests for the deterministic risk-rules engine (M3-B-R1,
+``m3b-rules-2``, ``backend/app/services/risk_rules.py``).
 
 Pure-function tests only: no database, no network, no I/O. All
 fixture text is synthetic, invented for these tests. Clauses are
@@ -338,7 +338,7 @@ def test_registry_counts_and_dormant_rules():
     §2.11 lists 33 rules; governing_law-01 is dormant, so 32 are
     active — the brief's "33 active" over-counts by one; see
     docs/m3/11 §1)."""
-    assert RULE_SET_VERSION == "m3b-rules-1"
+    assert RULE_SET_VERSION == "m3b-rules-2"
     active = [d for d in RULE_REGISTRY if d.status == "active"]
     dormant = [d for d in RULE_REGISTRY if d.status == "dormant"]
     assert len(active) == 32

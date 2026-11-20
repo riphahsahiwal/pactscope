@@ -1,4 +1,4 @@
-"""Deterministic risk-rules engine (M3-B, ``m3b-rules-1``).
+"""Deterministic risk-rules engine (M3-B-R1, ``m3b-rules-2``).
 
 Pure functions only: no I/O, no database, no network, no model, no
 randomness, no wall-clock. Standard library only (``re``,
@@ -12,9 +12,14 @@ implementation record):
 - The engine reads clause rows the way the segmenter emits them
   (``docs/m2/01`` §1 offset system; ``backend/app/services/
   segmentation.py``): heading is a hint, body is the evidence — no
-  rule fires on a heading alone, so every pattern is matched
-  against the clause text with the heading words removed
-  (:func:`_operative_text`).
+  rule fires on a heading alone. That contract is enforced by the
+  heading/body interface in :mod:`app.services.risk_text`
+  (``docs/m3/16``): matchable text is the full clause text, and
+  only a genuine title heading is removed (:func:`_operative_text`
+  delegates there). The segmenter's ``heading`` field conflates
+  titles with body text (first sentence / first line), so the old
+  unconditional strip deleted body text and lost 17 of 20 gold
+  true positives end-to-end in M3-B.
 - Cross-clause rules find the second clause by ``clause_type``,
   never by scanning raw document text, and never fire on a clause
   the segmenter did not emit.
@@ -55,7 +60,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-RULE_SET_VERSION = "m3b-rules-1"
+from app.services.risk_text import operative_text
+
+RULE_SET_VERSION = "m3b-rules-2"
 TAXONOMY_VERSION = "0.2"
 RUBRIC_VERSION = "0.1"
 
@@ -147,8 +154,8 @@ class RuleCandidate:
     title: str  # "Potential issue: <category in plain words>"
     explanation: str  # "This clause appears to ... Review priority: <severity>." + reason
     severity_rationale: str
-    detection_basis: str  # always "pattern" for m3b-rules-1
-    interpretation_status: str  # always "provisional" for m3b-rules-1
+    detection_basis: str  # always "pattern" for m3b-rules-2
+    interpretation_status: str  # always "provisional" for m3b-rules-2
     evidence: tuple[RuleEvidence, ...]  # 1 span, or 2-3; critical MUST have >= 2
     source_confidence: str  # primary clause's classification_confidence
 
@@ -696,28 +703,15 @@ def _normalise_clause_number(number: str | None) -> str | None:
 
 
 def _operative_text(clause: Any) -> str:
-    """The clause body with the heading words removed. The
-    segmenter stores the heading line inside ``text_content``,
-    so a pattern matched only in the heading would be a
-    heading-alone fire — forbidden by design §2.1. Only the
-    heading occurrence inside the first line is removed; body
-    text sharing that line is kept."""
-    text = clause.text_content or ""
-    heading = (clause.heading or "").strip()
-    if not heading:
-        return text
-    first_line = text.split("\n", 1)[0]
-    index = _norm(text).find(_norm(heading))
-    if index < 0 or index > len(first_line):
-        return text
-    # Remove the heading occurrence from the raw text at the
-    # corresponding raw offset (norm collapsing is 1:1 for the
-    # heading's own characters in practice; fall back to the
-    # first-line search when offsets disagree).
-    raw_index = text.lower().find(heading.lower())
-    if 0 <= raw_index <= len(first_line):
-        return text[:raw_index] + text[raw_index + len(heading) :]
-    return text
+    """The clause's matchable text (see :mod:`app.services.risk_text`).
+
+    The full clause text, except that a genuine title heading is
+    removed. A body-like stored heading (first sentence / first
+    line of the clause) is kept verbatim, so no rule pattern can
+    be deleted or split by the heading/operative boundary. Kept as
+    a thin wrapper so the ~40 rule call sites are untouched.
+    """
+    return operative_text(clause.text_content or "", clause.heading or None)
 
 
 # ---------------------------------------------------------------------------
@@ -2797,7 +2791,7 @@ def evaluate_rules(
     taxonomy_version: str = TAXONOMY_VERSION,
     rubric_version: str = RUBRIC_VERSION,
 ) -> RuleEvaluation:
-    """Evaluate every active ``m3b-rules-1`` rule over one document
+    """Evaluate every active ``m3b-rules-2`` rule over one document
     version's clause rows.
 
     Fail-closed validation (design §3.1 P-02/P-05, §5.1 A-07):
