@@ -24,8 +24,9 @@ Coverage (docs/m3/30 §4):
   vs v2 on any of the seven splits.
 - R1 / R2 DEV full-document baselines under v3 (real extraction
   + segmentation): R1 132/132, R2 197/204 — identical to v2.
-- Version provenance: clauses segmented under v3 carry
-  ``classifier_version == "m2c-rules-3"``; the risk engine
+- Version provenance: clauses segmented under the active version carry the active classifier
+  version (``m2c-rules-4``); explicitly-versioned ``m2c-rules-3`` runs still carry ``m2c-rules-3``;
+  the risk engine
   rejects unregistered versions fail-closed (P-02); a finding
   produced under v2 keeps its v2 version and is not rewritten by
   a v3 re-run.
@@ -79,6 +80,7 @@ OLD_PIPELINE_VERSION = "m1-extraction-1"
 V1 = "m2c-rules-1"
 V2 = "m2c-rules-2"
 V3 = "m2c-rules-3"
+V4 = "m2c-rules-4"
 
 # Fixed fixture set for the determinism / span checks (DEV only;
 # ``encrypted.pdf`` is excluded — it is non-deterministic by
@@ -119,7 +121,7 @@ def test_pipeline_version_is_m3c_extraction_1():
     (layout-aware blank-line insertion), so the version records the
     new pipeline instead of claiming the M1 pipeline."""
     assert PIPELINE_VERSION == NEW_PIPELINE_VERSION
-    assert ACTIVE_CLASSIFIER_VERSION == V3
+    assert ACTIVE_CLASSIFIER_VERSION == V4
     assert V3 in KNOWN_CLASSIFIER_VERSIONS
     assert V3 in RISK_KNOWN_VERSIONS
 
@@ -332,10 +334,10 @@ def test_r1_r2_dev_baselines_unchanged_under_v3():
 # --- Task 4: version provenance + P-02 -----------------------------------
 
 
-def test_v3_clauses_carry_v3_and_frozen_versions_stay_selectable():
-    """Clauses segmented under the active version carry
-    ``m2c-rules-3``; the frozen versions remain runnable and
-    selectable and stamp their own version (no silent rewrite).
+def test_active_clauses_carry_active_and_frozen_versions_stay_selectable():
+    """Clauses segmented under the active version carry ``m2c-rules-4``; the frozen versions
+    (including ``m2c-rules-3``) remain runnable and selectable and stamp their own version (no
+    silent rewrite).
     The ``segment_document`` default stays the frozen
     ``m2a-rules-2`` (docs/m2/01 §16); the production service
     passes the active version explicitly, so this asserts the
@@ -355,7 +357,7 @@ def test_v3_clauses_carry_v3_and_frozen_versions_stay_selectable():
         clauses = segment_document(pages, classifier_version=version)
         assert clauses, f"no clauses under {version}"
         assert all(c.classifier_version == version for c in clauses), version
-    assert clause_service.ACTIVE_CLASSIFIER_VERSION == V3
+    assert clause_service.ACTIVE_CLASSIFIER_VERSION == V4
 
 
 def test_risk_engine_rejects_unregistered_version_fail_closed():
@@ -441,8 +443,8 @@ def test_v2_findings_keep_version_after_v3_resegmentation(seeded_db, monkeypatch
         db.close()
 
 
-def test_byte_identical_resegmentation_under_v3_stales_findings(seeded_db):
-    """Under v3, a byte-identical re-segmentation (same pages, same
+def test_byte_identical_resegmentation_under_v4_stales_findings(seeded_db):
+    """Under v4, a byte-identical re-segmentation (same pages, same
     classifier version) still stales every previously-proposed
     finding in the same transaction; clause content stays
     idempotent (fresh ids only); no silent reattachment — a new
@@ -463,14 +465,14 @@ def test_byte_identical_resegmentation_under_v3_stales_findings(seeded_db):
     try:
         first = _segment_a(db)
         assert len(first) == 6
-        assert all(c.classifier_version == V3 for c in first)
+        assert all(c.classifier_version == V4 for c in first)
         _, finding_ids, span_ids = _create_findings(db)
         content_before = _clause_content(db)
         ids_before = {c.id for c in first}
 
         _, second = clause_service.segment_version(db, _user_a(), VERSION_A_ID)
         assert len(second) == 6
-        assert all(c.classifier_version == V3 for c in second)
+        assert all(c.classifier_version == V4 for c in second)
         assert _clause_content(db) == content_before
         assert {c.id for c in second}.isdisjoint(ids_before)
 

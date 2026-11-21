@@ -73,9 +73,9 @@ zero-invariants remain zero.
 VERSION SELECTION (parameterized, never hard-coded): the classifier
 version and the rule-set version are read from the environment at
 import time — ``PACTSCOPE_M3C_R1_CLASSIFIER_VERSION`` (default
-``m2c-rules-3``) and ``PACTSCOPE_M3C_R1_RULE_VERSION`` (default
+``m2c-rules-4``) and ``PACTSCOPE_M3C_R1_RULE_VERSION`` (default
 ``m3b-rules-3``). The defaults are the versions in force when this
-harness was written: ``m2c-rules-3`` is the installed ACTIVE
+harness was written: ``m2c-rules-4`` is the installed ACTIVE
 classifier version on this branch, and ``m3b-rules-3`` is the rule
 set the corpus was authored against. ``m2c-rules-2`` remains
 selectable via the env var for comparison runs — it is also the
@@ -224,11 +224,11 @@ EVAL_NS = uuid.UUID("5b3b0000-0000-4000-8000-0000000000f5")
 
 # Version selection (see the module docstring): env vars, never
 # hard-coded. Defaults are the versions installed on this branch
-# (m2c-rules-3 / m3b-rules-3); the gate sets them explicitly via the
+# (m2c-rules-4 / m3b-rules-3); the gate sets them explicitly via the
 # env vars, so the gate run is unaffected by these defaults. CI runs
 # without env vars, so the defaults MUST match the installed versions
 # or the ungated DEV / scenario tests fail the version guard below.
-CLASSIFIER = os.environ.get("PACTSCOPE_M3C_R1_CLASSIFIER_VERSION", "m2c-rules-3")
+CLASSIFIER = os.environ.get("PACTSCOPE_M3C_R1_CLASSIFIER_VERSION", "m2c-rules-4")
 RULE_VERSION = os.environ.get("PACTSCOPE_M3C_R1_RULE_VERSION", "m3b-rules-3")
 
 # Gate env var: TEST tests run ONLY when this is set to "1"
