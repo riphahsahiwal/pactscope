@@ -48,6 +48,21 @@ The version row is locked with ``SELECT ... FOR UPDATE`` at the start
 of the transaction (docs/m2/01 §7): the same lock the analysis service
 takes, so segmentation and analysis serialize — whoever holds the lock
 first completes, the other waits, then sees the new state.
+
+X-03 Option A (M3-C-R1, migration 010, docs/m3/31 + docs/m3/34):
+the classifier's runner-up label (``SegmentedClause.secondary_
+candidate`` — a tie, a close contest, or a subject-test override)
+is persisted on the clause row as ``secondary_candidate``, bound
+to the row's ``classifier_version`` (no second version column: the
+rival is valid only under that version's rules). It is set ONLY
+from classifier output at persist time — ``None`` stays NULL, never
+fabricated — and re-segmentation overwrites it (rows are deleted
+and re-inserted, so a vanished rival becomes NULL, never the stale
+label). ``validate_secondary_candidates`` fails the whole operation
+before the transaction when a rival falls outside the provisional
+taxonomy; the database CHECK (``ck_clauses_secondary_candidate``)
+enforces the same list for direct-SQL writers. NULL on a pre-R1
+row means "not recorded", not "no rival existed".
 """
 
 from uuid import UUID
@@ -64,6 +79,7 @@ from app.repositories import documents as documents_repo
 from app.services.risk_lifecycle import invalidate_findings_for_version
 from app.services.segmentation import (
     ACTIVE_CLASSIFIER_VERSION,
+    CLAUSE_TYPES,
     SegmentedClause,
     join_pages,
     segment_document,
@@ -114,6 +130,29 @@ def validate_parent_links(
         raise ApiError(422, "INVALID_PARENT_CLAUSE", INVALID_PARENT_MESSAGE)
 
 
+def validate_secondary_candidates(clauses: list[SegmentedClause]) -> None:
+    """Fail closed on a rival label outside the provisional taxonomy
+    (X-03 Option A, M3-C-R1).
+
+    Every non-NULL ``secondary_candidate`` must be a ``CLAUSE_TYPES``
+    label. The classifier can only produce taxonomy labels (tie /
+    close-contest rivals come from ``_score_types`` rows keyed by
+    the keyword-rule labels; override rivals are the keyword winner
+    — both subsets of ``CLAUSE_TYPES``), so a violation here is a
+    classifier bug, not client input: the whole operation fails
+    with a 500 and nothing persists, exactly like a failed span
+    invariant. The database CHECK enforces the same list for
+    writers that bypass this service. A rival equal to the primary
+    label is NOT rejected here — the classifier never produces one,
+    and forbidding it would invent semantics the taxonomy does not
+    state.
+    """
+    for clause in clauses:
+        rival = clause.secondary_candidate
+        if rival is not None and rival not in CLAUSE_TYPES:
+            raise ApiError(500, "INTERNAL_ERROR", "An unexpected error occurred.")
+
+
 def segment_version(
     db: Session, user: CurrentUser, version_id: UUID
 ) -> tuple[object, list[Clause]]:
@@ -143,6 +182,10 @@ def segment_version(
         # unverifiable spans. This is an internal error, not a
         # client error, and the message carries no document text.
         raise ApiError(500, "INTERNAL_ERROR", "An unexpected error occurred.") from exc
+    # X-03 Option A (M3-C-R1): a rival outside the taxonomy fails
+    # the whole operation before the persist transaction starts —
+    # nothing is stored, including the valid clauses.
+    validate_secondary_candidates(segmented)
 
     try:
         # M3-B (workstream D, docs/m2/01 §7): lock the version row
@@ -220,6 +263,10 @@ def segment_version(
                 ordinal=clause.ordinal,
                 classification_confidence=clause.classification_confidence,
                 classifier_version=clause.classifier_version,
+                # X-03 Option A (M3-C-R1): persist the classifier's
+                # rival exactly as produced — None stays NULL, never
+                # fabricated. Valid only under classifier_version.
+                secondary_candidate=clause.secondary_candidate,
             )
             db.add(row)
             db.flush()
