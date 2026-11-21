@@ -29,6 +29,15 @@ class ClauseOut(BaseModel):
     ordinal: int
     classification_confidence: str
     classifier_version: str
+    # X-03 Option A (M3-C-R1, migration 010): the classifier's
+    # runner-up taxonomy label for this clause, read-only. Bound to
+    # ``classifier_version`` — a rival recorded under one version
+    # means nothing under another version's rules. NULL means the
+    # classifier produced no rival (or, on a pre-R1 row, that no
+    # rival was recorded); it does NOT mean the classification was
+    # proven unambiguous. Never client-supplied: no API input
+    # accepts it, and it is a model artefact, not a finding.
+    secondary_candidate: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

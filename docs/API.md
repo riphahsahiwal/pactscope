@@ -363,7 +363,15 @@ tenant's version/clause, 401 without a token. Clause fields: `id`,
 (`high`/`medium`/`low` — a deterministic uncertainty label, not a
 probability), `classifier_version` (the active rules version —
 `m2c-rules-3` as of M3-C; rows segmented earlier carry
-`m2a-rules-2`, `m2c-rules-1`, or `m2c-rules-2`), `created_at`.
+`m2a-rules-2`, `m2c-rules-1`, or `m2c-rules-2`), `secondary_candidate`
+(read-only, M3-C-R1 migration 010, X-03 Option A): the classifier's
+runner-up taxonomy label for this clause, or NULL — bound to
+`classifier_version` (a rival recorded under one version means
+nothing under another version's rules). NULL means the classifier
+produced no rival, or (on a pre-R1 row) that no rival was recorded;
+it does NOT mean the classification was proven unambiguous. Never
+client-supplied — no API input accepts it — and a model artefact,
+not a finding. `created_at`.
 `text_content` always equals the version's concatenated page text
 at `[start_char:end_char]` (see `docs/m2/01`). Clause display: a
 read-only clause panel in the document viewer (M2-C, `docs/m2/09`).

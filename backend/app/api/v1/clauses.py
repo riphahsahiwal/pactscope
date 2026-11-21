@@ -45,6 +45,9 @@ def _clause_out(clause) -> ClauseOut:  # type: ignore[no-untyped-def]
         ordinal=clause.ordinal,
         classification_confidence=clause.classification_confidence,
         classifier_version=clause.classifier_version,
+        # X-03 Option A (M3-C-R1): the persisted classifier rival
+        # (read-only; NULL when the classifier produced none).
+        secondary_candidate=clause.secondary_candidate,
         created_at=clause.created_at,
     )
 
