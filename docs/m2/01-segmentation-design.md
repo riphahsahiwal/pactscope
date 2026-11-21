@@ -206,7 +206,7 @@ ambiguous region is one clause, type `other`, low confidence.
   1.000, completeness 0.750 → 0.800; m2d TEST exact F1 0.966 →
   1.000, completeness 0.810 → 0.845; R1 DEV full-document
   classification 104/132 → 132/132 (see docs/m3/20 §4–§5).
-- `m2c-rules-3` (active as of M3-C; see §16) — the segmenter's
+- `m2c-rules-3` (frozen — was active through M3-C; see §16) — the segmenter's
   classification/scoring rules are identical to `m2c-rules-2`; the
   version bump records a PIPELINE change: PDF extraction now
   inserts a blank line at layout-detected paragraph breaks
@@ -216,6 +216,16 @@ ambiguous region is one clause, type `other`, low confidence.
   flags (U1–U10). Evaluation: m2a–m2d, R1 DEV, and R2 DEV
   identical to v2 on every split (see §16.4); m3c DEV exact F1
   0.958, completeness 0.884 (see docs/m3/28 §7).
+- `m2c-rules-4` (active as of M3-C-R1; see §17) — classifier-only
+  correction of the indemnity / confidentiality / liability-cap
+  distinction: an indemnity subject test (operative cover-promise
+  beats a topic word), a secrecy-duty gate for the bare
+  `confidential` stem, and "hold harmless" as an indemnity phrase
+  keyword. Evaluation: m3c DEV end-to-end 0.895/0.789/0.838 →
+  0.995/0.938/0.966 (indemnity→confidentiality 6 → 0); R2 DEV
+  0.891/0.873/0.882 → 0.928/0.940/0.934 (indemnity→confidentiality
+  2 → 0); m2a–m2d DEV, R1 DEV, and all clause boundaries identical
+  to v3 (see docs/m3/35).
 
 Bumping the version is the only way the pipeline changes: the same pages +
 the same pipeline version always produce identical clause rows (see §7).
@@ -1198,3 +1208,166 @@ fixed by workstream C on coordinator assignment (2026-11-21; see
   version explicitly — 2/2 pass under v3, §16.4);
   `docs/m3/27` (corpus doc, historical `m2c-rules-2` references
   describe the generator's observation, still true).
+
+## 17. M3-C-R1 rules `m2c-rules-4` (workstream C, 2026-11-21)
+
+M3-C verdict: NOT COMPLETE — `confidentiality_survival` FDP 0.400 vs ≤0.30 (12/12
+FPs upstream, indemnity→confidentiality); `indemnity_scope` recall 0.250 (4/16);
+`liability_cap` recall 0.414. Gold-level P=R=F1=1.000, so the rules are fine on
+correct labels; the classifier label was wrong. Workstream A diagnosed three
+ranked causes (`docs/m3/32`): #1 no operative-effect test for this pair — c19
+scores confidentiality 1 (defined term "Confidential Material") vs indemnity 1
+(verb "indemnify"), and no `_subject_override` test exists for indemnity; #2 the
+taxonomy-order tie-break decides it wrong (`-index` picks confidentiality, index
+1, over indemnity, index 9, on all 12 failing clauses); #3 the `confidential`
+stem fires on a defined term with no secrecy-duty requirement, while the indemnity
+side has a single verb stem, no heading signal, and "hold harmless" is not a
+keyword. The full design, evidence, per-case triage, and hard-negative results
+are in `docs/m3/35`; this section records the version, the rules, and the
+verification numbers.
+
+### 17.1 Design: operative effect decides, topic words do not
+
+Three v4-only, deterministic mechanisms (all gated on
+`patterns is _KEYWORD_PATTERNS_V4`; v1/v2/v3 paths untouched and frozen):
+
+- **Indemnity subject test** (new `_subject_override` test, 4th in the fixed
+  first-match order, after notices, before ip): an operative cover-promise — an
+  indemnify / hold-harmless verb plus a loss/claim/cost/liability object within
+  80 chars — beats any topic word, however the keywords scored it (including a
+  higher scorer, e.g. ip 2 vs indemnity 1). Position guards: the verb must
+  precede any secrecy-duty verb (confidentiality-first + indemnity-second stays
+  confidentiality) and any cap statement (cap-first = cap; cap AFTER the verb =
+  indemnity carrying its own cap, taxonomy §2.10). Verb pattern
+  `\b(indemnif(?:y|ies|ied|ying)|hold\w*\s+harmless)\b`; noun forms
+  ("indemnity", "indemnification") excluded — they are already keywords; the
+  test needs an operative verb. No first-operative-sentence requirement
+  (sentence-splitting on lowercased text is fragile against numbered prefixes).
+- **Secrecy-duty gate for the bare `confidential` stem**
+  (`_apply_v4_confidentiality_gate`, after `_score_types`, before winner
+  selection): the stem scores only when the clause states a secrecy duty
+  (`_SECRECY_DUTY_RE`: `keep … confidential/secret` within 120 chars; `(must|
+  shall|will|should) not (disclose|reveal|use|share|publish|divulge|
+  communicate)`; `not (to)? (disclose|…)`; `never (disclose|…)`; `duty of
+  confidence`; `(safeguard|protect) … (confidential|confidentiality)` within 40;
+  `treat … as confidential`). Other confidentiality keywords ("non-disclosure",
+  "proprietary information", "secret") keep credit. "shall not apply" is
+  deliberately NOT a duty verb.
+- **"hold harmless" as an indemnity phrase keyword** (`_KEYWORD_RULES_V4` only,
+  derived from V2): phrase, weight 2 in body.
+
+Deliberately NOT changed: the generic taxonomy-order tie-break (30 non-indemnity
+1–1 DEV ties resolve correctly); the heading double-count fix (STOPPED — zeroing
+the heading region for body-like headings would flip 7 currently-correct DEV
+winners; evidence in `docs/m3/35` §8); re-weighting `indemnif` to 2; "cover" as a
+keyword; "cover … against/for … loss", "reimburse" / "defend" as subject-test
+verbs; boundary/splitting logic (untouched — no boundary change occurred).
+
+### 17.2 The `m2c-rules-4` segmenter changes
+
+Classification-only. The segmenter's flags gain `new_rules_v4` (v4 only);
+`new_rules_v3` now covers v3+v4 (page-boundary guard + uncertainty flags).
+`SegmentedClause.secondary_candidate` docstring: "m2c-rules-2 only" →
+"m2c-rules-2 and later"; `uncertainty_flags` docstring: "m2c-rules-3 only" →
+"m2c-rules-3 and later". The rival-generation change: rivals that existed only
+because the label was wrong disappear with the fix (m3c DEV rival present 54 →
+46, rival==gold 6 → 0; R2 DEV 50 → 48, rival==gold 3 → 1 — the one remaining is
+`m3b-r2-service-01-c15`, a pre-existing liability_cap→payment mislabel); 3
+survival clauses lose a spurious confidentiality rival (label unchanged); the
+delivery tie now records its rival on a CORRECT label. The rival is still not
+blindly trusted: 46/46 (m3c) and 47/48 (R2) rival-carrying clauses are correctly
+labelled with a genuine runner-up.
+
+### 17.3 Registration (all three places together — §15.1a)
+
+1. `backend/app/services/segmentation.py`:
+   `ACTIVE_CLASSIFIER_VERSION = "m2c-rules-4"`,
+   `CLASSIFIER_VERSION_V3 = "m2c-rules-3"` (now frozen),
+   `KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2",
+   "m2c-rules-3", "m2c-rules-4")`, frozen
+   `CLASSIFIER_VERSION = "m2a-rules-2"` default untouched,
+   `CLASSIFIER_VERSION_V1 = "m2c-rules-1"`,
+   `CLASSIFIER_VERSION_V2 = "m2c-rules-2"` preserved.
+2. `backend/app/services/risk_rules.py`:
+   `KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2",
+   "m2c-rules-3", "m2c-rules-4")` (only line changed — registration, not a rule
+   change; workstream E owns all other `risk_rules.py` changes).
+3. This document: §5 + this §17.
+
+### 17.4 Verification
+
+- New unit tests: `backend/tests/unit/test_segmentation_m2c_r4.py` (38 tests),
+  red-green verified (34 fail on v3, 38/38 pass on v4). Positive + hard-negative
+  cases for every §4 shape in the brief (see `docs/m3/35` §3); rival-behaviour
+  tests; a boundary-identity test (6-clause synthetic doc: spans identical v3
+  vs v4, only the indemnity label changes).
+- Mechanism independence (counterfactual probe, `~/workspace/r1c-scratch/
+  probe_mech.py`): gate alone fixes 7/8 targets, subject test alone 8/8,
+  "hold harmless" alone 6/8; each changes NO other matched clause's label on
+  m3c + R2 DEV; full v4 fixes 8/8.
+- No regression under `m2c-rules-4` (DEV only): m2a–m2d DEV identical to v3 on
+  every split; frozen-version reproduction passes (v1/v2 reproduce their
+  recorded baselines exactly). R1 DEV full-document: exact spans 132/132,
+  classification 132/132, completeness 1.000 — identical to v3. R2 DEV:
+  exact spans 197/204, classification 185 → 187/197, completeness 0.907 →
+  0.917 (boundaries identical). m3c DEV: exact F1 0.958 (unchanged),
+  classification accuracy 0.944 → 0.968, macro-F1 0.916 → 0.951, completeness
+  0.884 → 0.906 (242/267); boundaries identical (P=0.9804 R=0.9363 F1=0.9579,
+  TP 250/267, 255 predicted).
+- m3c DEV harness under v4 (`test_m3c_dataset_integrity` +
+  `test_m3c_gold_dev` + `test_m3c_segmentation_dev` + `test_m3c_e2e_dev`): 4/4
+  pass. Gold OVERALL 1.000/1.000/1.000. E2E OVERALL 0.995/0.938/0.966,
+  TP/FP/FN 182/1/12 (v3: 0.895/0.789/0.838, 153/18/41), FDP 0.005 (was 0.105).
+  Per-category: liability_cap 1.000/1.000/0.000 (29/0/0), indemnity_scope
+  1.000/1.000/0.000 (16/0/0), confidentiality_survival 1.000/1.000/0.000
+  (18/0/0); all other categories unchanged. The 1 remaining FP is ip_ownership;
+  the 12 remaining FNs are known segmentation losses, 0 rule-error.
+- R2 DEV harness under v4 (`test_m3b_r2_gold_dev` + `test_m3b_r2_e2e_dev`):
+  2/2 pass. Gold OVERALL 0.955/0.980/0.967 (identical to v3). E2E OVERALL
+  0.928/0.940/0.934 (v3: 0.891/0.873/0.882), FDP 0.072 (was 0.109).
+- R1 DEV harness under v4 (`test_m3b_r1_gold_dev` + `test_m3b_r1_e2e_dev`):
+  2/2 pass. Gold 78/0/0; e2e 71/0/7 (1.000/0.910/0.953) — IDENTICAL to v3 run
+  on the same head (`c779c92` temp worktree, same 7 rule-error FNs with
+  segmented==gold labels). The 78/0/0 in `~/workspace/pactscope/.tmp/
+  m3b-r1-eval-results.json` is stale (written 2026-11-20 22:37 UTC, before the
+  M3-C head and D's merge); the 7 rule-error FNs are workstream E's.
+- Existing segmentation unit files (131 tests): v3 baseline on the same head
+  130 pass / 1 fail; v4 125 pass / 6 fail — 1 pre-existing D-caused failure +
+  5 v4-triggered (see §17.5). API spot checks: `test_clause_endpoints.py::
+  test_segment_then_list_filter_paginate_and_read` PASSES;
+  `test_analysis_api.py` 11/13 (2 pin failures, §17.5).
+- `ruff check` + `ruff format --check` over `app/ tests/ migrations/`: clean
+  (161 files formatted).
+
+### 17.5 Known version-pin fallout
+
+The version bump is registered in the three §15.1a places, but other files assert
+the literal string `"m2c-rules-3"`. All are coordinator-owned (do not edit in
+this branch); each fails only on the version stamp, never on spans/labels:
+
+- `backend/tests/unit/test_segmentation_m2c_r2.py::test_version_constants` —
+  pins ACTIVE == "m2c-rules-3" and the 4-version tuple.
+- `backend/tests/unit/test_segmentation_m3c.py::test_m3c_version_registered` —
+  pins ACTIVE == "m2c-rules-3" and the 4-version tuple.
+- `backend/tests/unit/test_segmentation_m3c.py::test_m3c_segmenter_rules_are_v2_rules` —
+  fails only on `b.classifier_version == "m2c-rules-3"`; the
+  span/label/confidence/number/heading tuple comparison passes.
+- `backend/tests/unit/test_segmentation_m3c.py::test_layout_pdf_unnumbered_sections_split_per_paragraph` —
+  fails only on `all(c.classifier_version == "m2c-rules-3")`; the label list
+  passes.
+- `backend/tests/integration/test_analysis_api.py:72,287` — pins
+  `body["classifier_version"] == "m2c-rules-3"` (note: §16.5 still says
+  `"m2c-rules-2"` there; the file was updated to v3 pins when v3 landed and the
+  §16.5 text is stale on the literal — the line numbers match). 11/13 pass.
+- `backend/tests/unit/test_segmentation_m3c.py::test_flags_agree_with_diagnostic` —
+  fails because workstream D's diagnostic (`segmentation_quality.py`,
+  `FLAG_VERSION = "m2c-rules-3"`, `SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2",
+  "m2c-rules-3")`) skips U10 recomputation for v4 clauses, while the segmenter's
+  U10 is identical under v3 and v4 (proven by probe). D must extend the
+  diagnostic to v4.
+- Pre-existing, not v4-caused: `test_segmentation_m2c_r2.py::
+  test_secondary_candidate_is_in_memory_only` fails on the v3 head too — D's
+  migration 010 added a `secondary_candidate` column to the persisted `clauses`
+  table, superseding the test's premise (see `docs/m3/35` §9.2).
+- `web/e2e/risk-candidates.spec.ts` and `web/e2e/segment-action.spec.ts` assert
+  literal `"m2c-rules-2"` strings (per §16.5; not re-verified this round).
