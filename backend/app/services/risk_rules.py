@@ -80,7 +80,13 @@ RUBRIC_VERSION = "0.1"
 #: it is now the active classifier version (``segmentation.
 #: ACTIVE_CLASSIFIER_VERSION``); ``m2c-rules-3`` stays registered
 #: (preserved, runnable, selectable).
-KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2", "m2c-rules-3", "m2c-rules-4")
+KNOWN_CLASSIFIER_VERSIONS = (
+    "m2a-rules-2",
+    "m2c-rules-1",
+    "m2c-rules-2",
+    "m2c-rules-3",
+    "m2c-rules-4",
+)
 
 #: Fixed numeric thresholds, part of the rule definitions
 #: (design §2.5 rule -02, §2.7 rule -02; OQ-05). Recorded here

@@ -45,13 +45,13 @@ import pytest
 
 from app.services.extraction import ExtractedPage
 from app.services.segmentation import (
+    _KEYWORD_PATTERNS_V2,
     ACTIVE_CLASSIFIER_VERSION,
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
     CLASSIFIER_VERSION_V2,
     KNOWN_CLASSIFIER_VERSIONS,
     _classify_v2,
-    _KEYWORD_PATTERNS_V2,
     _subject_override,
     segment_document,
 )
@@ -111,8 +111,7 @@ def test_version_constants_v4():
 
 
 def test_risk_rules_registers_v4():
-    from app.services import risk_rules
-    from app.services import segmentation
+    from app.services import risk_rules, segmentation
 
     assert "m2c-rules-4" in risk_rules.KNOWN_CLASSIFIER_VERSIONS
     assert risk_rules.KNOWN_CLASSIFIER_VERSIONS == segmentation.KNOWN_CLASSIFIER_VERSIONS
@@ -248,6 +247,8 @@ def test_subject_override_fires_on_verb_plus_loss_object():
     scored = _score_types(None, text, _v4_patterns(), _v4_rules())
     assert _subject_override(text, "confidentiality", scored, indemnity_test=True) == "indemnity"
     assert _subject_override(text, "confidentiality", scored) is None
+
+
 def test_subject_override_fires_only_with_loss_object():
     # The verb alone, with no loss/claim/cost object, is not a
     # cover-promise: the test must not fire on a bare mention.
@@ -427,27 +428,21 @@ INDEMNITY_WITH_OWN_CAP = (
 
 
 def test_hn_confidentiality_mentioning_liability():
-    (label, _s, rival, overridden) = _classify4(
-        "Confidentiality", CONF_MENTIONING_LIABILITY
-    )
+    (label, _s, rival, overridden) = _classify4("Confidentiality", CONF_MENTIONING_LIABILITY)
     assert label == "confidentiality"
     assert overridden is False
     assert rival is None
 
 
 def test_hn_indemnity_involving_confidential_information():
-    (label, _s, rival, overridden) = _classify4(
-        "Cover for Loss", INDEMNITY_CONFIDENTIAL_INFO
-    )
+    (label, _s, rival, overridden) = _classify4("Cover for Loss", INDEMNITY_CONFIDENTIAL_INFO)
     assert label == "indemnity"
     assert rival is None
     assert overridden is False  # clean win after the gate; no override needed
 
 
 def test_hn_indemnification_for_data_incident():
-    (label, _s, rival, overridden) = _classify4(
-        "Cover for Loss", INDEMNITY_DATA_INCIDENT
-    )
+    (label, _s, rival, overridden) = _classify4("Cover for Loss", INDEMNITY_DATA_INCIDENT)
     assert label == "indemnity"
     assert rival == "data_protection"
     assert overridden is True  # keywords alone give data_protection 2-1
@@ -458,9 +453,7 @@ def test_hn_both_duties_secrecy_first():
     # keyword arithmetic decides: a 2-2 tie, confidentiality by
     # taxonomy order, indemnity recorded as the rival — not collapsed
     # to a forced high-confidence label.
-    (label, _s, rival, overridden) = _classify4(
-        "Confidentiality and Indemnity", BOTH_SECRECY_FIRST
-    )
+    (label, _s, rival, overridden) = _classify4("Confidentiality and Indemnity", BOTH_SECRECY_FIRST)
     assert label == "confidentiality"
     assert rival == "indemnity"
     assert overridden is False
@@ -482,9 +475,7 @@ def test_hn_indemnity_with_confidentiality_vocabulary():
 
 
 def test_hn_cap_citing_indemnity_stays_liability_cap():
-    (label, _s, rival, overridden) = _classify4(
-        "Limitation of Liability", CAP_CITING_INDEMNITY
-    )
+    (label, _s, rival, overridden) = _classify4("Limitation of Liability", CAP_CITING_INDEMNITY)
     assert label == "liability_cap"
     assert rival is None
     assert overridden is False
@@ -499,9 +490,7 @@ def test_hn_cap_citing_indemnity_subject_test_does_not_fire():
 
 
 def test_hn_cap_with_indemnity_carve_out():
-    (label, _s, rival, overridden) = _classify4(
-        "Limitation of Liability", CAP_WITH_CARVE_OUT
-    )
+    (label, _s, rival, overridden) = _classify4("Limitation of Liability", CAP_WITH_CARVE_OUT)
     assert label == "liability_cap"
     assert overridden is False
 
@@ -560,8 +549,7 @@ def test_rival_not_blindly_trusted_termination_notices_tie():
     # rival is a runner-up, not the gold label.
     (label, _s, rival, overridden) = _classify4(
         None,
-        "Either party may terminate this Agreement by giving 30 days' "
-        "written notice.",
+        "Either party may terminate this Agreement by giving 30 days' written notice.",
     )
     assert label == "termination"
     assert rival == "notices"
@@ -604,8 +592,7 @@ def test_correctly_labelled_clauses_keep_primary_under_v4():
         # (heading, body, expected label, expected rival)
         (
             None,
-            "Either party may end this Agreement at any time by giving "
-            "30 days' written notice.",
+            "Either party may end this Agreement at any time by giving 30 days' written notice.",
             "termination",
             None,  # termination 4 ("may end" + "end this agreement")
             # vs notices 1: a clean win, no rival — the 1-1 tie form
@@ -667,18 +654,13 @@ BOUNDARY_DOC = (
 
 
 def _rows(clauses):
-    return [
-        (c.start_char, c.end_char, c.clause_type, c.classification_confidence)
-        for c in clauses
-    ]
+    return [(c.start_char, c.end_char, c.clause_type, c.classification_confidence) for c in clauses]
 
 
 def test_boundaries_identical_v3_vs_v4():
     v3 = _all(BOUNDARY_DOC, V3)
     v4 = _all(BOUNDARY_DOC, NEW)
-    assert [(c.start_char, c.end_char) for c in v4] == [
-        (c.start_char, c.end_char) for c in v3
-    ]
+    assert [(c.start_char, c.end_char) for c in v4] == [(c.start_char, c.end_char) for c in v3]
     assert len(v4) == len(v3) == 6
     # Only the indemnity label changes; every other label is identical.
     assert [c.clause_type for c in v3] == [
