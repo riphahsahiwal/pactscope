@@ -123,6 +123,18 @@ docs/m3/28 §5, mirroring the workstream-D diagnostic's
 definitions in ``segmentation_quality.py`` so the two agree
 clause-for-clause). ``m2c-rules-2`` stays preserved and runnable.
 
+M3-C-R1 adds ``"m2c-rules-4"`` (docs/m3/35): classification-only
+corrections for the indemnity / confidentiality / liability-cap
+distinction (docs/m3/32), branched on the version — an indemnity
+subject test in ``_subject_override`` (an operative cover-promise
+beats a topic word in the loss trigger), a secrecy-duty
+requirement for the bare ``confidential`` stem (a defined-term
+mention with no secrecy duty scores nothing for
+confidentiality), and "hold harmless" as an indemnity phrase
+keyword. Boundaries are unchanged by v4 (docs/m3/35 §5):
+the same extraction input produces identical clause spans under
+v3 and v4. ``m2c-rules-3`` stays preserved and runnable.
+
 Scoring (docs/m2/02 §3.4 — the heading is a hint, the body is the
 evidence): each keyword pattern that matches counts once per region
 — heading hits weigh 1, body single-word hits weigh 1, body
@@ -168,18 +180,25 @@ CLASSIFIER_VERSION_V1 = "m2c-rules-1"
 #: re-run selects it by name.
 CLASSIFIER_VERSION_V2 = "m2c-rules-2"
 
-#: Production (active) classifier version (M3-C, docs/m3/28).
+#: The preserved M3-C version (docs/m2/01 §16, docs/m3/28).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V3 = "m2c-rules-3"
+
+#: Production (active) classifier version (M3-C-R1, docs/m3/35).
 #: The service passes this explicitly to ``segment_document``;
 #: the ``segment_document`` default stays ``CLASSIFIER_VERSION``
 #: (the frozen baseline) so the evaluation harnesses keep
 #: measuring ``m2a-rules-2`` unchanged unless they ask for the
 #: new rules by name.
-ACTIVE_CLASSIFIER_VERSION = "m2c-rules-3"
+ACTIVE_CLASSIFIER_VERSION = "m2c-rules-4"
 
 KNOWN_CLASSIFIER_VERSIONS = (
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
     CLASSIFIER_VERSION_V2,
+    CLASSIFIER_VERSION_V3,
     ACTIVE_CLASSIFIER_VERSION,
 )
 
@@ -643,6 +662,48 @@ _KEYWORD_PATTERNS_V2: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]]
     for clause_type, keywords in _KEYWORD_RULES_V2
 )
 
+# --- m2c-rules-4 keyword changes (docs/m3/35 §2) -----------------------
+# Derived from the FROZEN v2 rules by replacing whole type entries
+# only; the frozen, v1 and v2 tuples above are never edited. One
+# addition, attested on DEV (m3c DEV + R2 DEV, probe
+# ~/workspace/r1c-scratch/probe_attest.py):
+# - indemnity += "hold harmless" (phrase, weight 2 in the body):
+#   the operative phrase of the failing cover-promise clauses
+#   ("shall indemnify and hold harmless ... for any and all
+#   losses"). It occurs ONLY in indemnity-gold clauses on DEV
+#   (8 matched m3c clauses; 0 occurrences in any other gold label
+#   across m3c + R2 DEV, and 0 occurrences anywhere in the m2a–m2d
+#   / R1 / M3-B fixture manifests). It fixes the m3c c19 shape on
+#   keyword arithmetic alone (indemnity 3 vs confidentiality 1,
+#   or 0 after the §2 gate); the R2 c12 shape ("will indemnify",
+#   no "hold harmless") still needs the subject test / gate.
+# NOT added: "cover" (generic — insurance cover, "cover" as a verb
+# elsewhere; docs/m3/32 §4 ranks a heading keyword for it last and
+# does not recommend it); any "loss(es)" / "any and all losses"
+# keyword (too generic — liability_cap clauses talk about loss of
+# profits); "reimburse" / "defend" (ambiguous with payment / the
+# defence of a claim, not attested as indemnity-only on DEV);
+# re-weighting "indemnif" to 2 (docs/m3/32 §4 mechanism 6, ranked
+# last — the subject test achieves the same fix with the
+# operative-subject guard).
+_KEYWORD_RULES_V4: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    (
+        clause_type,
+        {
+            "indemnity": ("indemnif", "indemnity", "hold harmless"),
+        }.get(clause_type, keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V2
+)
+
+_KEYWORD_PATTERNS_V4: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V4
+)
+
 _HEADING_WEIGHT = 1
 _BODY_WORD_WEIGHT = 1
 _BODY_PHRASE_WEIGHT = 2
@@ -756,7 +817,7 @@ class SegmentedClause:
     end_char: int
     classification_confidence: str
     classifier_version: str = CLASSIFIER_VERSION
-    # Rival label, ``m2c-rules-2`` only (docs/m3/20 §4): the
+    # Rival label, ``m2c-rules-2`` and later (docs/m3/20 §4): the
     # runner-up type on a tie or close contest, or the keyword
     # winner a subject test overrode. In-memory only — there is no
     # ``secondary_candidate`` column on ``clauses``, so persisted
@@ -770,10 +831,10 @@ class SegmentedClause:
     # duplicate top-level number or a bare-number line): the region
     # was kept whole instead of split (docs/m2/01 §4).
     ambiguous: bool = False
-    # Per-clause uncertainty flags, ``m2c-rules-3`` only (docs/m3/28
-    # §5): the U1–U10 signals of the PDF-structure audit (docs/m3/25
-    # §6) that this clause exhibits, as short codes (``"U1"`` …
-    # ``"U10"``). In-memory only — there is no such column on
+    # Per-clause uncertainty flags, ``m2c-rules-3`` and later
+    # (docs/m3/28 §5): the U1–U10 signals of the PDF-structure audit
+    # (docs/m3/25 §6) that this clause exhibits, as short codes
+    # (``"U1"`` … ``"U10"``). In-memory only — there is no such column on
     # ``clauses``, so persisted rows carry no flags and the
     # workstream-D diagnostic recomputes the same signals from the
     # stored text (``segmentation_quality.diagnose``); the two
@@ -1223,8 +1284,9 @@ def _classify(
 # Each test names its evidence in its docstring; a test that does
 # not match changes nothing. The order is fixed and first-match
 # wins: force majeure first (a duty to tell about an event belongs
-# to the event's type, taxonomy §2.18), then renewal, notices, ip,
-# assignment-negation, carry-out, and the two payment contests.
+# to the event's type, taxonomy §2.18), then renewal, notices,
+# indemnity (m2c-rules-4 only), ip, assignment-negation, carry-out,
+# and the two payment contests.
 
 #: An event outside a party's control, named as such.
 _FM_EVENT_LIST_RE = re.compile(
@@ -1346,6 +1408,114 @@ _DATE_FRAGMENT_RE = re.compile(
 )
 
 
+# --- m2c-rules-4 subject-test patterns (docs/m3/35 §2) -----------------
+# A secrecy duty, for the confidentiality gate and for the
+# indemnity subject test's ordering guard. Attested on 50/50
+# confidentiality-gold DEV clauses across m3c (18/18), R2 (12/12),
+# m2c (3/3), m3b (7/7) and R1 (10/10) — probe
+# ~/workspace/r1c-scratch/probe_duty.py — and on 0 indemnity-gold
+# clauses BEFORE the indemnify verb in any of those corpora. The
+# "keep" window is 120 characters because the object list can be
+# long ("keep the ... price lists and customer lists confidential",
+# ~60 chars, docs/m3/32 §4 risk (f)) and can span a line break
+# (``[\\s\\S]`` crosses newlines; ``.`` does not). "shall not
+# apply" is deliberately NOT a duty verb: an exceptions sentence
+# ("This duty shall not apply to information that is already
+# public") states no secrecy duty, so it must not keep the
+# ``confidential`` stem's credit.
+_SECRECY_DUTY_RE = re.compile(
+    r"\bkeep\w*\b[\s\S]{0,120}\b(confidential|secret)\b"
+    r"|\b(must|shall|will|should)\s+not\s+(disclose|reveal|use|share|publish|divulge|communicate)\b"
+    r"|\bnot(\s+to)?\s+(disclose|reveal|use|share|publish|divulge)\b"
+    r"|\bnever\s+(disclose|reveal|share|publish)\b"
+    r"|\bduty of confid\w*\b"
+    r"|\b(safeguard|protect)\b[\s\S]{0,40}\b(confidential|confidentiality)\b"
+    r"|\btreat\b[\s\S]{0,40}\bas confidential\b"
+)
+#: An operative cover-promise: an indemnify / hold-harmless verb
+#: with a loss / claim / cost / liability object within 80
+#: characters. The 80-char window covers every attested form —
+#: "shall indemnify and hold harmless the Disclosing Party for any
+#: and all losses" is 54 chars verb-to-object — and crosses
+#: newlines. The noun forms ("indemnity", "indemnification") are
+#: deliberately NOT verbs here: the subject test needs the
+#: operative VERB (taxonomy §2.10), and the nouns are already
+#: keywords. "against" and "for" both occur as the preposition
+#: ("indemnify ... against any claim", "indemnify ... for all
+#: claims"), so no preposition is required. Every "indemnif"
+#: occurrence in every DEV corpus (m2b 3, m2c 3, m3b 15, R1 19,
+#: m3c 8, R2 8 — all indemnity-gold, zero other-label) is a verb
+#: of this shape.
+_INDEMNITY_VERB_RE = re.compile(
+    r"\b(indemnif(?:y|ies|ied|ying)|hold\w*\s+harmless)\b"
+    r"[\s\S]{0,80}?"
+    r"\b(loss\w*|claim\w*|cost\w*|expense\w*|liabilit\w*|damage\w*|fees?)\b"
+)
+#: A liability-cap statement, for the indemnity subject test's
+#: ordering guard: the cap blocks the test only when it comes
+#: BEFORE the cover-promise verb (the cap is then the clause's
+#: operative subject — taxonomy §4.1 worked overlap). A cap AFTER
+#: the verb is the indemnity carrying its own cap (taxonomy
+#: §2.10 inclusion) and does not block it.
+_INDEMNITY_CAP_GUARD_RE = re.compile(
+    r"\blimited to\b"
+    r"|\b(shall|will|must)\s+not\s+exceed\b"
+    r"|\baggregate liabilit\w*\b"
+    r"|\bliabilit\w*\b[\s\S]{0,20}\bcapped\b"
+    r"|\bmaximum\b[\s\S]{0,20}\bliabilit\w*\b"
+)
+
+
+def _apply_v4_confidentiality_gate(
+    scored: list[dict[str, Any]],
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    text: str,
+) -> None:
+    """m2c-rules-4 only: the bare ``confidential`` stem scores only
+    when the clause states a secrecy duty (``_SECRECY_DUTY_RE``).
+    A bare defined-term mention ("Confidential Material" as the
+    object of a loss, the subject of a definition, or a word in a
+    survival / warranties / notices clause) with no secrecy duty
+    scores nothing for confidentiality. The other confidentiality
+    keywords ("non-disclosure", "proprietary information",
+    "secret") keep their credit — they are themselves secrecy
+    language, not topic nouns. Mutates the ``confidentiality`` row
+    of ``scored`` in place; a no-op when a duty is present or when
+    the stem did not match."""
+    if _SECRECY_DUTY_RE.search(text):
+        return
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    for row, (_ptype, type_patterns), (_rtype, keywords) in zip(
+        scored, patterns, rules, strict=True
+    ):
+        if row["type"] != "confidentiality":
+            continue
+        if "confidential" not in row["matched"]:
+            return
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if keyword == "confidential":
+                continue
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        row["score"] = score
+        row["heading_hit"] = heading_hit
+        row["matched"] = matched
+        return
+
+
 def _score_types(
     heading: str | None,
     body: str,
@@ -1382,12 +1552,20 @@ def _score_types(
     return scored
 
 
-def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> str | None:
+def _subject_override(
+    text: str,
+    winner: str,
+    scored: list[dict[str, Any]],
+    indemnity_test: bool = False,
+) -> str | None:
     """The taxonomy operative-effect override for one clause, or
     None when no subject test fires. ``text`` is the full clause
     text, lower-cased. ``winner`` is the keyword winner; ``scored``
     is the ``_score_types`` output (used to check what a score was
-    built from). First match wins, in the fixed order below."""
+    built from). First match wins, in the fixed order below.
+    ``indemnity_test`` enables the m2c-rules-4 indemnity test
+    (docs/m3/35 §2); it is False for every older version, so the
+    frozen rule sets keep exactly their recorded behaviour."""
     matched_by_type = {row["type"]: set(row["matched"]) for row in scored}
 
     # 1. Force majeure: an event-list word TOGETHER WITH relief
@@ -1425,13 +1603,41 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and not _NOTICES_EXCLUSION_RE.search(text)
     ):
         return "notices"
-    # 4. IP: an ownership statement, where the rival's score is a
+    # 4. Indemnity (m2c-rules-4 only): an operative cover-promise —
+    # an indemnify / hold-harmless verb with a loss / claim / cost /
+    # liability object — is the clause's operative subject, and beats
+    # a topic word in the loss trigger ("Confidential Material",
+    # "failure to deliver", trade marks, personal data) however the
+    # keywords scored it: the R2 supply-01-c16 delivery tie (1-1)
+    # and the R2 franchise-01-c17 ip contest (indemnity 1 vs ip 2)
+    # are both decided here, as is every c19 (docs/m3/32 §2.2: the
+    # probe pattern fires on 8/8 indemnity and 0/455 other DEV
+    # clauses across both corpora). The verb must come BEFORE any
+    # secrecy-duty verb (a confidentiality clause whose first duty
+    # is secrecy and whose second sentence states a cover-promise
+    # stays confidentiality — taxonomy §4.1, one primary + rival)
+    # and BEFORE any cap statement (a cap-first clause is a cap,
+    # taxonomy §4.1 worked overlap; a cap AFTER the verb is the
+    # indemnity carrying its own cap, taxonomy §2.10). Placed after
+    # notices so a notice-method clause is not re-labelled, and
+    # before ip so an indemnity whose loss trigger names trade
+    # marks stays indemnity (taxonomy §2.11 exclusion).
+    if indemnity_test:
+        verb = _INDEMNITY_VERB_RE.search(text)
+        if verb is not None:
+            duty = _SECRECY_DUTY_RE.search(text)
+            cap = _INDEMNITY_CAP_GUARD_RE.search(text)
+            if (duty is None or verb.start() < duty.start()) and (
+                cap is None or verb.start() < cap.start()
+            ):
+                return "indemnity"
+    # 5. IP: an ownership statement, where the rival's score is a
     # topic word, not an operative duty (no "must deliver"). Same
     # winner guard as notices: the test rescues delivery / other /
     # termination winners, it does not re-label a clause whose
     # subject is already another type. And an ownership statement
     # in a change-of-control context ("ownership of the Distributor
-    # changes") is assignment, not IP — test 5 decides those.
+    # changes") is assignment, not IP — test 6 decides those.
     if (
         winner in ("delivery", "other", "termination")
         and _IP_OWNERSHIP_RE.search(text)
@@ -1439,7 +1645,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and not _CHANGE_OF_CONTROL_RE.search(text)
     ):
         return "ip"
-    # 5. Assignment: a change-of-control clause. Either it
+    # 6. Assignment: a change-of-control clause. Either it
     # expressly denies the exit right ("no right to end this
     # agreement", R1 DEV service-01 c15 / distribution-01 c26) or
     # the ending right is CONDITIONED on the ownership change
@@ -1454,7 +1660,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and (_ASSIGNMENT_NO_EXIT_RE.search(text) or _TERMINATION_OPERATIVE_RE.search(text))
     ):
         return "assignment"
-    # 6. Termination via carry-out: delivery's whole score is the
+    # 7. Termination via carry-out: delivery's whole score is the
     # "carry out" phrase, its object is a duty, and an operative
     # ending right is present ("fails to carry out an important
     # duty … right to terminate").
@@ -1465,7 +1671,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and _TERMINATION_OPERATIVE_RE.search(text)
     ):
         return "termination"
-    # 7. Delivery vs payment: the keyword winner is payment, but
+    # 8. Delivery vs payment: the keyword winner is payment, but
     # payment has no operative pattern (price / "payable" mention
     # only) while delivery does ("must deliver … to … by the
     # dates" — taxonomy §2.6 exclusion).
@@ -1475,7 +1681,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and _DELIVERY_OPERATIVE_RE.search(text)
     ):
         return "delivery"
-    # 8. Termination vs payment: the keyword winner is payment,
+    # 9. Termination vs payment: the keyword winner is payment,
     # but an operative ending right is present and payment has no
     # operative pattern — the ending right is the subject and the
     # payment words are the ground or the consequence. The ground
@@ -1502,7 +1708,8 @@ def _classify_v2(
     ),
 ) -> tuple[str, int, str | None, bool]:
     """(clause_type, keyword_winner_score, rival, overridden) under
-    ``m2c-rules-2``.
+    ``m2c-rules-2`` — and under ``m2c-rules-4`` when called with
+    ``_KEYWORD_PATTERNS_V4`` (docs/m3/35 §2).
 
     Heading-once scoring (Task 3a): the body region is
     ``operative_text`` — the full text minus a genuine title
@@ -1521,16 +1728,30 @@ def _classify_v2(
     keyword matched); an override can therefore return a label
     with score 0, which the caller must not overwrite with label
     inheritance.
+
+    ``m2c-rules-4`` only: after keyword scoring, the
+    secrecy-duty gate (``_apply_v4_confidentiality_gate``) removes
+    the bare ``confidential`` stem's credit when the clause states
+    no secrecy duty, and the indemnity subject test
+    (``_subject_override`` with ``indemnity_test=True``) may
+    override the keyword winner. Both are gated on the v4
+    patterns object, so every older version keeps exactly its
+    recorded behaviour.
     """
     body = operative_text(content, heading)
+    text = content.lower()
     rules = (
-        _KEYWORD_RULES_V2
+        _KEYWORD_RULES_V4
+        if patterns is _KEYWORD_PATTERNS_V4
+        else _KEYWORD_RULES_V2
         if patterns is _KEYWORD_PATTERNS_V2
         else _KEYWORD_RULES_V1
         if patterns is _KEYWORD_PATTERNS_V1
         else _KEYWORD_RULES
     )
     scored = _score_types(heading, body, patterns, rules)
+    if patterns is _KEYWORD_PATTERNS_V4:
+        _apply_v4_confidentiality_gate(scored, heading, body, patterns, rules, text)
     best_index = 0
     best_key: tuple[int, int, int] = (0, 0, 0)
     for index, row in enumerate(scored):
@@ -1540,8 +1761,9 @@ def _classify_v2(
             best_index = index
     winner = scored[best_index]["type"]
     winner_score = scored[best_index]["score"]
-    text = content.lower()
-    override = _subject_override(text, winner, scored)
+    override = _subject_override(
+        text, winner, scored, indemnity_test=(patterns is _KEYWORD_PATTERNS_V4)
+    )
     if override is not None and override != winner:
         return override, winner_score, winner, True
     label = override if override is not None else winner
@@ -2111,29 +2333,43 @@ def segment_document(
     with no argument and keeps measuring the frozen baseline),
     ``"m2c-rules-1"`` (preserved — historical evaluations re-run
     under it by name), ``"m2c-rules-2"`` (preserved — historical
-    evaluations re-run under it by name), or ``"m2c-rules-3"``
-    (``ACTIVE_CLASSIFIER_VERSION``; the production service passes
-    it explicitly). Any other value raises ValueError. The frozen
-    rule set is never edited: all m2c-rules-1 behaviour is branched
-    on ``new_rules``, all m2c-rules-2 behaviour on
-    ``new_rules_v2``, all m2c-rules-3 behaviour on
-    ``new_rules_v3``.
+    evaluations re-run under it by name), ``"m2c-rules-3"``
+    (preserved — historical evaluations re-run under it by name),
+    or ``"m2c-rules-4"`` (``ACTIVE_CLASSIFIER_VERSION``; the
+    production service passes it explicitly). Any other value
+    raises ValueError. The frozen rule set is never edited: all
+    m2c-rules-1 behaviour is branched on ``new_rules``, all
+    m2c-rules-2 behaviour on ``new_rules_v2``, all m2c-rules-3
+    behaviour on ``new_rules_v3``, all m2c-rules-4 behaviour on
+    ``new_rules_v4``.
     """
     if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
         raise ValueError(f"unknown classifier version: {classifier_version!r}")
     # v1 features (lettered headings, title-case headings,
     # section-body clauses, parent-first inheritance) are shared by
-    # v1, v2 and v3; v2 adds its own behaviour on top, and v3 adds
-    # the page-boundary guard + uncertainty flags on top of v2.
-    # The frozen path (neither flag) is untouched.
+    # v1, v2, v3 and v4; v2 adds its own behaviour on top, v3 adds
+    # the page-boundary guard + uncertainty flags on top of v2, and
+    # v4 adds the classification mechanisms (docs/m3/35 §2) on top
+    # of v3. The frozen path (neither flag) is untouched.
     new_rules = classifier_version in (
         CLASSIFIER_VERSION_V1,
         CLASSIFIER_VERSION_V2,
+        CLASSIFIER_VERSION_V3,
         ACTIVE_CLASSIFIER_VERSION,
     )
-    new_rules_v2 = classifier_version in (CLASSIFIER_VERSION_V2, ACTIVE_CLASSIFIER_VERSION)
-    new_rules_v3 = classifier_version == ACTIVE_CLASSIFIER_VERSION
-    if new_rules_v2:
+    new_rules_v2 = classifier_version in (
+        CLASSIFIER_VERSION_V2,
+        CLASSIFIER_VERSION_V3,
+        ACTIVE_CLASSIFIER_VERSION,
+    )
+    new_rules_v3 = classifier_version in (
+        CLASSIFIER_VERSION_V3,
+        ACTIVE_CLASSIFIER_VERSION,
+    )
+    new_rules_v4 = classifier_version == ACTIVE_CLASSIFIER_VERSION
+    if new_rules_v4:
+        patterns = _KEYWORD_PATTERNS_V4
+    elif new_rules_v2:
         patterns = _KEYWORD_PATTERNS_V2
     elif new_rules:
         patterns = _KEYWORD_PATTERNS_V1
