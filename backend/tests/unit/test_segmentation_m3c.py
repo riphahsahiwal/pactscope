@@ -139,19 +139,26 @@ LAYOUT_DOC = [
 
 
 def test_m3c_version_registered():
-    """v3 is the active version; v1, v2 and the frozen default stay
+    """v4 is the active version; v3, v1, v2 and the frozen default stay
     runnable and selectable; an unknown version still raises."""
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-3"
+    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-4"
     assert KNOWN_CLASSIFIER_VERSIONS == (
         "m2a-rules-2",
         "m2c-rules-1",
         "m2c-rules-2",
         "m2c-rules-3",
+        "m2c-rules-4",
     )
     assert CLASSIFIER_VERSION == "m2a-rules-2"
     assert CLASSIFIER_VERSION_V1 == "m2c-rules-1"
     sample = "1. Payment\nThe Buyer must pay the fee."
-    for version in ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2", "m2c-rules-3"):
+    for version in (
+        "m2a-rules-2",
+        "m2c-rules-1",
+        "m2c-rules-2",
+        "m2c-rules-3",
+        "m2c-rules-4",
+    ):
         assert segment_document(_pages(sample), classifier_version=version)
     with pytest.raises(ValueError, match="unknown classifier version"):
         segment_document(_pages(sample), classifier_version="m2c-rules-9")
@@ -159,19 +166,20 @@ def test_m3c_version_registered():
 
 def test_m3c_segmenter_rules_are_v2_rules():
     """On stored text with no blank lines (the old corpora's shape)
-    v3 emits exactly v2's clauses: same spans, labels, confidence,
+    v4 emits exactly v2's clauses: same spans, labels, confidence,
     numbers and headings — only ``classifier_version`` (and the new
-    uncertainty flags) differ. The v3 delta lives in extraction and
-    in the page-boundary guard, not in the rules."""
+    uncertainty flags) differ. The v4 delta lives in classification
+    (docs/m3/35), not in the rules that split this text; the v3
+    extraction/page-boundary delta is unchanged."""
     text = (
         "1. Payment\nThe Buyer must pay the annual fee within 30 days of invoice. "
         "The Buyer must pay interest on any late payment.\n"
         "2. Term\nThis agreement starts on 1 January 2031 and continues for 24 months."
     )
     v2 = _all(text, V2)
-    v3 = _all(text, NEW)
-    assert len(v2) == len(v3) == 2
-    for a, b in zip(v2, v3, strict=True):
+    v4 = _all(text, NEW)
+    assert len(v2) == len(v4) == 2
+    for a, b in zip(v2, v4, strict=True):
         assert (
             a.start_char,
             a.end_char,
@@ -188,7 +196,7 @@ def test_m3c_segmenter_rules_are_v2_rules():
             b.classification_confidence,
         )
         assert a.classifier_version == "m2c-rules-2"
-        assert b.classifier_version == "m2c-rules-3"
+        assert b.classifier_version == "m2c-rules-4"
     assert all(c.uncertainty_flags == () for c in v2)
 
 
@@ -202,7 +210,7 @@ def test_layout_pdf_unnumbered_sections_split_per_paragraph():
     """The frozen failure's SHAPE, fresh wording: a PDF with
     unnumbered ALL-CAPS headings and two operative paragraphs under
     each section. Under v2 the segmenter emits one clause per
-    section (2); under v3, with layout paragraph breaks in the
+    section (2); under v4, with layout paragraph breaks in the
     extracted text, it emits one clause per paragraph (4) — the same
     count the DOCX paragraph split already achieves on the same
     shape. Spans are exact and validate."""
@@ -211,27 +219,27 @@ def test_layout_pdf_unnumbered_sections_split_per_paragraph():
     assert doc.pages[0].text.count("\n\n") == 6
     v2 = segment_document(doc.pages, classifier_version=V2)
     assert len(v2) == 4, [(c.clause_number, c.clause_type) for c in v2]
-    v3 = segment_document(doc.pages, classifier_version=NEW)
-    assert len(v3) == 4, [(c.clause_number, c.clause_type) for c in v3]
-    assert [c.clause_type for c in v3] == [
+    v4 = segment_document(doc.pages, classifier_version=NEW)
+    assert len(v4) == 4, [(c.clause_number, c.clause_type) for c in v4]
+    assert [c.clause_type for c in v4] == [
         "confidentiality",
         "confidentiality",
         "payment",
         "payment",
     ]
-    assert v3[0].heading == "CONFIDENTIALITY"
-    assert v3[2].heading == "PAYMENT"
-    assert all(c.clause_number is None for c in v3)
-    assert all(c.classifier_version == "m2c-rules-3" for c in v3)
+    assert v4[0].heading == "CONFIDENTIALITY"
+    assert v4[2].heading == "PAYMENT"
+    assert all(c.clause_number is None for c in v4)
+    assert all(c.classifier_version == "m2c-rules-4" for c in v4)
     # Each clause holds at most its heading's own after-spacing
     # blank line (the first clause of each section); no clause
     # spans a paragraph break. Spans reconstruct.
     joined = join_pages(doc.pages)
-    validate_spans(v3, joined.text)
-    assert [c.text_content.count("\n\n") for c in v3] == [1, 0, 1, 0]
-    assert v3[0].text_content.startswith("CONFIDENTIALITY")
-    assert v3[1].text_content.startswith("The Supplier must keep the delivery schedule")
-    assert v3[3].text_content.startswith("If the Buyer is late in paying")
+    validate_spans(v4, joined.text)
+    assert [c.text_content.count("\n\n") for c in v4] == [1, 0, 1, 0]
+    assert v4[0].text_content.startswith("CONFIDENTIALITY")
+    assert v4[1].text_content.startswith("The Supplier must keep the delivery schedule")
+    assert v4[3].text_content.startswith("If the Buyer is late in paying")
 
 
 def test_layout_pdf_wrapped_lines_do_not_split():

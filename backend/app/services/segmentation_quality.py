@@ -69,14 +69,19 @@ MIN_CLAUSES_FOR_MEDIAN = 4
 #: Classifier versions whose segmenter applies the same-label
 #: guard in the paragraph expansion, so U10 can be assessed. The
 #: guard exists in ``m2c-rules-2`` and ``m2c-rules-3`` (v3 keeps the
-#: v2 rules unchanged); older versions have no guard to decline.
-SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2", "m2c-rules-3")
+#: v2 rules unchanged); v4 keeps the v3 paragraph-expansion rules
+#: unchanged (classification-only delta; boundaries proven
+#: identical v3 vs v4, docs/m3/35 §9). Older versions have no guard
+#: to decline.
+SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2", "m2c-rules-3", "m2c-rules-4")
 
-#: The classifier version whose segmenter computes per-clause
+#: Classifier versions whose segmenter computes per-clause
 #: uncertainty flags (``SegmentedClause.uncertainty_flags``,
-#: docs/m3/28 §5). Only for this version are supplied flags
+#: docs/m3/28 §5). Only for these versions are supplied flags
 #: authoritative in :func:`diagnose`; older versions carry no flags.
-FLAG_VERSION = "m2c-rules-3"
+#: v4 computes flags identically to v3 (classification-only delta;
+#: U10 proven identical v3 vs v4, docs/m3/35 §9).
+FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4")
 
 #: Evidence lists are capped per signal so one pathological document
 #: cannot blow up the response; the cap is deterministic (first N in
@@ -834,16 +839,16 @@ def diagnose(
         )
         findings["U10"].detail = "The same-label guard does not exist in this classifier version."
 
-    # --- Segmenter flags override (m2c-rules-3 only) ------------------
+    # --- Segmenter flags override (m2c-rules-3 and m2c-rules-4) ----
     # When a clause carries supplied uncertainty flags from a
-    # ``m2c-rules-3`` segmentation, the flags are authoritative for
+    # ``m2c-rules-3`` or ``m2c-rules-4`` segmentation, the flags are authoritative for
     # the per-clause signals and override the recomputation clause
     # by clause (docs/m3/28 §5). U4 is document-level and is always
     # recomputed. Clauses with no supplied flags (``None`` — the
     # endpoint case, where no flags are persisted) keep their
     # recomputed membership. If the override changes a signal's
     # count, the signal records that the flags took precedence.
-    if classifier_version == FLAG_VERSION:
+    if classifier_version in FLAG_VERSIONS:
         per_clause_signals = ("U1", "U2", "U3", "U5", "U6", "U7", "U8", "U9", "U10")
         for signal in per_clause_signals:
             finding = findings[signal]
@@ -890,7 +895,7 @@ def diagnose(
                                 (c.start_char for c in clauses if c.ordinal == ordinal),
                                 None,
                             ),
-                            detail=f"Flagged by the segmenter ({FLAG_VERSION})",
+                            detail=f"Flagged by the segmenter ({classifier_version})",
                         ),
                     )
                     for ordinal in sorted(overridden)
@@ -898,7 +903,7 @@ def diagnose(
             )
             if changed:
                 finding.note = (
-                    f"Per-clause segmenter flags ({FLAG_VERSION}) take precedence "
+                    f"Per-clause segmenter flags ({classifier_version}) take precedence "
                     "over recomputation for this signal."
                 )
 
