@@ -297,21 +297,25 @@ class ClauseInput:
     offered to workstream C (docs/m3/29 §5): if a future segmenter
     version exposes per-clause uncertainty flags, the endpoint
     passes them through here and the diagnostic uses them; today
-    no persisted row carries them (``SegmentedClause.ambiguous``
-    and ``.secondary_candidate`` are in-memory only), so they
-    default to absent and U6 is recomputed from the text instead.
+    ``SegmentedClause.ambiguous`` is in-memory only, while
+    ``secondary_candidate`` has been persisted since migration 010
+    (M3-C-R1, docs/m3/34) — but the endpoint does not pass the
+    persisted rival through yet, so it defaults to absent here and
+    U6 is recomputed from the text instead. Wiring the persisted
+    rival through is a follow-up (docs/m3/34 §7).
 
     ``uncertainty_flags`` is the interface workstream C actually
     landed (docs/m3/28 §5): ``SegmentedClause.uncertainty_flags``,
-    the U1–U10 codes a ``m2c-rules-3`` segmentation computed for
-    this clause, in-memory only — there is no such column on
-    ``clauses``, so the endpoint passes ``None`` (absent) and the
-    diagnostic recomputes. ``None`` means "not supplied"; a tuple
-    (possibly empty) means "supplied by the segmenter". When
-    supplied for a ``m2c-rules-3`` segmentation, the flags are
-    authoritative for the per-clause signals (U1, U2, U3, U5, U6,
-    U7, U8, U9, U10) and override the recomputation clause by
-    clause; U4 is document-level and is always recomputed (C
+    the U1–U10 codes a ``m2c-rules-3`` or ``m2c-rules-4``
+    segmentation computed for this clause, in-memory only — there
+    is no such column on ``clauses``, so the endpoint passes
+    ``None`` (absent) and the diagnostic recomputes. ``None`` means
+    "not supplied"; a tuple (possibly empty) means "supplied by the
+    segmenter". When supplied for a ``m2c-rules-3`` or
+    ``m2c-rules-4`` segmentation, the flags are authoritative for
+    the per-clause signals (U1, U2, U3, U5, U6, U7, U8, U9, U10)
+    and override the recomputation clause by clause; U4 is
+    document-level and is always recomputed (C
     exposes it separately as ``unrecognised_heading_lines``).
     Supplied flags for any other classifier version are ignored —
     older versions compute no flags, so a tuple there can only be

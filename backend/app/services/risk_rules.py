@@ -134,10 +134,7 @@ CATEGORIES = (
 
 SEVERITIES = ("critical", "high", "medium", "low", "informational", "unrated")
 
-#: Primary clause type each category reads (design §1.1). Used by
-#: the X-03 rival check: a medium-confidence clause whose
-#: ``secondary_candidate`` is another category's primary type is
-#: contested between two rule families.
+#: Primary clause type each category reads (design §1.1).
 PRIMARY_TYPE_BY_CATEGORY = {
     "liability_cap": "liability_cap",
     "indemnity_scope": "indemnity",
@@ -986,9 +983,20 @@ def _abstain(rule_id: str, category: str, clause: Any | None, reason: str) -> Ru
 # readable. Priority order follows design §5.1 (A-01 first).
 # ---------------------------------------------------------------------------
 
-#: Clause types that are the primary type of some risk rule
-#: family — used by the X-03 rival check.
-_RIVAL_PRIMARY_TYPES = frozenset(PRIMARY_TYPE_BY_CATEGORY.values())
+#: Clause types whose appearance as a rival makes the label
+#: contested for X-03 (M3-C-R1, docs/m3/36): the indemnity /
+#: confidentiality / liability-cap triangle. A medium-confidence
+#: clause whose ``secondary_candidate`` names one of these three is
+#: treated as uncertain for label-dependent findings — whichever
+#: family the clause itself belongs to. A rival naming any other
+#: label (``notices``, ``term``, ``payment``, ``delivery``, ``ip``,
+#: ...) is a routine runner-up, not a contested triangle label:
+#: on DEV it is always carried by a correctly labelled clause, and
+#: the old any-primary-type trigger suppressed 38 genuine findings
+#: across the three DEV corpora while preventing no false positive
+#: on them. The rival is the classifier's statement that the clause
+#: might be one of these three; the check trusts exactly that.
+_X03_CONTESTED_RIVALS = frozenset({"indemnity", "confidentiality", "liability_cap"})
 
 
 def _exclusion_reason(clause: Any, ctx: _Ctx, own_category: str) -> str | None:
@@ -1009,7 +1017,7 @@ def _exclusion_reason(clause: Any, ctx: _Ctx, own_category: str) -> str | None:
         return "A-01/X-02"
     if confidence == "medium":
         rival = getattr(clause, "secondary_candidate", None)
-        if rival in _RIVAL_PRIMARY_TYPES and rival != PRIMARY_TYPE_BY_CATEGORY.get(own_category):
+        if rival in _X03_CONTESTED_RIVALS and rival != clause.clause_type:
             return "A-01/X-03"
     # X-07: a parent clause whose text still carries sub-clause
     # listing markers — the operative content lives in the

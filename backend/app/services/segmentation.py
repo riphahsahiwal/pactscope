@@ -819,10 +819,11 @@ class SegmentedClause:
     classifier_version: str = CLASSIFIER_VERSION
     # Rival label, ``m2c-rules-2`` and later (docs/m3/20 §4): the
     # runner-up type on a tie or close contest, or the keyword
-    # winner a subject test overrode. In-memory only — there is no
-    # ``secondary_candidate`` column on ``clauses``, so persisted
-    # rows always carry None here and the engine's X-03 check still
-    # cannot fire on them. ``None`` for every older version.
+    # winner a subject test overrode. Persisted on ``clauses``
+    # since migration 010 (M3-C-R1, docs/m3/34), bound to the
+    # row's ``classifier_version``; the engine's X-03 check reads
+    # the persisted rival (docs/m3/36). ``None`` for every older
+    # version.
     secondary_candidate: str | None = None
     # Ordinal of the parent clause, or None for a top-level clause.
     # Resolved to ``parent_clause_id`` at persist time.

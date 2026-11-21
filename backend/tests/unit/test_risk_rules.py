@@ -1119,8 +1119,10 @@ def test_x03_medium_with_rival_abstains_and_medium_without_rival_fires() -> None
 
 
 def test_x03_medium_with_non_rival_secondary_fires() -> None:
-    # A secondary_candidate that is not another rule's primary
-    # type is readable (design §3.3).
+    # A secondary_candidate naming a label outside the contested
+    # triangle (indemnity / confidentiality / liability_cap,
+    # M3-C-R1, docs/m3/36) is readable: the rival is a routine
+    # runner-up, not a contested triangle label.
     clause = _clause(
         "liability_cap",
         "The Supplier's liability under this agreement is limited.",

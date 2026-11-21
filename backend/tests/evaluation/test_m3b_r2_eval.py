@@ -1318,13 +1318,15 @@ def test_m3b_r2_abstention_scenarios() -> None:
         [c for c in res.candidates if c.rule_id == "m3b-liability_cap-03"], ind_uuid
     ), "LC-03 still fired with a low-confidence second clause"
     # X-06/X-03: second clause medium confidence + rival secondary
-    # (payment != liability_cap, the LC-03 category's primary type).
+    # naming a contested triangle label (liability_cap; M3-C-R1
+    # redefined X-03 to the indemnity/confidentiality/liability-cap
+    # triangle, docs/m3/36 — a non-triangle rival no longer excludes).
     res = _run(
         _with_clause(
             lc_clauses,
             ind_idx,
             classification_confidence="medium",
-            secondary_candidate="payment",
+            secondary_candidate="liability_cap",
         ),
         lc_pages,
     )

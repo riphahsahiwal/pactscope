@@ -1639,9 +1639,7 @@ def _evaluate_segmentation_split(split: str) -> dict:
     # classifier's runner-up was right). The targeted defect shows
     # here as a high indemnity→confidentiality confusion cell with
     # the rival (indemnity) correct.
-    rival_available = sum(
-        1 for _e, p in matched_pairs if p.get("secondary_candidate")
-    )
+    rival_available = sum(1 for _e, p in matched_pairs if p.get("secondary_candidate"))
     rival_correct = sum(
         1
         for e, p in matched_pairs
@@ -2096,13 +2094,15 @@ def test_m3c_r1_abstention_scenarios() -> None:
         [c for c in res.candidates if c.rule_id == "m3b-liability_cap-03"], ind_uuid
     ), "LC-03 still fired with a low-confidence second clause"
     # X-06/X-03: second clause medium confidence + rival secondary
-    # (payment != liability_cap, the LC-03 category's primary type).
+    # naming a contested triangle label (liability_cap; M3-C-R1
+    # redefined X-03 to the indemnity/confidentiality/liability-cap
+    # triangle, docs/m3/36 — a non-triangle rival no longer excludes).
     res = _run(
         _with_clause(
             lc_clauses,
             ind_idx,
             classification_confidence="medium",
-            secondary_candidate="payment",
+            secondary_candidate="liability_cap",
         ),
         lc_pages,
     )
@@ -2134,7 +2134,10 @@ def test_m3c_r1_abstention_scenarios() -> None:
     assert not _cites(
         [c for c in d6_res.candidates if c.category == "payment_terms"],
         d6_target.id,
-    ), "distribution-01 'in due course' clause cited by a payment_terms candidate (expected: A-02 abstention)"
+    ), (
+        "distribution-01 'in due course' clause cited by a payment_terms "
+        "candidate (expected: A-02 abstention)"
+    )
     for rule_id in (
         "m3b-payment_terms-01",
         "m3b-payment_terms-02",
@@ -2165,9 +2168,9 @@ def test_no_m2_or_m3b_corpora_used() -> None:
     )
     # Every fixture is an m3c-r1 file: no m3b-eval-1 (spent),
     # m3b-r1-eval-1, m3b-r2-eval-1 or m3c-eval-1 (spent) material.
-    assert all(
-        name == "manifest.json" or name.startswith("m3c-r1-") for name in fixture_names
-    ), fixture_names
+    assert all(name == "manifest.json" or name.startswith("m3c-r1-") for name in fixture_names), (
+        fixture_names
+    )
 
 
 # ---------------------------------------------------------------------------

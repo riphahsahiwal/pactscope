@@ -131,7 +131,6 @@ from app.services.evidence import (
 )
 from app.services.risk_rules import (
     KNOWN_CLASSIFIER_VERSIONS,
-    PRIMARY_TYPE_BY_CATEGORY,
     RUBRIC_VERSION,
     RULE_SET_VERSION,
     TAXONOMY_VERSION,
@@ -153,9 +152,12 @@ _LOCK_TIMEOUT = "30s"
 #: Clause confidences the findings table accepts (migration 009).
 _KNOWN_CONFIDENCES = ("high", "medium", "low")
 
-#: Primary clause types that are the primary type of some risk
-#: rule family — the X-03 rival check (mirrors the engine).
-_RIVAL_PRIMARY_TYPES = frozenset(PRIMARY_TYPE_BY_CATEGORY.values())
+#: Clause types whose appearance as a rival makes the label
+#: contested for X-03 (M3-C-R1, docs/m3/36) — the indemnity /
+#: confidentiality / liability-cap triangle. Mirrors the engine's
+#: ``_X03_CONTESTED_RIVALS`` exactly; the gate and the engine must
+#: stay in agreement on every code.
+_X03_CONTESTED_RIVALS = frozenset({"indemnity", "confidentiality", "liability_cap"})
 
 #: Sub-clause listing markers, as the engine's X-07 check reads them.
 _LISTING_MARKER_RE = re.compile(r"\(\s*[a-z]\s*\)")
@@ -329,13 +331,12 @@ def _exclusion_reason(
     - X-01: ``clause_type`` is ``other`` (or missing).
     - X-02: ``classification_confidence`` is ``low``.
     - X-03: ``medium`` confidence with a rival
-      ``secondary_candidate`` that is another rule family's
-      primary type. NOTE: ``secondary_candidate`` is not a
-      stored column on ``clauses`` — the engine reads it with
-      ``getattr`` and it is always None for persisted rows, so
-      X-03 cannot fire on a persisted row here either. The
-      check is kept so the gate and the engine stay in
-      agreement if the column ever exists.
+      ``secondary_candidate`` naming one of the contested triangle
+      labels (indemnity / confidentiality / liability_cap,
+      M3-C-R1, docs/m3/36). The rival is read from the persisted
+      ``clauses.secondary_candidate`` column (migration 010),
+      bound to the row's ``classifier_version``. A rival naming
+      any other label is a routine runner-up and does not exclude.
     - X-04: subsumed by X-01/X-02 (the segmenter marks an
       ambiguous region as one ``other``/low clause).
     - X-05: NOT an exclusion here — a row failing its own span
@@ -360,7 +361,7 @@ def _exclusion_reason(
         return "A-01/X-02"
     if confidence == "medium":
         rival = getattr(clause, "secondary_candidate", None)
-        if rival in _RIVAL_PRIMARY_TYPES and rival != PRIMARY_TYPE_BY_CATEGORY.get(category):
+        if rival in _X03_CONTESTED_RIVALS and rival != clause.clause_type:
             return "A-01/X-03"
     if clause.id in children_ids and re.search(_LISTING_MARKER_RE, clause.text_content or ""):
         return "A-01/X-07"
