@@ -25,7 +25,7 @@ Coverage (docs/m3/30 §4):
 - R1 / R2 DEV full-document baselines under v3 (real extraction
   + segmentation): R1 132/132, R2 197/204 — identical to v2.
 - Version provenance: clauses segmented under the active version carry the active classifier
-  version (``m2c-rules-5``); explicitly-versioned ``m2c-rules-3`` runs still carry ``m2c-rules-3``;
+  version (``m2c-rules-6``); explicitly-versioned ``m2c-rules-3`` runs still carry ``m2c-rules-3``;
   the risk engine
   rejects unregistered versions fail-closed (P-02); a finding
   produced under v2 keeps its v2 version and is not rewritten by
@@ -82,6 +82,7 @@ V2 = "m2c-rules-2"
 V3 = "m2c-rules-3"
 V4 = "m2c-rules-4"
 V5 = "m2c-rules-5"
+V6 = "m2c-rules-6"
 
 # Fixed fixture set for the determinism / span checks (DEV only;
 # ``encrypted.pdf`` is excluded — it is non-deterministic by
@@ -122,7 +123,7 @@ def test_pipeline_version_is_m3c_extraction_1():
     (layout-aware blank-line insertion), so the version records the
     new pipeline instead of claiming the M1 pipeline."""
     assert PIPELINE_VERSION == NEW_PIPELINE_VERSION
-    assert ACTIVE_CLASSIFIER_VERSION == V5
+    assert ACTIVE_CLASSIFIER_VERSION == V6
     assert V3 in KNOWN_CLASSIFIER_VERSIONS
     assert V3 in RISK_KNOWN_VERSIONS
 
@@ -336,7 +337,7 @@ def test_r1_r2_dev_baselines_unchanged_under_v3():
 
 
 def test_active_clauses_carry_active_and_frozen_versions_stay_selectable():
-    """Clauses segmented under the active version carry ``m2c-rules-5``; the frozen versions
+    """Clauses segmented under the active version carry ``m2c-rules-6``; the frozen versions
     (including ``m2c-rules-3``) remain runnable and selectable and stamp their own version (no
     silent rewrite).
     The ``segment_document`` default stays the frozen
@@ -358,7 +359,7 @@ def test_active_clauses_carry_active_and_frozen_versions_stay_selectable():
         clauses = segment_document(pages, classifier_version=version)
         assert clauses, f"no clauses under {version}"
         assert all(c.classifier_version == version for c in clauses), version
-    assert clause_service.ACTIVE_CLASSIFIER_VERSION == V5
+    assert clause_service.ACTIVE_CLASSIFIER_VERSION == V6
 
 
 def test_risk_engine_rejects_unregistered_version_fail_closed():
@@ -444,8 +445,8 @@ def test_v2_findings_keep_version_after_v3_resegmentation(seeded_db, monkeypatch
         db.close()
 
 
-def test_byte_identical_resegmentation_under_v5_stales_findings(seeded_db):
-    """Under v5, a byte-identical re-segmentation (same pages, same
+def test_byte_identical_resegmentation_under_v6_stales_findings(seeded_db):
+    """Under v6, a byte-identical re-segmentation (same pages, same
     classifier version) still stales every previously-proposed
     finding in the same transaction; clause content stays
     idempotent (fresh ids only); no silent reattachment — a new
@@ -466,14 +467,14 @@ def test_byte_identical_resegmentation_under_v5_stales_findings(seeded_db):
     try:
         first = _segment_a(db)
         assert len(first) == 6
-        assert all(c.classifier_version == V5 for c in first)
+        assert all(c.classifier_version == V6 for c in first)
         _, finding_ids, span_ids = _create_findings(db)
         content_before = _clause_content(db)
         ids_before = {c.id for c in first}
 
         _, second = clause_service.segment_version(db, _user_a(), VERSION_A_ID)
         assert len(second) == 6
-        assert all(c.classifier_version == V5 for c in second)
+        assert all(c.classifier_version == V6 for c in second)
         assert _clause_content(db) == content_before
         assert {c.id for c in second}.isdisjoint(ids_before)
 

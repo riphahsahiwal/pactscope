@@ -16,7 +16,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  * Grounded expectations (verified live 2026-11-20 via the API):
  * gold-nda.pdf segments to 15 clauses with classifier
  * `m2c-rules-1` (M3-C-R2: the active classifier is now
- * `m2c-rules-5`, and the expects below assert it); analyzing
+ * `m2c-rules-6`, and the expects below assert it); analyzing
  * it returns a completed run with 11
  * candidates (all `confidentiality_survival`, medium/low), 15
  * abstentions, 0 rejected verification. Re-analysis returns the
@@ -133,7 +133,7 @@ async function segmentDocument(page: Page) {
   const action = segmentSection(page);
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-6/),
   ).toBeVisible({ timeout: 15_000 });
 }
 
@@ -253,7 +253,7 @@ test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics
     section.getByText(/Candidates: 11 · Abstentions: 15 · Rejected verification: 0/),
   ).toBeVisible();
   await expect(
-    section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-5 · Purpose evaluation/),
+    section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-6 · Purpose evaluation/),
   ).toBeVisible();
   // Full disclaimer behind the toggle, marked PROVISIONAL, verbatim.
   await section
@@ -331,7 +331,7 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Replace clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-6/),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     section.getByText(

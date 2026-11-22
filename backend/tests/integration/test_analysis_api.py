@@ -69,7 +69,7 @@ def test_analyze_happy_path(api_client, token_a, seeded_db):
     body = response.json()
     assert body["status"] == "completed"
     assert body["rule_version"] == "m3b-rules-3"  # M3-B-R2 rule fixes
-    assert body["classifier_version"] == "m2c-rules-5"  # M3-C-R2 classifier fixes
+    assert body["classifier_version"] == "m2c-rules-6"  # M3-C-R3 classifier fixes
     assert body["taxonomy_version"] == "0.2"
     assert body["rubric_version"] == "0.1"
     assert body["verifier_version"] == "evidence-verifier-1"
@@ -284,7 +284,7 @@ def test_get_finding_happy_and_cross_tenant(api_client, token_a, token_b, seeded
     assert body["candidate_status"] == "proposed"
     assert body["invalidation_reason"] is None
     assert body["source_method"] == "rule"
-    assert body["classifier_version"] == "m2c-rules-5"  # M3-C-R2 classifier fixes
+    assert body["classifier_version"] == "m2c-rules-6"  # M3-C-R3 classifier fixes
     assert body["document_version_id"] == str(VERSION_A_ID)
     assert len(body["evidence"]) == 3
     assert all(span["verification_status"] == "verified" for span in body["evidence"])

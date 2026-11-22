@@ -79,14 +79,14 @@ zero-invariants remain zero.
 VERSION SELECTION (parameterized, never hard-coded): the classifier
 version and the rule-set version are read from the environment at
 import time — ``PACTSCOPE_M3C_R2_CLASSIFIER_VERSION`` (default
-``m2c-rules-5``) and ``PACTSCOPE_M3C_R2_RULE_VERSION`` (default
+``m2c-rules-6``) and ``PACTSCOPE_M3C_R2_RULE_VERSION`` (default
 ``m3b-rules-3``). The defaults are the versions in force when this
-harness was written: ``m2c-rules-5`` is the installed ACTIVE
+harness was written: ``m2c-rules-6`` is the installed ACTIVE
 classifier version on this branch, and ``m3b-rules-3`` is the rule
 set the corpus was authored against. ``m2c-rules-4`` is the version the generator recorded the
 manifest's ``segmented_label`` fields and upstream-error labels
 against (the installed ACTIVE version at authoring time) — but the
-gate run evaluates the FINAL classifier version (``m2c-rules-5``,
+gate run evaluates the FINAL classifier version (``m2c-rules-6``,
 set via the env var by the coordinator once workstream C lands it). The harness
 itself cannot conjure a version that is not installed, and it FAILS
 LOUDLY (before any evaluation) when the requested versions do not
@@ -233,11 +233,11 @@ EVAL_NS = uuid.UUID("5b3b0000-0000-4000-8000-0000000000f6")
 
 # Version selection (see the module docstring): env vars, never
 # hard-coded. Defaults are the versions installed on this branch
-# (m2c-rules-5 / m3b-rules-3); the gate sets them explicitly via the
+# (m2c-rules-6 / m3b-rules-3); the gate sets them explicitly via the
 # env vars, so the gate run is unaffected by these defaults. CI runs
 # without env vars, so the defaults MUST match the installed versions
 # or the ungated DEV / scenario tests fail the version guard below.
-CLASSIFIER = os.environ.get("PACTSCOPE_M3C_R2_CLASSIFIER_VERSION", "m2c-rules-5")
+CLASSIFIER = os.environ.get("PACTSCOPE_M3C_R2_CLASSIFIER_VERSION", "m2c-rules-6")
 RULE_VERSION = os.environ.get("PACTSCOPE_M3C_R2_RULE_VERSION", "m3b-rules-3")
 
 # Gate env var: TEST tests run ONLY when this is set to "1"
