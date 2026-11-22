@@ -16,7 +16,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
  * Grounded expectations (verified live 2026-11-22 via the API,
  * probe run 5f58038b-0d6c-49ce-ae36-8d33e489be2c):
  * gold-nda.pdf segments to 15 clauses with classifier
- * `m2c-rules-5` (the expects below assert it); analyzing it
+ * `m2c-rules-6` (the expects below assert it); analyzing it
  * returns a completed run with 10 candidates (all
  * `confidentiality_survival`: 6x
  * `m3b-confidentiality_survival-01` medium + 4x
@@ -26,7 +26,9 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
  * the v3-era expectation of 11 candidates / 15 abstentions
  * was a tie-break false positive on clause 3.1 EXCLUSIONS —
  * see the R2 completion report §5. The 10/13 outcome is the
- * documented v5 baseline; cross-clause EXCLUSIONS
+ * documented v5 baseline; workstream C verified the same 10/13
+ * labels in-memory under v6 — live-browser confirmation under
+ * v6 is workstream E's final full run. Cross-clause EXCLUSIONS
  * interpretation is a separate future capability, not R3.
  * Re-analysis returns the SAME run id (idempotent). Re-segmentation stales the old
  * candidates (default findings list → 0, stale list → 11) and a
@@ -271,7 +273,7 @@ async function segmentDocument(page: Page) {
   const action = segmentSection(page);
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-6/),
   ).toBeVisible({ timeout: 15_000 });
 }
 
@@ -392,7 +394,7 @@ test("happy path: analyze gold NDA → 10 candidates with evidence + diagnostics
     section.getByText(/Candidates: 10 · Abstentions: 13 · Rejected verification: 0/),
   ).toBeVisible();
   await expect(
-    section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-5 · Purpose evaluation/),
+    section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-6 · Purpose evaluation/),
   ).toBeVisible();
   // Per-rule + per-category diagnostics pin the abstention mix.
   await expectPerRuleDiagnostics(section);
@@ -481,7 +483,7 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Replace clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-6/),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     section.getByText(

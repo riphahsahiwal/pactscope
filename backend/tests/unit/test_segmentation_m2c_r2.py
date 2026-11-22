@@ -205,18 +205,21 @@ def _joined_text(pages: list[ExtractedPage]) -> str:
 
 
 def test_version_constants():
-    # M3-C-R2: m2c-rules-5 is active; m2c-rules-4 stays listed as
+    # M3-C-R3: m2c-rules-6 is active; m2c-rules-5 stays listed as
     # known/frozen (never edited, still runnable and selectable),
     # alongside the older frozen versions. This pins the
     # registration surface (docs/m2/01 §15.1a): ACTIVE and the
     # KNOWN tuple must move together, in segmentation.py and in
     # risk_rules.py.
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-5"
+    from app.services.segmentation import CLASSIFIER_VERSION_V5
+
+    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-6"
     assert CLASSIFIER_VERSION == "m2a-rules-2"  # frozen, never edited
     assert CLASSIFIER_VERSION_V1 == "m2c-rules-1"  # preserved, runnable
     assert CLASSIFIER_VERSION_V2 == "m2c-rules-2"  # frozen since M3-C
     assert CLASSIFIER_VERSION_V3 == "m2c-rules-3"  # frozen since M3-C-R1
     assert CLASSIFIER_VERSION_V4 == "m2c-rules-4"  # frozen since M3-C-R2
+    assert CLASSIFIER_VERSION_V5 == "m2c-rules-5"  # frozen since M3-C-R3
     assert KNOWN_CLASSIFIER_VERSIONS == (
         "m2a-rules-2",
         "m2c-rules-1",
@@ -224,6 +227,7 @@ def test_version_constants():
         "m2c-rules-3",
         "m2c-rules-4",
         "m2c-rules-5",
+        "m2c-rules-6",
     )
 
 

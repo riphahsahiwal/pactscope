@@ -43,7 +43,7 @@ const WARNING_NAME = "Document structure warning";
 
 const UNCERTAIN_PAYLOAD = {
   document_version_id: "v1",
-  classifier_version: "m2c-rules-5",
+  classifier_version: "m2c-rules-6",
   clause_count: 15,
   quality_band: "uncertain",
   limitation_statement:
@@ -162,7 +162,7 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
   const action = page.getByRole("region", { name: "Segmentation" });
   await expect(action.getByRole("heading", { name: "Segmentation" })).toBeVisible();
   await action.getByRole("button", { name: "Segment clauses" }).click();
-  await expect(action.getByText(/Segmented 15 clauses using m2c-rules-5/)).toBeVisible({
+  await expect(action.getByText(/Segmented 15 clauses using m2c-rules-6/)).toBeVisible({
     timeout: 30_000,
   });
 });

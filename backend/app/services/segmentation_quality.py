@@ -73,9 +73,17 @@ MIN_CLAUSES_FOR_MEDIAN = 4
 #: unchanged (classification-only delta; boundaries proven
 #: identical v3 vs v4, docs/m3/35 §9); v5 keeps the v4
 #: paragraph-expansion rules unchanged (classification-only delta;
-#: boundaries proven identical v4 vs v5, docs/m3/37 §4). Older
-#: versions have no guard to decline.
-SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2", "m2c-rules-3", "m2c-rules-4", "m2c-rules-5")
+#: boundaries proven identical v4 vs v5, docs/m3/37 §4); v6 keeps
+#: the v5 paragraph-expansion rules unchanged
+#: (classification-only delta; boundaries proven identical v5 vs
+#: v6, docs/m3/40 §4). Older versions have no guard to decline.
+SAME_LABEL_GUARD_VERSIONS = (
+    "m2c-rules-2",
+    "m2c-rules-3",
+    "m2c-rules-4",
+    "m2c-rules-5",
+    "m2c-rules-6",
+)
 
 #: Classifier versions whose segmenter computes per-clause
 #: uncertainty flags (``SegmentedClause.uncertainty_flags``,
@@ -85,8 +93,11 @@ SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2", "m2c-rules-3", "m2c-rules-4", "m2c-r
 #: U10 proven identical v3 vs v4, docs/m3/35 §9); v5 computes flags
 #: identically to v4 (classification-only delta; U10 proven identical
 #: v4 vs v5, docs/m3/37 — workstream C probe; U8 differs legitimately
-#: on fixed clauses).
-FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4", "m2c-rules-5")
+#: on fixed clauses); v6 computes flags identically to v5
+#: (classification-only delta; U10 proven identical v5 vs v6,
+#: docs/m3/40 — workstream C probe; U8 differs legitimately on
+#: fixed clauses).
+FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4", "m2c-rules-5", "m2c-rules-6")
 
 #: Evidence lists are capped per signal so one pathological document
 #: cannot blow up the response; the cap is deterministic (first N in
