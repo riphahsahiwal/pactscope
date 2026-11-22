@@ -239,7 +239,8 @@ ambiguous region is one clause, type `other`, low confidence.
   indemnity/confidentiality confusion stays 0 both ways; m3c and
   m3b-r2 DEV byte-identical to v4; all clause boundaries identical
   to v4 (see docs/m3/37).
-- `m2c-rules-6` (active as of M3-C-R3; see §19) — classifier-only
+- `m2c-rules-6` (frozen — was active through M3-C-R3 workstream C;
+  see §19) — classifier-only
   prohibition-duty conjunction credit: a stem-less clause matching
   BOTH a direct prohibition and a bounded enforcement duty gains
   confidentiality +2, capped at medium confidence with the runner-up
@@ -251,6 +252,24 @@ ambiguous region is one clause, type `other`, low confidence.
   times (no enforcement duty in the corpus) and every number is
   byte-identical to v5 — see docs/m3/40 §7.4 and §9.1. All clause
   boundaries identical to v5 (see docs/m3/40 §4).
+- `m2c-rules-7` (active as of M3-C-R3 workstream C2; see §20) —
+  classifier-only paraphrase-duty credit: a stem-less clause stating
+  its secrecy duty in one of nine bounded paraphrase idioms (keep to
+  itself, hand over to no outsider, safeguard/protect from being
+  seen, use-only-and-copy-nothing, circulate nothing beyond staff,
+  give back and keep no copies, treat as the private business, not
+  publish or post, regard as confidential) gains confidentiality +2,
+  capped at medium confidence with the runner-up as rival. No
+  keyword, threshold, label, or risk-rule change. Evaluation: fresh
+  m3c-r3 DEV end-to-end 0.983/0.881/0.930 (178,3,24) →
+  0.979/0.941/0.960 (190,4,12); `confidentiality_survival` recall
+  0.111 → 0.778 at e2e (1.000 at classifier level — the e2e
+  shortfall is a pre-existing 13.2 entire_agreement→survival
+  inheritance mislabel meeting CS-01's last-survival-wins partner
+  selection, see docs/m3/42 §7.3 and §9.1); `indemnity_scope`
+  recall stays 1.000; m3c-r2, m3c-r1, m3c, and m3b-r2 DEV
+  byte-identical to v6. All clause boundaries identical to v6 (see
+  docs/m3/42 §4).
 
 Bumping the version is the only way the pipeline changes: the same pages +
 the same pipeline version always produce identical clause rows (see §7).
@@ -1743,5 +1762,231 @@ spans/labels:
   confined to them.
 - `test_x03_uncertainty.py::test_x03_dev_tradeoff` needs NO change (counts
   identical under v6). `test_x03_uncertainty.py` (integration) `:55` SQL
+  seed hardcodes 'm2c-rules-4' as fixture row data — keep (v4 stays
+  registered).
+
+## 20. M3-C-R3 rules `m2c-rules-7` (workstream C2, 2026-11-22)
+
+Workstream C's `m2c-rules-6` (M1) left the fresh m3c-r3 DEV gap
+untouched: only 4 of 24 gold confidentiality clauses label
+`confidentiality` under v6, e2e CS recall 0.111, because the fresh
+corpus states its secrecy duties as paraphrases with no keyword, no
+duty phrasing the v5 regex recognises, and no prohibition-duty
+conjunction (`docs/m3/40` §7.4, §9.1). Workstream A2 diagnosed the
+gap (`docs/m3/41`) and recommended exactly one mechanism, M7 —
+bounded paraphrase-duty credit — as a NEW version `m2c-rules-7`,
+preserving v6 unchanged as the M1-only implementation (coordinator
+decision 2026-11-22: the founder's R3 order named v6 when R3 was
+understood as a single mechanism; silently amending v6 would make one
+version string mean two behaviours; the gate judges v7). The full
+design, evidence, per-case triage, and hard-negative results are in
+`docs/m3/42`; this section records the version, the rules, and the
+verification numbers.
+
+### 20.1 Design: the paraphrase credit — nothing else moves
+
+One v7-only, deterministic mechanism (gated on
+`patterns is _KEYWORD_PATTERNS_V7`; v1–v6 paths untouched and frozen):
+after the v7 gate, M1's credit runs first, then M7's; the two are
+disjoint by condition 2 (a clause M1 credited has a non-empty
+confidentiality matched list, so M7 does not fire on it). A clause
+stating its secrecy duty in one of nine bounded paraphrase idioms,
+with no confidentiality keyword credit surviving the gate, gains
+confidentiality +2 (phrase weight):
+
+- **Arm 1 — keep-to-itself** (window 80):
+  `\bkeep\b[\s\S]{0,80}\bto\s+itself\b`.
+- **Arm 2 — hand-over-to-no-outsider** (window 60):
+  `\bnot\s+hand\s+over\b[\s\S]{0,60}\bto\s+any\s+outsider\b`.
+- **Arm 3 — safeguard/protect-from-being-seen** (window 80):
+  `\b(safeguard|protect)\b[\s\S]{0,80}\b(from|against)\s+being\s+seen\b`.
+- **Arm 4 — use-only-and-copy-nothing (CONJUNCTION)** (window 120):
+  `\buse\b[\s\S]{0,120}\bonly\s+for\b` AND `\bnot\s+copy\b`.
+- **Arm 5 — circulate-nothing-beyond-staff** (window 60):
+  `\bnot\s+circulate\b[\s\S]{0,60}\bbeyond\s+its\s+own\s+staff\b`.
+- **Arm 6 — give-back-and-keep-no-copies (CONJUNCTION)** (no
+  inter-half window): `\bgive\s+back\b` AND
+  `\bnot\s+keep\s+any\s+copy\b`.
+- **Arm 7 — private-business** (window 80):
+  `\btreat\b[\s\S]{0,80}\bas\s+the\s+private\s+business\b`.
+- **Arm 8 — not-publish, PRIMARY ONLY** (adjacent, no window):
+  `\bnot\s+publish\s+or\s+post\b`. The secondary arm
+  (`not publish … anywhere`) is dropped — see §20.2.
+- **Arm 9 — regard-as-confidential** (window 80):
+  `\bregard\b[\s\S]{0,80}\bas\s+confidential\b`.
+- **Conditions:** the confidentiality row's matched list is empty
+  after the gate (stem-less only); no data-protection keyword
+  matched (the DP guard — defence-in-depth on current evidence: it
+  blocks 0 DEV clauses, confirmed by counterfactual probe); the
+  indemnity condition is handled by subject-test ordering, not a
+  blanket verb+object guard — see D-1 below. Arms are scoped to the
+  same SENTENCE, not the same clause (§20.2 R1). Guards read
+  already-computed scored rows / existing regexes, never duplicated
+  lists. No object vocabulary in any pattern (verbs, restrictions,
+  and frames only — never the corpus's object nouns).
+- **Confidence:** a label resting solely on the credit is capped at
+  medium with the runner-up recorded as rival. +2, not +1: the
+  `publish`→ip and `pay`→payment side effects would otherwise tie
+  and win only by taxonomy order.
+
+Two deviations from doc 41 §3.2 as specified, both measured on DEV
+(`docs/m3/42` §3): **R1 — same-sentence scoping.** Each arm is
+evaluated within one sentence of the clause, not the whole clause:
+zero cross-sentence arm matches on any of 1,128 DEV clauses, so the
+narrower scoping costs zero DEV recall, and it blocks the H13/H14
+cross-sentence splits (a secrecy idiom in one sentence must not
+rescue an unrelated obligation in the next sentence of the same
+clause). **R2 — arm-8 secondary arm dropped.** Both DEV not-publish
+clauses match the primary arm, so the secondary buys zero DEV
+recall, while it fires on the H5 IP hard negative ("shall not
+publish the licensed software anywhere"). No `anywhere` pattern
+exists in the implementation (pinned by a unit test).
+
+Two design defects were found in the v6 round and carried unchanged,
+documented in `docs/m3/40` §3, not improvised around: **D-1** —
+condition 4 as literally worded (no indemnity verb+object matched)
+contradicts the design's own H6/H7 expectations; implemented
+variant (b) (credit on conditions 1–3, subject-test ordering
+decides combined clauses); coordinator ruling owed. **D-2** — the
+design simulated `_classify_v2` only, so its P-case expectations
+hold only there; through `segment_document` a side-effect keyword
+in sentence 1 scores twice (heading + body) and wins the tie —
+measured pipeline flips under v7: P6 → delivery, P10 → ip, P13 →
+delivery (all medium, rival confidentiality); fixing needs
+mechanism M6, out of scope.
+
+Decided NOT to ship, each with measured evidence (`docs/m3/42`
+§2.4): **the broad fallback** (R2 mechanism 2 / M3) — stays
+rejected; **M7a** (generic restriction-duty family), **M7b**
+(duty-list widening), **M7c** (per-idiom phrase keywords, M5-style);
+**M1a / M1b** (either conjunction half alone); **M5** (bare keyword
+phrase); **M2** (duration demotion); **M4** (1–0 floor); **M6**
+(heading/cross-reference). No keyword, threshold, label, taxonomy,
+risk-rule, migration, schema, or RLS change. X-03 untouched.
+
+### 20.2 The `m2c-rules-7` segmenter changes
+
+Classification-only. No keyword was added, removed, or re-weighted:
+`_KEYWORD_RULES_V7` IS the `_KEYWORD_RULES_V6` object, and
+`_KEYWORD_PATTERNS_V7` is a fresh compilation of the same rules (a
+DISTINCT patterns object so the identity gates select v7); keyword
+arithmetic is identical under v6 and v7. New
+`_apply_v7_confidentiality_gate` — a separate function duplicating
+the v6 gate logic with the same frozen `_SECRECY_DUTY_RE_V5` (the v6
+gate is frozen; a shared helper would have changed the v6 call
+site). New `_apply_v7_paraphrase_credit(scored, text) -> str |
+None` — fires only on conditions 1–3 (+ DP guard); appends the
+marker `"paraphrase-duty-credit:<arm>"` to the confidentiality row's
+`matched` list. Sentence splitting uses
+`_SENTENCE_SPLIT_RE_V7 = re.compile(r"(?<=[.!?])\s+")`.
+`_classify_v2` dispatches `if V7 → v7 gate, then M1 credit, then M7
+credit elif V6 → v6 gate, then M1 credit elif V5 → v5 gate elif V4
+→ v4 gate`; the subject-override dispatch runs the indemnity test
+for V4/V5/V6/V7 with `duty_re=_SECRECY_DUTY_RE_V5` for V5/V6/V7.
+The segmenter's flags gain `new_rules_v7` (v7 only); `new_rules`
+now covers v1+v2+v3+v4+v5+v6+v7, `new_rules_v2`
+v2+v3+v4+v5+v6+v7, `new_rules_v3` v3+v4+v5+v6+v7; `new_rules_v5`
+is v5 only, `new_rules_v6` is v6 only. The sole-credit branch
+returns `(label, winner_score, rival, True)` — the `True` is a
+sole-credit flag (not a subject override) driving the medium cap in
+`segment_document`. `CLASSIFIER_VERSION_V6` is now a frozen constant
+(the v6 bump had no V5-style frozen constant; v7 adds it).
+
+### 20.3 Registration (all three places together — §15.1a)
+
+1. `backend/app/services/segmentation.py`:
+   `ACTIVE_CLASSIFIER_VERSION = "m2c-rules-7"`,
+   `CLASSIFIER_VERSION_V6 = "m2c-rules-6"` (now frozen),
+   `KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2",
+   "m2c-rules-3", "m2c-rules-4", "m2c-rules-5", "m2c-rules-6", "m2c-rules-7")`.
+2. `backend/app/services/risk_rules.py`:
+   `KNOWN_CLASSIFIER_VERSIONS` gains `"m2c-rules-7"` (only line changed —
+   registration, not a rule change; workstream E owns all other
+   `risk_rules.py` changes). `segmentation_quality.py`:
+   `SAME_LABEL_GUARD_VERSIONS` and `FLAG_VERSIONS` gain `"m2c-rules-7"`.
+3. This document: §5 + this §20.
+
+### 20.4 Verification
+
+- New unit tests: `backend/tests/unit/test_segmentation_m2c_r7.py` (127
+  tests), red-green verified (104 fail at base `55372ac`, 127/127 pass on
+  v7). Positive + hard-negative cases for every arm (window bounds:
+  arm1 80 fires / 81 does not; arm4 120 fires / 121 does not) and every
+  §4 shape in the brief (see `docs/m3/42` §7.1); direct credit-guard
+  tests (incl. the DP-guard counterfactuals, the D-1
+  indemnity-verb-present test, the no-secondary-arm pin, and the
+  sentence-scoping test); D-2 pipeline tests asserting the measured
+  (not designed) pipeline outcomes; frozen-version tests (v7 agrees
+  with v6 exactly on stem-bearing clauses; v4/v2 patterns reproduce
+  their labels). Measured outcomes asserted as measured: H3 (DP
+  paraphrase → confidentiality, a measured FP), H6 (IP use-only+copy
+  → confidentiality, a measured FP), H18 (premises "keep … to
+  itself" → confidentiality, a measured FP), H11 (termination, not
+  ip) and H20 (renewal, not other — the design's label expectations
+  were wrong, the code is right).
+- Fresh m3c-r3 DEV harness under v7 (temporary probe reusing the
+  m3c-r2 harness machinery; probe deleted before commit): gold
+  1.000 (202/0/0); e2e 0.979/0.941/0.960, 190/4/12,
+  `confidentiality_survival` recall 0.778 (14/18) at e2e — 1.000
+  (18/18) at classifier level; `indemnity_scope` recall 1.000;
+  segmentation exact F1 0.975 (278/281/289), targeted 0.924
+  (85/88/96), matched-only accuracy 0.950 (264/278, was 0.878),
+  completeness 0.913 (was 0.844). A2's §3.3 e2e prediction
+  (194/0/8, CS 1.000) is REFUTED at e2e level: the shortfall is the
+  r02 wrong-pairing on the four numbered contracts — clause 13.2
+  (`entire_agreement`) scores 0 and inherits `survival` from
+  section sibling 13.1 (present identically under v5/v6/v7), and
+  CS-01 takes the last survival-labelled clause as its evidence
+  partner (see `docs/m3/42` §7.3, §9.1). Census: 20 label changes,
+  all gold-confidentiality → confidentiality; M1 fires 0; X-03
+  trips on recovered clauses 0; DP-guard-disabled flips 0.
+- m3c-r2 DEV harness under v7: 3/3 pass, numbers byte-identical to
+  v6 (e2e 1.000/0.926/0.961, 187/0/15; CS 1.000 — M1 unchanged).
+- m3c-r1 DEV harness under v7: 3/3 pass, numbers byte-identical to
+  v6 (e2e 0.995/0.970/0.982, 196/1/6).
+- m3c DEV harness under v7: 3/3 pass, numbers byte-identical to v6
+  (e2e 0.995/0.938/0.966, 182/1/12).
+- m3b-r2 DEV harness under v7: gold + e2e pass, numbers
+  byte-identical to v6 (e2e 141/10/9).
+- Gold-NDA in-memory e2e: v6 10/13 → **v7 10/13** (identical clause
+  labels; the gap to 11/15 is still the single clause 3.1). The live
+  count expectation (11/15) is NOT changed in this branch.
+- Targeted unit set (10 files incl. the new r7 file): **494 passed
+  in 9.20s** (v6 precedent 367 on 9 files; 367 + 127 = 494 exactly).
+  `test_x03_dev_tradeoff` separately: **3 passed** (counts identical
+  under v7). Integration pins: **25 passed in 53.30s** (matches the
+  v6 precedent). `ruff check` + `ruff format` clean on the changed
+  files (one E501 long comment fixed by rewrapping; `ruff format`
+  reformatted `segmentation.py` only — docstring rewrap); `mypy`
+  clean on the three changed source files. (The copied gate test
+  carries 2 pre-existing ruff findings from its origin copy —
+  F841 unused `by_id`, B007 unused loop variable — not introduced
+  by C2 and not fixed, per the version-strings-only scope.)
+
+### 20.5 Known version-pin fallout
+
+The version bump is registered in the three §15.1a places, but other
+files assert the literal string `"m2c-rules-6"`. All are updated in
+commit 2 of branch `work/m3c-r3-c2` (test-only, listed explicitly in
+`docs/m3/42` §10); each fails only on the version stamp, never on
+spans/labels:
+
+- `backend/tests/evaluation/test_m3c_eval.py:195`,
+  `test_m3c_r1_eval.py:231`, `test_m3b_r2_eval.py:160`,
+  `test_m3c_r2_eval.py:240` — harness defaults + docstrings.
+- `backend/tests/integration/test_m3c_regression.py` — `V7` const added,
+  ACTIVE assertions V6→V7, resegmentation test renamed v6→v7.
+- `backend/tests/unit/test_segmentation_m2c_r2.py::test_version_constants`;
+  `backend/tests/unit/test_segmentation_m3c.py::test_m3c_version_registered`,
+  `::test_layout_pdf_unnumbered_sections_split_per_paragraph`;
+  `backend/tests/unit/test_segmentation_m2c_r4.py::test_version_constants_v4`;
+  `backend/tests/unit/test_segmentation_m2c_r5.py::test_version_constants_v5`;
+  `backend/tests/unit/test_segmentation_m2c_r6.py::test_version_constants_v6`
+  (ACTIVE v7 + `CLASSIFIER_VERSION_V6` + 8-tuple; test name kept);
+  `backend/tests/integration/test_analysis_api.py:72,287`.
+- `web/e2e/*.spec.ts` live-UI version strings (`risk-candidates.spec.ts`
+  4; `segment-action.spec.ts` 8; `segmentation-quality.spec.ts` 2).
+- `test_x03_uncertainty.py::test_x03_dev_tradeoff` needs NO change (counts
+  identical under v7). `test_x03_uncertainty.py` (integration) `:55` SQL
   seed hardcodes 'm2c-rules-4' as fixture row data — keep (v4 stays
   registered).
