@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
 /**
  * M3-B workstream E E2E: the read-only risk-candidate inspection
@@ -13,14 +13,22 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  * compiles are slow on this VM, so `beforeAll` signs in once and
  * visits an existing viewer's URL before any test's clock runs.
  *
- * Grounded expectations (verified live 2026-11-20 via the API):
+ * Grounded expectations (verified live 2026-11-22 via the API,
+ * probe run 5f58038b-0d6c-49ce-ae36-8d33e489be2c):
  * gold-nda.pdf segments to 15 clauses with classifier
- * `m2c-rules-1` (M3-C-R2: the active classifier is now
- * `m2c-rules-5`, and the expects below assert it); analyzing
- * it returns a completed run with 11
- * candidates (all `confidentiality_survival`, medium/low), 15
- * abstentions, 0 rejected verification. Re-analysis returns the
- * SAME run id (idempotent). Re-segmentation stales the old
+ * `m2c-rules-5` (the expects below assert it); analyzing it
+ * returns a completed run with 10 candidates (all
+ * `confidentiality_survival`: 6x
+ * `m3b-confidentiality_survival-01` medium + 4x
+ * `m3b-confidentiality_survival-03` low), 13 abstentions
+ * (CS-02 x6, CS-03 x2, governing-law x2, IP x3), 0 rejected
+ * verification. F-16 (M3-C-R3 workstream D, founder decision):
+ * the v3-era expectation of 11 candidates / 15 abstentions
+ * was a tie-break false positive on clause 3.1 EXCLUSIONS —
+ * see the R2 completion report §5. The 10/13 outcome is the
+ * documented v5 baseline; cross-clause EXCLUSIONS
+ * interpretation is a separate future capability, not R3.
+ * Re-analysis returns the SAME run id (idempotent). Re-segmentation stales the old
  * candidates (default findings list → 0, stale list → 11) and a
  * re-analysis produces a NEW run id with NEW finding ids.
  * Unsegmented analyze is refused with 409 NOT_SEGMENTED and the
@@ -121,6 +129,136 @@ async function findingIds(page: Page, contractId: string): Promise<string[]> {
   return body.items.map((f) => f.id);
 }
 
+/** Rule ids of a contract's current findings, via the authorized API. */
+async function findingRules(
+  page: Page,
+  contractId: string,
+): Promise<string[]> {
+  const token = await tokenOf(page);
+  const res = await page.request.get(
+    `${API_BASE}/api/v1/contracts/${contractId}/findings?limit=100&offset=0`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  expect(res.ok()).toBeTruthy();
+  const body = (await res.json()) as { items: { rule_id: string }[] };
+  return body.items.map((f) => f.rule_id);
+}
+
+/** The v5 candidate rule mix for gold-nda.pdf (F-16 baseline). */
+const EXPECTED_RULES = [
+  "m3b-confidentiality_survival-01",
+  "m3b-confidentiality_survival-01",
+  "m3b-confidentiality_survival-01",
+  "m3b-confidentiality_survival-01",
+  "m3b-confidentiality_survival-01",
+  "m3b-confidentiality_survival-01",
+  "m3b-confidentiality_survival-03",
+  "m3b-confidentiality_survival-03",
+  "m3b-confidentiality_survival-03",
+  "m3b-confidentiality_survival-03",
+];
+
+/**
+ * Item-level identity assertions for the 10 v5 candidates: 6x
+ * CS-01 (medium) + 4x CS-03 (low), every one with verified
+ * source evidence. Stronger than a bare count — a wrong rule
+ * mix or missing evidence fails here even if the total is 10.
+ */
+async function expectCandidateIdentities(section: Locator) {
+  const items = section.locator("[data-finding-item]");
+  await expect(items).toHaveCount(10, { timeout: 30_000 });
+  await expect(
+    items.filter({ hasText: "Rule m3b-confidentiality_survival-01" }),
+  ).toHaveCount(6);
+  await expect(
+    items.filter({ hasText: "Rule m3b-confidentiality_survival-03" }),
+  ).toHaveCount(4);
+  await expect(
+    items.filter({
+      hasText: "Potential issue: confidentiality survival appears unstated",
+    }),
+  ).toHaveCount(6);
+  await expect(
+    items.filter({
+      hasText: "Potential issue: confidentiality exceptions appear unstated",
+    }),
+  ).toHaveCount(4);
+  await expect(
+    items.filter({ hasText: "Review priority: medium" }),
+  ).toHaveCount(6);
+  await expect(
+    items.filter({ hasText: "Review priority: low" }),
+  ).toHaveCount(4);
+  await expect(
+    items.filter({ hasText: "Evidence verification: verified" }),
+  ).toHaveCount(10);
+  // One Evidence block per candidate — the source text is shown,
+  // not just a verification flag.
+  await expect(
+    section.getByText("Evidence", { exact: true }),
+  ).toHaveCount(10);
+}
+
+/**
+ * Per-rule + per-category diagnostics for the v5 run (F-16
+ * baseline, verified live via the outcomes endpoint): the
+ * abstention distribution, not just the 13 total.
+ */
+async function expectPerRuleDiagnostics(section: Locator) {
+  await expect(
+    section.getByText(
+      "Rule m3b-confidentiality_survival-01: 6 candidates, 0 abstentions, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-confidentiality_survival-02: 0 candidates, 6 abstentions, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-confidentiality_survival-03: 4 candidates, 2 abstentions, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-governing_law-02: 0 candidates, 1 abstention, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-governing_law-03: 0 candidates, 1 abstention, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-ip_ownership-01: 0 candidates, 1 abstention, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-ip_ownership-02: 0 candidates, 1 abstention, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "Rule m3b-ip_ownership-03: 0 candidates, 1 abstention, 0 rejected verification",
+    ),
+  ).toBeVisible();
+  // Per-category table rows: candidates / abstentions / rejected /
+  // abstention rate. Cell text has no separators in textContent,
+  // so match with \s* (values, in order, are what is pinned).
+  await expect(
+    section.getByRole("row", { name: /Confidentiality survival/ }),
+  ).toContainText(/10\s*8\s*0\s*44\.4%/);
+  await expect(
+    section.getByRole("row", { name: /Governing law \/ jurisdiction/ }),
+  ).toContainText(/0\s*2\s*0\s*100\.0%/);
+  await expect(
+    section.getByRole("row", { name: /IP ownership/ }),
+  ).toContainText(/0\s*3\s*0\s*100\.0%/);
+}
+
 function segmentSection(page: Page) {
   return page.getByRole("region", { name: "Segmentation" });
 }
@@ -205,7 +343,7 @@ test.describe("risk candidates", () => {
     }
   });
 
-test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics, no decision controls", async ({
+test("happy path: analyze gold NDA → 10 candidates with evidence + diagnostics, no decision controls", async ({
   page,
 }) => {
   await signIn(page, EMAILS[0]);
@@ -232,10 +370,11 @@ test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics
   // Confirm step, then the run completes and the list refreshes.
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const items = section.locator("[data-finding-item]");
-  await expect(items).toHaveCount(11, { timeout: 30_000 });
+  // Identities, not just the count: 6x CS-01 + 4x CS-03, all verified.
+  await expectCandidateIdentities(section);
   // Every candidate shows its review priority as text, its rule,
   // and verified evidence.
   await expect(items.first()).toContainText("Review priority: medium");
@@ -250,11 +389,13 @@ test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics
   ).toBeVisible();
   // Diagnostics: counts with abstentions visible, run metadata.
   await expect(
-    section.getByText(/Candidates: 11 · Abstentions: 15 · Rejected verification: 0/),
+    section.getByText(/Candidates: 10 · Abstentions: 13 · Rejected verification: 0/),
   ).toBeVisible();
   await expect(
     section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-5 · Purpose evaluation/),
   ).toBeVisible();
+  // Per-rule + per-category diagnostics pin the abstention mix.
+  await expectPerRuleDiagnostics(section);
   // Full disclaimer behind the toggle, marked PROVISIONAL, verbatim.
   await section
     .getByRole("button", { name: "Read the full limitation statement" })
@@ -274,7 +415,7 @@ test("happy path: analyze gold NDA → 11 candidates with evidence + diagnostics
   ).toHaveCount(0);
 });
 
-test("idempotent re-run: analyzing again returns the same run, still 11 candidates", async ({
+test("idempotent re-run: analyzing again returns the same run, still 10 candidates", async ({
   page,
 }) => {
   await signIn(page, EMAILS[1]);
@@ -287,10 +428,16 @@ test("idempotent re-run: analyzing again returns the same run, still 11 candidat
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const firstRunId = await diagnosticsRunId(page);
-  const firstIds = await findingIds(page, idsFromUrl(page.url()).contractId);
+  const { contractId } = idsFromUrl(page.url());
+  const firstIds = await findingIds(page, contractId);
+  expect(firstIds).toHaveLength(10);
+  // Same run, same identities — not just the same count.
+  expect((await findingRules(page, contractId)).sort()).toEqual(
+    [...EXPECTED_RULES].sort(),
+  );
 
   await analyzeDocument(page);
   await expect(
@@ -300,7 +447,7 @@ test("idempotent re-run: analyzing again returns the same run, still 11 candidat
   expect(await findingIds(page, idsFromUrl(page.url()).contractId)).toEqual(
     firstIds,
   );
-  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
+  await expect(section.locator("[data-finding-item]")).toHaveCount(10);
 });
 
 test("re-segmentation stales old candidates; re-analysis shows the new run's candidates", async ({
@@ -316,12 +463,15 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   const { contractId } = idsFromUrl(page.url());
   const oldRunId = await diagnosticsRunId(page);
   const oldIds = await findingIds(page, contractId);
-  expect(oldIds).toHaveLength(11);
+  expect(oldIds).toHaveLength(10);
+  expect((await findingRules(page, contractId)).sort()).toEqual(
+    [...EXPECTED_RULES].sort(),
+  );
 
   // Re-segment (confirm the replacement): the panel remounts and
   // the current list is empty — the old candidates never reappear.
@@ -344,13 +494,17 @@ test("re-segmentation stales old candidates; re-analysis shows the new run's can
   // Re-analysis produces a new run with new candidate ids.
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   expect(await diagnosticsRunId(page)).not.toBe(oldRunId);
   const newIds = await findingIds(page, contractId);
-  expect(newIds).toHaveLength(11);
+  expect(newIds).toHaveLength(10);
   expect(newIds.filter((id) => oldIds.includes(id))).toHaveLength(0);
-  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
+  // The new run reproduces the same v5 identities.
+  expect((await findingRules(page, contractId)).sort()).toEqual(
+    [...EXPECTED_RULES].sort(),
+  );
+  await expect(section.locator("[data-finding-item]")).toHaveCount(10);
 });
 
 test("NOT_SEGMENTED: button disabled before segmentation; a 409 surfaces its code, retry succeeds", async ({
@@ -404,10 +558,10 @@ test("NOT_SEGMENTED: button disabled before segmentation; a 409 surfaces its cod
   // Retry re-issues the request and succeeds against the real API.
   await section.getByRole("button", { name: "Retry analysis" }).click();
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
   expect(attempts).toBe(2);
-  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
+  await expect(section.locator("[data-finding-item]")).toHaveCount(10);
   await page.unroute("**/api/v1/contracts/*/analyze");
 });
 
@@ -471,8 +625,10 @@ test("cross-tenant: another user's contract shows no candidates section", async 
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
+  // Same v5 identities before switching tenant.
+  await expectCandidateIdentities(section);
   const viewerUrl = page.url();
 
   // Sign in as a different seeded user (different tenant).
@@ -504,9 +660,9 @@ test("no horizontal overflow at 390, 768, 1024, 1280 px, including with the conf
   const section = candidatesSection(page);
   await analyzeDocument(page);
   await expect(
-    section.getByText(/Analysis complete — 11 potential issues identified in run /),
+    section.getByText(/Analysis complete — 10 potential issues identified in run /),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(section.locator("[data-finding-item]")).toHaveCount(11);
+  await expectCandidateIdentities(section);
 
   const viewerUrl = page.url();
   for (const width of [390, 768, 1024, 1280]) {
