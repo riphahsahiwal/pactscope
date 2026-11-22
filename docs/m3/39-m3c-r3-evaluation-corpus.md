@@ -17,11 +17,20 @@
   must never be reused for tuning, exactly as `m3c-r2-eval-1` is spent now.
 - **Generator:** `scripts/generate-m3c-r3-eval-dataset.py` (version 1.0).
 - **Gate test:** `backend/tests/evaluation/test_m3c_r3_eval.py` (14 tests).
-- **Versions frozen for the judged run:** classifier `m2c-rules-6`
-  (created by workstream C; the installed/active version at authoring time
+- **Versions frozen for the judged run:** classifier `m2c-rules-7`
+  (created by workstream C2; the installed/active version at authoring time
   is `m2c-rules-5`, which is the gate test's default), rules `m3b-rules-3`,
   schema 0.2, taxonomy 0.2, rubric 0.1. Evaluation namespace
   `5b3b0000-0000-4000-8000-0000000000f7` (R2 was `...f6`).
+- **Amendment 2026-11-22 (workstream C2):** per the coordinator's
+  decision of 2026-11-22 ~21:45 PKT, the judged classifier version is
+  `m2c-rules-7` (M7 paraphrase-duty credit, workstream C2), not
+  `m2c-rules-6` (M1 only, preserved unchanged). The founder's R3 order
+  named v6 when R3 was understood as a single mechanism; the DEV-proven
+  coverage gap required a second mechanism in the same round, and
+  silently amending v6 would make one version string mean two different
+  behaviours. Thresholds (§1), labels, and corpus are untouched by this
+  amendment, and the gate has not run.
 
 ## §1 Frozen thresholds — the 12 judged bars
 
@@ -343,7 +352,7 @@ results. Classifier at authoring: `m2c-rules-5` / rules `m3b-rules-3`.
 
 ```sh
 PACTSCOPE_RUN_M3C_R3_EVAL=1 \
-PACTSCOPE_M3C_R3_CLASSIFIER_VERSION=m2c-rules-6 \
+PACTSCOPE_M3C_R3_CLASSIFIER_VERSION=m2c-rules-7 \
 PACTSCOPE_M3C_R3_RULE_VERSION=m3b-rules-3 \
 python -m pytest backend/tests/evaluation/test_m3c_r3_eval.py
 ```

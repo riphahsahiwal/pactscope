@@ -205,7 +205,7 @@ def _joined_text(pages: list[ExtractedPage]) -> str:
 
 
 def test_version_constants():
-    # M3-C-R3: m2c-rules-6 is active; m2c-rules-5 stays listed as
+    # M3-C-R3 workstream C2: m2c-rules-7 is active; m2c-rules-6 stays listed as
     # known/frozen (never edited, still runnable and selectable),
     # alongside the older frozen versions. This pins the
     # registration surface (docs/m2/01 §15.1a): ACTIVE and the
@@ -213,7 +213,7 @@ def test_version_constants():
     # risk_rules.py.
     from app.services.segmentation import CLASSIFIER_VERSION_V5
 
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-6"
+    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-7"
     assert CLASSIFIER_VERSION == "m2a-rules-2"  # frozen, never edited
     assert CLASSIFIER_VERSION_V1 == "m2c-rules-1"  # preserved, runnable
     assert CLASSIFIER_VERSION_V2 == "m2c-rules-2"  # frozen since M3-C
@@ -228,6 +228,7 @@ def test_version_constants():
         "m2c-rules-4",
         "m2c-rules-5",
         "m2c-rules-6",
+        "m2c-rules-7",
     )
 
 

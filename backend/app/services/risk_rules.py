@@ -83,8 +83,11 @@ RUBRIC_VERSION = "0.1"
 #: it was then the active classifier version; ``m2c-rules-4``
 #: stays registered (preserved, runnable, selectable).
 #: ``m2c-rules-6`` registered 2026-11-22 (M3-C-R3 workstream C):
+#: it was then the active classifier version; ``m2c-rules-5``
+#: stays registered (preserved, runnable, selectable).
+#: ``m2c-rules-7`` registered 2026-11-22 (M3-C-R3 workstream C2):
 #: it is now the active classifier version (``segmentation.
-#: ACTIVE_CLASSIFIER_VERSION``); ``m2c-rules-5`` stays registered
+#: ACTIVE_CLASSIFIER_VERSION``); ``m2c-rules-6`` stays registered
 #: (preserved, runnable, selectable).
 KNOWN_CLASSIFIER_VERSIONS = (
     "m2a-rules-2",
@@ -94,6 +97,7 @@ KNOWN_CLASSIFIER_VERSIONS = (
     "m2c-rules-4",
     "m2c-rules-5",
     "m2c-rules-6",
+    "m2c-rules-7",
 )
 
 #: Fixed numeric thresholds, part of the rule definitions

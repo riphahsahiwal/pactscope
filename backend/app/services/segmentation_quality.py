@@ -76,13 +76,16 @@ MIN_CLAUSES_FOR_MEDIAN = 4
 #: boundaries proven identical v4 vs v5, docs/m3/37 §4); v6 keeps
 #: the v5 paragraph-expansion rules unchanged
 #: (classification-only delta; boundaries proven identical v5 vs
-#: v6, docs/m3/40 §4). Older versions have no guard to decline.
+#: v6, docs/m3/40 §4); v7 keeps the v6 paragraph-expansion rules
+#: unchanged (classification-only delta; boundaries proven
+#: identical v6 vs v7, docs/m3/42 §4). Older versions have no guard to decline.
 SAME_LABEL_GUARD_VERSIONS = (
     "m2c-rules-2",
     "m2c-rules-3",
     "m2c-rules-4",
     "m2c-rules-5",
     "m2c-rules-6",
+    "m2c-rules-7",
 )
 
 #: Classifier versions whose segmenter computes per-clause
@@ -96,8 +99,11 @@ SAME_LABEL_GUARD_VERSIONS = (
 #: on fixed clauses); v6 computes flags identically to v5
 #: (classification-only delta; U10 proven identical v5 vs v6,
 #: docs/m3/40 — workstream C probe; U8 differs legitimately on
+#: fixed clauses); v7 computes flags identically to v6
+#: (classification-only delta; U10 proven identical v6 vs v7,
+#: docs/m3/42 — workstream C2 probe; U8 differs legitimately on
 #: fixed clauses).
-FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4", "m2c-rules-5", "m2c-rules-6")
+FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4", "m2c-rules-5", "m2c-rules-6", "m2c-rules-7")
 
 #: Evidence lists are capped per signal so one pathological document
 #: cannot blow up the response; the cap is deterministic (first N in
