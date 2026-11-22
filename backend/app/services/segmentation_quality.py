@@ -71,17 +71,22 @@ MIN_CLAUSES_FOR_MEDIAN = 4
 #: guard exists in ``m2c-rules-2`` and ``m2c-rules-3`` (v3 keeps the
 #: v2 rules unchanged); v4 keeps the v3 paragraph-expansion rules
 #: unchanged (classification-only delta; boundaries proven
-#: identical v3 vs v4, docs/m3/35 §9). Older versions have no guard
-#: to decline.
-SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2", "m2c-rules-3", "m2c-rules-4")
+#: identical v3 vs v4, docs/m3/35 §9); v5 keeps the v4
+#: paragraph-expansion rules unchanged (classification-only delta;
+#: boundaries proven identical v4 vs v5, docs/m3/37 §4). Older
+#: versions have no guard to decline.
+SAME_LABEL_GUARD_VERSIONS = ("m2c-rules-2", "m2c-rules-3", "m2c-rules-4", "m2c-rules-5")
 
 #: Classifier versions whose segmenter computes per-clause
 #: uncertainty flags (``SegmentedClause.uncertainty_flags``,
 #: docs/m3/28 §5). Only for these versions are supplied flags
 #: authoritative in :func:`diagnose`; older versions carry no flags.
 #: v4 computes flags identically to v3 (classification-only delta;
-#: U10 proven identical v3 vs v4, docs/m3/35 §9).
-FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4")
+#: U10 proven identical v3 vs v4, docs/m3/35 §9); v5 computes flags
+#: identically to v4 (classification-only delta; U10 proven identical
+#: v4 vs v5, docs/m3/37 — workstream C probe; U8 differs legitimately
+#: on fixed clauses).
+FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4", "m2c-rules-5")
 
 #: Evidence lists are capped per signal so one pathological document
 #: cannot blow up the response; the cap is deterministic (first N in
