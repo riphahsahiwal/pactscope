@@ -216,7 +216,7 @@ ambiguous region is one clause, type `other`, low confidence.
   flags (U1–U10). Evaluation: m2a–m2d, R1 DEV, and R2 DEV
   identical to v2 on every split (see §16.4); m3c DEV exact F1
   0.958, completeness 0.884 (see docs/m3/28 §7).
-- `m2c-rules-4` (active as of M3-C-R1; see §17) — classifier-only
+- `m2c-rules-4` (frozen — was active through M3-C-R1; see §17) — classifier-only
   correction of the indemnity / confidentiality / liability-cap
   distinction: an indemnity subject test (operative cover-promise
   beats a topic word), a secrecy-duty gate for the bare
@@ -226,6 +226,19 @@ ambiguous region is one clause, type `other`, low confidence.
   0.891/0.873/0.882 → 0.928/0.940/0.934 (indemnity→confidentiality
   2 → 0); m2a–m2d DEV, R1 DEV, and all clause boundaries identical
   to v3 (see docs/m3/35).
+- `m2c-rules-5` (active as of M3-C-R2; see §18) — classifier-only
+  correction of the v4 secrecy-duty gate: the duty list gains the
+  missing phrasings as one set (`hold … in confidence` within 80;
+  treat window 40→80 + newline-tolerant tail; protect/safeguard
+  window 40→120; "shall not pass … to any person", "disclose only
+  the minimum", "use … only for", "(return|destroy) … confidential").
+  No keyword, threshold, label, or risk-rule change. Evaluation:
+  m3c-r1 DEV end-to-end 0.995/0.921/0.956 (186,1,16) →
+  0.995/0.970/0.982 (196,1,6); `confidentiality_survival` recall
+  0.444 → 1.000; `indemnity_scope` recall stays 1.000;
+  indemnity/confidentiality confusion stays 0 both ways; m3c and
+  m3b-r2 DEV byte-identical to v4; all clause boundaries identical
+  to v4 (see docs/m3/37).
 
 Bumping the version is the only way the pipeline changes: the same pages +
 the same pipeline version always produce identical clause rows (see §7).
@@ -1371,3 +1384,185 @@ this branch); each fails only on the version stamp, never on spans/labels:
   table, superseding the test's premise (see `docs/m3/35` §9.2).
 - `web/e2e/risk-candidates.spec.ts` and `web/e2e/segment-action.spec.ts` assert
   literal `"m2c-rules-2"` strings (per §16.5; not re-verified this round).
+
+## 18. M3-C-R2 rules `m2c-rules-5` (workstream C, 2026-11-22)
+
+M3-C-R1 verdict: regression verification FAIL — `confidentiality_survival`
+recall TEST 0.333 / DEV 0.444 under v4 (founder does NOT accept 0.333); the
+gold-NDA fixture drops from 11 candidates under v3 to 5 under v4. Workstream B
+diagnosed seven ranked causes (`docs/m3/33`): #1 the duty list was built from
+the old corpora — `_SECRECY_DUTY_RE` has no `hold … in confidence`
+alternative and its `treat … as confidential` window is 40 chars against noun
+phrases of 43–55 chars, with a literal-space tail a line break defeats — the
+gate strips the only confidentiality evidence from 20/24 DEV conf-gold
+clauses; #2 the gate is all-or-nothing on a single stem with no fallback; #3
+the score-0 inheritance branch amplifies single failures section-wide; #4
+once credit is stripped, one stray keyword decides the clause at high
+confidence with no rival ("event" → force_majeure, "fault" → delivery,
+"notice" → notices, "term" → term); #5 the 40-char windows/tails are not
+grounded in the attested gap distribution (treat gaps 33–55, protect 55;
+only the 120-char `keep` window covers everything attested); #6 (contributing)
+heading double-count + "NON-DISCLOSURE" page footer; #7 (structural) X-03
+cannot see the failure — Variant C needs a medium-confidence triangle rival,
+and the gate destroys the rival with the score, so the loss is silent
+non-emission, not abstention. The full design, evidence, per-case triage,
+and hard-negative results are in `docs/m3/37`; this section records the
+version, the rules, and the verification numbers.
+
+### 18.1 Design: the duty list, completed — nothing else moves
+
+One v5-only, deterministic mechanism (gated on
+`patterns is _KEYWORD_PATTERNS_V5`; v1/v2/v3/v4 paths untouched and frozen):
+the missing duty phrasings as one set, in `_SECRECY_DUTY_RE_V5`:
+
+- **`hold … in confidence` within 80** (new). B simulated 40; the ~80-char
+  hold object misses at 40, hold-80 recovers it with 0 DEV disturbance.
+- **treat window 40→80 + newline-tolerant tail** (`as\s+confidential`).
+  Covers noun phrases of 43–55 chars and a line break inside the tail.
+- **protect/safeguard window 40→120.** Covers the attested 55-char gap with
+  headroom; the same 120 the `keep` alternative already used.
+- **Four new duty shapes**, each attested on DEV or in the gold-NDA fixture:
+  "shall not pass/give/show/send/provide … to any person" (40), "disclose
+  only the minimum" (40), "use … only for" (60), "(return|destroy) …
+  confidential" (40).
+
+All windows are BOUNDED and grounded in the attested gap distribution
+(docs/m3/33 §2.6) — no unlimited regex. Deliberately NOT in the list: "held"
+(no DEV attestation for a "held" duty in a confidentiality clause); "treats"
+(`\btreat\b` only); "shall not apply" stays NOT a duty verb. The indemnity
+subject test is unchanged except that its duty guard now takes a `duty_re`
+parameter (default the frozen v4 regex, so v4 behaviour is byte-identical);
+under v5 the guard reads `_SECRECY_DUTY_RE_V5`.
+
+Decided NOT to ship, each with measured evidence (`docs/m3/37` §2.5–§2.8):
+**the gate fallback** (mechanism 2) — recovers gold-NDA 3.1 (+1 candidate)
+but loses 5 genuine DEV CS-01 findings + 1 mislabel, the same
+silent-non-emission failure mode as the v4 gate (the spurious rival trips
+CS-01's partner-loop skip); **the minimum-evidence floor** (mechanism 3) —
+220 DEV 1–0 wins, 214 correct, 6 wrong, and a floor fixes none of the 6;
+**the footer strip** (mechanism 4) — count-neutral under v5 (10/13 with or
+without the footer); **"confidentiality obligations/duties" as a duty
+signal** (mechanism 5) — topic mention, needs fresh-corpus attestation that
+does not exist; **the heading double-count removal** (mechanism 6) — would
+flip 7 currently-correct DEV winners. No keyword, threshold, label,
+taxonomy, risk-rule, migration, schema, or RLS change. X-03 untouched.
+
+### 18.2 The `m2c-rules-5` segmenter changes
+
+Classification-only. No keyword was added, removed, or re-weighted:
+`_KEYWORD_RULES_V5` IS the `_KEYWORD_RULES_V4` object, and
+`_KEYWORD_PATTERNS_V5` is a fresh compilation of the same rules (a DISTINCT
+patterns object so the identity gates select v5); keyword arithmetic is
+identical under v4 and v5. New `_apply_v5_confidentiality_gate` — a separate
+function duplicating the v4 gate logic with the v5 regex (the v4 gate is
+frozen; a shared helper would have changed the v4 call site).
+`_classify_v2` dispatches `if V5 → v5 gate elif V4 → v4 gate`. The
+segmenter's flags gain `new_rules_v5` (v5 only); `new_rules` now covers
+v1+v2+v3+v4+v5, `new_rules_v2` v2+v3+v4+v5, `new_rules_v3` v3+v4+v5,
+`new_rules_v4` v4 only. `new_rules_v4` is used ONLY for pattern selection
+(verified by grep), so boundaries are identical by construction.
+The two subject-test ordering comments (lines ~1334/1762) were updated
+from "m2c-rules-4 only" to "m2c-rules-4 and m2c-rules-5"; the
+`SegmentedClause.secondary_candidate` / `uncertainty_flags` docstrings
+were already "and later" from v4, so they needed no change. The
+rival-generation change: rivals that existed only because the label was wrong
+disappear with the fix (the 20 recovered conf clauses); the survival clause
+carries NO confidentiality rival — a rival there would silently lose genuine
+CS-01 findings (§18.1), so its absence is a feature, not a gap.
+
+### 18.3 Registration (all three places together — §15.1a)
+
+1. `backend/app/services/segmentation.py`:
+   `ACTIVE_CLASSIFIER_VERSION = "m2c-rules-5"`,
+   `CLASSIFIER_VERSION_V4 = "m2c-rules-4"` (now frozen),
+   `KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2",
+   "m2c-rules-3", "m2c-rules-4", "m2c-rules-5")`.
+2. `backend/app/services/risk_rules.py`:
+   `KNOWN_CLASSIFIER_VERSIONS` gains `"m2c-rules-5"` (only line changed —
+   registration, not a rule change; workstream E owns all other
+   `risk_rules.py` changes).
+3. This document: §5 + this §18.
+
+### 18.4 Verification
+
+- New unit tests: `backend/tests/unit/test_segmentation_m2c_r5.py` (75
+  tests), red-green verified (64 fail at base `7a8003b`, 75/75 pass on v5).
+  Positive + hard-negative cases for every new phrase family and every §4
+  shape in the brief (see `docs/m3/37` §3); rival-behaviour tests; a
+  boundary-identity test (6-clause synthetic doc: spans identical v4 vs v5,
+  only the two confidentiality labels change); frozen-version tests (v2/v4
+  patterns reproduce their labels).
+- Mechanism independence (counterfactual probe, `.tmp/probe_mech_indep.py`):
+  hold-80 alone 16/24 conf-gold, treat-80+newline 12/24, protect-120 4/24,
+  not-pass 6/24, disclose-minimum 4/24, use-only 4/24, return/destroy 4/24;
+  each changes NO non-conf clause's label; full v5 recovers 24/24.
+  Gold-NDA conf labels: v4 2/7 → v5 6/7.
+- No regression under `m2c-rules-5` (DEV only): m3c-r1 DEV manifest census
+  24/24 conf-gold recovered, 0/259 non-conf disturbed. m3c DEV and m3b-r2
+  DEV harness numbers byte-identical to v4 (see below). R1 DEV (v1-pinned
+  harness): gold 78/0/0, e2e 78/0/0 — the e2e differs from doc 35 §7.4's
+  71/0/7 because commit `47371c6` (X-03 narrowed to the triangle, in the
+  base) fixed the 7 rule-error FNs; verified identical at base.
+  Boundaries identical v4 vs v5 on every DEV contract (m3c-r1 6/6, m3c 6/6,
+  R2 6/6, R1 6/6).
+- m3c-r1 DEV harness under v5 (`test_m3c_r1_gold_dev` +
+  `test_m3c_r1_e2e_dev` + `test_m3c_r1_segmentation_dev`): 3/3 pass. Gold
+  OVERALL 1.000/1.000/1.000 (unchanged). E2E OVERALL 0.995/0.970/0.982,
+  TP/FP/FN 196/1/6 (v4: 0.995/0.921/0.956, 186/1/16), FDP 0.005.
+  Per-category: liability_cap 1.000/1.000, indemnity_scope 1.000/1.000,
+  **confidentiality_survival 1.000/0.444 → 1.000/1.000 (18/0/0)**;
+  payment_terms, ip_ownership, governing_law unchanged. Segmentation:
+  exact-boundary F1 0.973 (unchanged); matched-only accuracy 0.908 → 0.971,
+  completeness 0.873 → 0.933 (264/283); abstentions 19 → 5;
+  indemnity/confidentiality confusion 0/0 both versions.
+- m3c DEV harness under v5 (6 tests incl. stale/invalid/cross-tenant
+  scenarios): 6/6 pass, numbers byte-identical to v4 (e2e 0.995/0.938/0.966,
+  182/1/12; exact F1 0.958; completeness 0.906).
+- m3b-r2 DEV harness under v5: 2/2 pass, numbers byte-identical to v4 (e2e
+  0.934/0.940/0.937, 141/10/9).
+- Gold-NDA in-memory e2e: v3 11/15 → v4 5/7 → **v5 10/13**; the gap to 11/15
+  is the single clause 3.1 (EXCLUSIONS), a genuine limit of any per-clause
+  duty test. Live pipeline (Playwright `risk-candidates.spec.ts` dev check,
+  post-pin): 6 failed / 1 passed — all 6 failures are the "11 potential
+  issues" count locator; the live page shows 10 candidates / 13
+  abstentions / 0 rejected (see docs/m3/37 §7.6). The count expectation is
+  NOT changed in this branch.
+- Existing segmentation unit files: 6 failures, all expected pins (§18.5).
+  `test_x03_uncertainty.py::test_x03_dev_tradeoff` passes unchanged under
+  v5 (pinned counts identical). `ruff check` + `ruff format` clean on the
+  changed files; `mypy` clean on the two changed source files.
+
+### 18.5 Known version-pin fallout
+
+The version bump is registered in the three §15.1a places, but other files
+assert the literal string `"m2c-rules-4"`. All are updated in commit 2 of
+branch `work/m3c-r2-c` (test-only, listed explicitly in `docs/m3/37` §9.1);
+each fails only on the version stamp, never on spans/labels:
+
+- `backend/tests/evaluation/test_m3b_r2_eval.py:159`,
+  `test_m3c_eval.py:196`, `test_m3c_r1_eval.py:231` — harness defaults +
+  docstrings.
+- `backend/tests/integration/test_m3c_regression.py` —
+  `test_active_clauses_carry_active_and_frozen_versions_stay_selectable`.
+- `backend/tests/unit/test_segmentation_m2c_r2.py::test_version_constants`;
+  `backend/tests/unit/test_segmentation_m3c.py::test_m3c_version_registered`,
+  `::test_m3c_segmenter_rules_are_v2_rules`,
+  `::test_layout_pdf_unnumbered_sections_split_per_paragraph`;
+  `backend/tests/unit/test_segmentation_m2c_r4.py::test_version_constants_v4`;
+  `backend/tests/integration/test_analysis_api.py:72,287`.
+- `web/e2e/*.spec.ts` live-UI version strings (`risk-candidates.spec.ts`
+  lines 136, 256, 334; `segment-action.spec.ts` 8 expects;
+  `segmentation-quality.spec.ts` lines 46, 165).
+- `backend/tests/unit/test_segmentation_m3c.py::test_flags_agree_with_diagnostic` —
+  fails because the diagnostic (`segmentation_quality.py`,
+  `FLAG_VERSIONS = ("m2c-rules-3", "m2c-rules-4")`,
+  `SAME_LABEL_GUARD_VERSIONS = (..., "m2c-rules-4")`) does not include v5;
+  the fix is the two-tuple extension (add `"m2c-rules-5"` to both).
+  Coordinator-owned — `segmentation_quality.py` is NOT in workstream C's
+  exclusive files. U10 is identical v4 vs v5 (proven by probe); U8 differs
+  legitimately (18/24 DEV contracts have flag diffs, all U8 clearances on
+  fixed clauses).
+- `test_x03_uncertainty.py::test_x03_dev_tradeoff` needs NO change (counts
+  identical under v5). `test_x03_uncertainty.py` (integration) `:55` SQL
+  seed hardcodes 'm2c-rules-4' as fixture row data — keep (v4 stays
+  registered).

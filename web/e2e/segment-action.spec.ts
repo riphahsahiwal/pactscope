@@ -20,8 +20,8 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  *
  * Grounded expectations (verified live 2026-11-19, M2-C):
  * gold-nda.pdf segments to 15 clauses with classifier
- * `m2c-rules-1` (M3-B-R2, 2026-11-20: the active classifier
- * is now `m2c-rules-4`, and the expects below assert it).
+ * `m2c-rules-1` (M3-C-R2, 2026-11-22: the active classifier
+ * is now `m2c-rules-5`, and the expects below assert it).
  * Clause rows are never hand-crafted: every
  * segmentation here goes through the real endpoint, except the
  * error test, which replays the server's exact 409 envelope via
@@ -181,7 +181,7 @@ test("happy path: Segment clauses on gold NDA → 15 clauses, version shown, pan
   // No confirm step for a first segmentation.
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
   // The panel refreshed in place: 15 clauses, first and last in order.
   const items = panel(page).locator("button[data-clause-item]");
@@ -210,7 +210,7 @@ test("confirm-replace: second segmentation requires confirmation and replaces th
   const action = segmentSection(page);
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
   expect(segmentPosts).toBe(1);
   const idsBefore = await clauseIds(page, versionId);
@@ -237,7 +237,7 @@ test("confirm-replace: second segmentation requires confirmation and replaces th
     .getByRole("button", { name: "Replace clauses" })
     .click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
   expect(segmentPosts).toBe(2);
   const idsAfter = await clauseIds(page, versionId);
@@ -293,7 +293,7 @@ test("error + retry: a 409 surfaces in plain words, retry then succeeds", async 
   // Retry re-issues the request and succeeds against the real API.
   await action.getByRole("button", { name: "Retry segmentation" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
   expect(attempts).toBe(2);
   await expect(
@@ -324,7 +324,7 @@ test("double-click does not double-submit: one segment request only", async ({
   const button = action.getByRole("button", { name: "Segment clauses" });
   await button.dblclick().catch(() => undefined);
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
   expect(segmentPosts).toBe(1);
   await expect(
@@ -347,7 +347,7 @@ test("cross-tenant: no action is available for another tenant's document", async
   const action = segmentSection(page);
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
 
   // Sign in as a different seeded user (different tenant).
@@ -378,7 +378,7 @@ test("no horizontal overflow at 360, 768, 1024, 1280 px, including with the conf
   const action = segmentSection(page);
   await action.getByRole("button", { name: "Segment clauses" }).click();
   await expect(
-    action.getByText(/Segmented 15 clauses using m2c-rules-4/),
+    action.getByText(/Segmented 15 clauses using m2c-rules-5/),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     panel(page).locator("button[data-clause-item]"),
