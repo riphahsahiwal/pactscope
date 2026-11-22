@@ -135,6 +135,24 @@ keyword. Boundaries are unchanged by v4 (docs/m3/35 §5):
 the same extraction input produces identical clause spans under
 v3 and v4. ``m2c-rules-3`` stays preserved and runnable.
 
+M3-C-R2 adds ``"m2c-rules-5"`` (docs/m3/37): classification-only
+correction of the v4 secrecy-duty gate's miss (docs/m3/33) — the
+gate's duty list did not contain the fresh corpus's two dominant
+duty phrasings ("hold … in confidence", "treat [long noun phrase]
+as confidential"), so it stripped the only confidentiality
+evidence from 20/24 DEV confidentiality-gold clauses and the
+clauses fell to ``other`` or to a single stray keyword
+(``term``/``force_majeure``/``delivery``/``notices``). v5 widens
+the duty regex to the attested phrasings (``_SECRECY_DUTY_RE_V5``)
+with windows grounded in the attested gap distribution, and keeps
+the v4 indemnity subject test + position guards intact (the
+subject test's duty guard now reads the v5 regex). The gate
+fallback decision (docs/m3/37 §2.5) and the deliberately-not-
+changed list (docs/m3/37 §8) are recorded there. Boundaries are
+unchanged by v5 (docs/m3/37 §4): the same extraction input
+produces identical clause spans under v4 and v5.
+``m2c-rules-4`` stays preserved and runnable.
+
 Scoring (docs/m2/02 §3.4 — the heading is a hint, the body is the
 evidence): each keyword pattern that matches counts once per region
 — heading hits weigh 1, body single-word hits weigh 1, body
@@ -186,19 +204,26 @@ CLASSIFIER_VERSION_V2 = "m2c-rules-2"
 #: re-run selects it by name.
 CLASSIFIER_VERSION_V3 = "m2c-rules-3"
 
-#: Production (active) classifier version (M3-C-R1, docs/m3/35).
+#: The preserved M3-C-R1 version (docs/m2/01 §17, docs/m3/35).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V4 = "m2c-rules-4"
+
+#: Production (active) classifier version (M3-C-R2, docs/m3/37).
 #: The service passes this explicitly to ``segment_document``;
 #: the ``segment_document`` default stays ``CLASSIFIER_VERSION``
 #: (the frozen baseline) so the evaluation harnesses keep
 #: measuring ``m2a-rules-2`` unchanged unless they ask for the
 #: new rules by name.
-ACTIVE_CLASSIFIER_VERSION = "m2c-rules-4"
+ACTIVE_CLASSIFIER_VERSION = "m2c-rules-5"
 
 KNOWN_CLASSIFIER_VERSIONS = (
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
     CLASSIFIER_VERSION_V2,
     CLASSIFIER_VERSION_V3,
+    CLASSIFIER_VERSION_V4,
     ACTIVE_CLASSIFIER_VERSION,
 )
 
@@ -702,6 +727,26 @@ _KEYWORD_PATTERNS_V4: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]]
         tuple(_compile_keyword(keyword) for keyword in keywords),
     )
     for clause_type, keywords in _KEYWORD_RULES_V4
+)
+
+# --- m2c-rules-5 keyword changes (docs/m3/37 §2) -----------------------
+# NONE: v5 changes no keyword. ``_KEYWORD_RULES_V5`` is the v4
+# rules object itself, and ``_KEYWORD_PATTERNS_V5`` is a fresh
+# compilation of the same rules — a DISTINCT patterns object, so
+# the identity gates (``patterns is _KEYWORD_PATTERNS_V5``) in
+# ``_classify_v2`` select the v5 gate and the v5 duty regex while
+# every older version keeps exactly its recorded behaviour.
+# The v5 delta is the secrecy-duty regex alone
+# (``_SECRECY_DUTY_RE_V5`` below); keyword arithmetic is identical
+# under v4 and v5.
+_KEYWORD_RULES_V5: tuple[tuple[str, tuple[str, ...]], ...] = _KEYWORD_RULES_V4
+
+_KEYWORD_PATTERNS_V5: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V5
 )
 
 _HEADING_WEIGHT = 1
@@ -1286,7 +1331,7 @@ def _classify(
 # not match changes nothing. The order is fixed and first-match
 # wins: force majeure first (a duty to tell about an event belongs
 # to the event's type, taxonomy §2.18), then renewal, notices,
-# indemnity (m2c-rules-4 only), ip, assignment-negation, carry-out,
+# indemnity (m2c-rules-4 and m2c-rules-5), ip, assignment-negation, carry-out,
 # and the two payment contests.
 
 #: An event outside a party's control, named as such.
@@ -1517,6 +1562,109 @@ def _apply_v4_confidentiality_gate(
         return
 
 
+# --- m2c-rules-5 secrecy-duty widening (docs/m3/37 §2, docs/m3/33 §4
+# mechanism 1) --------------------------------------------------------
+# ``_SECRECY_DUTY_RE`` (v4, frozen) does not contain the fresh
+# corpus's two dominant duty phrasings: it has no ``hold … in
+# confidence`` alternative (verb "hold" unlisted, object
+# "confidence" unlisted) and its ``treat … as confidential``
+# alternative is windowed at 40 characters against noun phrases of
+# 43–55 characters, with a literal single-space tail that a line
+# break defeats (docs/m3/33 §2.1/§2.6). The v5 regex is the v4
+# regex with B's simulated widenings applied as ONE set (probe 6b
+# COMBINED_ALL, measured: DEV conf-gold 24/24, 0/259 non-conf
+# disturbed, gold-NDA 5/7, synthetic 31/32 — the one miss is an
+# ~80-char hold object, fixed by the hold-80 window below):
+# - ``hold … in confidence``, window 80 (attested genuine gap 27;
+#   80 covers the synthetic ~80-char object with 0 DEV
+#   disturbance; "held" is NOT added — no DEV attestation for a
+#   "held" duty in a confidentiality clause, docs/m3/37 §8);
+# - ``treat … as confidential``, window 40 → 80 (attested gaps
+#   33–55; 80 is margin) AND newline-tolerant tail
+#   (``as\s+confidential`` — franchise-01-c03 fails on the newline
+#   alone at gap 38);
+# - ``(safeguard|protect) … (confidential|confidentiality)``,
+#   window 40 → 120 (attested gap 55, gold-nda 2.2);
+# - ``not (pass|give|show|send|provide) … to any person`` within
+#   40 (c03's non-disclosure duty, "shall not pass them to any
+#   person");
+# - ``disclose … only the minimum`` within 40 (gold-nda 3.2);
+# - ``use … only for`` within 60 (gold-nda 2.2);
+# - ``(return|destroy) … confidential`` within 40 (gold-nda 4.1).
+# Windows are BOUNDED and grounded in the attested gap
+# distribution (docs/m3/33 §2.6) — no unlimited regex. The
+# indemnity protections are unchanged: the hold alternative needs
+# the literal words "in confidence" (no indemnity-gold DEV clause
+# contains them), and the subject test's position guard decides by
+# ORDER when a duty phrase does occur in an indemnity clause
+# (the indemnify verb must precede any duty match). "shall not
+# apply" stays deliberately NOT a duty verb.
+_SECRECY_DUTY_RE_V5 = re.compile(
+    r"\bkeep\w*\b[\s\S]{0,120}\b(confidential|secret)\b"
+    r"|\b(must|shall|will|should)\s+not\s+(disclose|reveal|use|share|publish|divulge|communicate)\b"
+    r"|\bnot(\s+to)?\s+(disclose|reveal|use|share|publish|divulge)\b"
+    r"|\bnever\s+(disclose|reveal|share|publish)\b"
+    r"|\bduty of confid\w*\b"
+    r"|\b(safeguard|protect)\b[\s\S]{0,120}\b(confidential|confidentiality)\b"
+    r"|\btreat\b[\s\S]{0,80}\bas\s+confidential\b"
+    r"|\bhold\w*\b[\s\S]{0,80}\bin confidence\b"
+    r"|\bnot\s+(pass|give|show|send|provide)\b[\s\S]{0,40}\bto any person\b"
+    r"|\bdisclose\b[\s\S]{0,40}\bonly the minimum\b"
+    r"|\buse\b[\s\S]{0,60}\bonly for\b"
+    r"|\b(return|destroy)\b[\s\S]{0,40}\bconfidential\b"
+)
+
+
+def _apply_v5_confidentiality_gate(
+    scored: list[dict[str, Any]],
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    text: str,
+) -> None:
+    """m2c-rules-5 only: the bare ``confidential`` stem scores only
+    when the clause states a secrecy duty (``_SECRECY_DUTY_RE_V5``).
+    Identical to ``_apply_v4_confidentiality_gate`` except for the
+    duty regex (docs/m3/37 §2): the v4 gate is frozen and untouched,
+    so the v5 gate is a separate function rather than a shared
+    helper. A bare defined-term mention with no secrecy duty scores
+    nothing for confidentiality; the other confidentiality keywords
+    ("non-disclosure", "proprietary information", "secret") keep
+    their credit. Mutates the ``confidentiality`` row of ``scored``
+    in place; a no-op when a duty is present or when the stem did
+    not match."""
+    if _SECRECY_DUTY_RE_V5.search(text):
+        return
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    for row, (_ptype, type_patterns), (_rtype, keywords) in zip(
+        scored, patterns, rules, strict=True
+    ):
+        if row["type"] != "confidentiality":
+            continue
+        if "confidential" not in row["matched"]:
+            return
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if keyword == "confidential":
+                continue
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        row["score"] = score
+        row["heading_hit"] = heading_hit
+        row["matched"] = matched
+        return
+
+
 def _score_types(
     heading: str | None,
     body: str,
@@ -1558,6 +1706,7 @@ def _subject_override(
     winner: str,
     scored: list[dict[str, Any]],
     indemnity_test: bool = False,
+    duty_re: re.Pattern[str] = _SECRECY_DUTY_RE,
 ) -> str | None:
     """The taxonomy operative-effect override for one clause, or
     None when no subject test fires. ``text`` is the full clause
@@ -1566,7 +1715,13 @@ def _subject_override(
     built from). First match wins, in the fixed order below.
     ``indemnity_test`` enables the m2c-rules-4 indemnity test
     (docs/m3/35 §2); it is False for every older version, so the
-    frozen rule sets keep exactly their recorded behaviour."""
+    frozen rule sets keep exactly their recorded behaviour.
+    ``duty_re`` is the secrecy-duty regex the indemnity test's
+    ordering guard reads: the v4 regex by default (v4 behaviour
+    unchanged), ``_SECRECY_DUTY_RE_V5`` under m2c-rules-5
+    (docs/m3/37 §2 — a confidentiality-first clause whose duty is
+    "hold … in confidence" must still block the test, so the guard
+    must see the widened duty list)."""
     matched_by_type = {row["type"]: set(row["matched"]) for row in scored}
 
     # 1. Force majeure: an event-list word TOGETHER WITH relief
@@ -1604,7 +1759,7 @@ def _subject_override(
         and not _NOTICES_EXCLUSION_RE.search(text)
     ):
         return "notices"
-    # 4. Indemnity (m2c-rules-4 only): an operative cover-promise —
+    # 4. Indemnity (m2c-rules-4 and m2c-rules-5): an operative cover-promise —
     # an indemnify / hold-harmless verb with a loss / claim / cost /
     # liability object — is the clause's operative subject, and beats
     # a topic word in the loss trigger ("Confidential Material",
@@ -1626,7 +1781,7 @@ def _subject_override(
     if indemnity_test:
         verb = _INDEMNITY_VERB_RE.search(text)
         if verb is not None:
-            duty = _SECRECY_DUTY_RE.search(text)
+            duty = duty_re.search(text)
             cap = _INDEMNITY_CAP_GUARD_RE.search(text)
             if (duty is None or verb.start() < duty.start()) and (
                 cap is None or verb.start() < cap.start()
@@ -1710,7 +1865,9 @@ def _classify_v2(
 ) -> tuple[str, int, str | None, bool]:
     """(clause_type, keyword_winner_score, rival, overridden) under
     ``m2c-rules-2`` — and under ``m2c-rules-4`` when called with
-    ``_KEYWORD_PATTERNS_V4`` (docs/m3/35 §2).
+    ``_KEYWORD_PATTERNS_V4`` (docs/m3/35 §2) and under
+    ``m2c-rules-5`` when called with ``_KEYWORD_PATTERNS_V5``
+    (docs/m3/37 §2).
 
     Heading-once scoring (Task 3a): the body region is
     ``operative_text`` — the full text minus a genuine title
@@ -1738,11 +1895,20 @@ def _classify_v2(
     override the keyword winner. Both are gated on the v4
     patterns object, so every older version keeps exactly its
     recorded behaviour.
+
+    ``m2c-rules-5`` only: the same shape with the widened duty
+    list — ``_apply_v5_confidentiality_gate`` (``_SECRECY_DUTY_RE_V5``)
+    and the indemnity subject test reading the v5 regex for its
+    ordering guard — gated on the v5 patterns object. Keyword
+    arithmetic is identical under v4 and v5; only the duty regex
+    differs.
     """
     body = operative_text(content, heading)
     text = content.lower()
     rules = (
-        _KEYWORD_RULES_V4
+        _KEYWORD_RULES_V5
+        if patterns is _KEYWORD_PATTERNS_V5
+        else _KEYWORD_RULES_V4
         if patterns is _KEYWORD_PATTERNS_V4
         else _KEYWORD_RULES_V2
         if patterns is _KEYWORD_PATTERNS_V2
@@ -1751,7 +1917,9 @@ def _classify_v2(
         else _KEYWORD_RULES
     )
     scored = _score_types(heading, body, patterns, rules)
-    if patterns is _KEYWORD_PATTERNS_V4:
+    if patterns is _KEYWORD_PATTERNS_V5:
+        _apply_v5_confidentiality_gate(scored, heading, body, patterns, rules, text)
+    elif patterns is _KEYWORD_PATTERNS_V4:
         _apply_v4_confidentiality_gate(scored, heading, body, patterns, rules, text)
     best_index = 0
     best_key: tuple[int, int, int] = (0, 0, 0)
@@ -1763,7 +1931,11 @@ def _classify_v2(
     winner = scored[best_index]["type"]
     winner_score = scored[best_index]["score"]
     override = _subject_override(
-        text, winner, scored, indemnity_test=(patterns is _KEYWORD_PATTERNS_V4)
+        text,
+        winner,
+        scored,
+        indemnity_test=(patterns is _KEYWORD_PATTERNS_V4 or patterns is _KEYWORD_PATTERNS_V5),
+        duty_re=(_SECRECY_DUTY_RE_V5 if patterns is _KEYWORD_PATTERNS_V5 else _SECRECY_DUTY_RE),
     )
     if override is not None and override != winner:
         return override, winner_score, winner, True
@@ -2336,39 +2508,48 @@ def segment_document(
     under it by name), ``"m2c-rules-2"`` (preserved — historical
     evaluations re-run under it by name), ``"m2c-rules-3"``
     (preserved — historical evaluations re-run under it by name),
-    or ``"m2c-rules-4"`` (``ACTIVE_CLASSIFIER_VERSION``; the
-    production service passes it explicitly). Any other value
-    raises ValueError. The frozen rule set is never edited: all
-    m2c-rules-1 behaviour is branched on ``new_rules``, all
-    m2c-rules-2 behaviour on ``new_rules_v2``, all m2c-rules-3
-    behaviour on ``new_rules_v3``, all m2c-rules-4 behaviour on
-    ``new_rules_v4``.
+    ``"m2c-rules-4"`` (preserved — historical evaluations re-run
+    under it by name), or ``"m2c-rules-5"``
+    (``ACTIVE_CLASSIFIER_VERSION``; the production service passes
+    it explicitly). Any other value raises ValueError. The frozen
+    rule set is never edited: all m2c-rules-1 behaviour is branched
+    on ``new_rules``, all m2c-rules-2 behaviour on ``new_rules_v2``,
+    all m2c-rules-3 behaviour on ``new_rules_v3``, all m2c-rules-4
+    behaviour on ``new_rules_v4``, all m2c-rules-5 behaviour on
+    ``new_rules_v5``.
     """
     if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
         raise ValueError(f"unknown classifier version: {classifier_version!r}")
     # v1 features (lettered headings, title-case headings,
     # section-body clauses, parent-first inheritance) are shared by
-    # v1, v2, v3 and v4; v2 adds its own behaviour on top, v3 adds
-    # the page-boundary guard + uncertainty flags on top of v2, and
-    # v4 adds the classification mechanisms (docs/m3/35 §2) on top
-    # of v3. The frozen path (neither flag) is untouched.
+    # v1, v2, v3, v4 and v5; v2 adds its own behaviour on top, v3 adds
+    # the page-boundary guard + uncertainty flags on top of v2, v4
+    # adds the classification mechanisms (docs/m3/35 §2) on top of
+    # v3, and v5 widens the v4 secrecy-duty list (docs/m3/37 §2) on
+    # top of v4. The frozen path (neither flag) is untouched.
     new_rules = classifier_version in (
         CLASSIFIER_VERSION_V1,
         CLASSIFIER_VERSION_V2,
         CLASSIFIER_VERSION_V3,
+        CLASSIFIER_VERSION_V4,
         ACTIVE_CLASSIFIER_VERSION,
     )
     new_rules_v2 = classifier_version in (
         CLASSIFIER_VERSION_V2,
         CLASSIFIER_VERSION_V3,
+        CLASSIFIER_VERSION_V4,
         ACTIVE_CLASSIFIER_VERSION,
     )
     new_rules_v3 = classifier_version in (
         CLASSIFIER_VERSION_V3,
+        CLASSIFIER_VERSION_V4,
         ACTIVE_CLASSIFIER_VERSION,
     )
-    new_rules_v4 = classifier_version == ACTIVE_CLASSIFIER_VERSION
-    if new_rules_v4:
+    new_rules_v4 = classifier_version == CLASSIFIER_VERSION_V4
+    new_rules_v5 = classifier_version == ACTIVE_CLASSIFIER_VERSION
+    if new_rules_v5:
+        patterns = _KEYWORD_PATTERNS_V5
+    elif new_rules_v4:
         patterns = _KEYWORD_PATTERNS_V4
     elif new_rules_v2:
         patterns = _KEYWORD_PATTERNS_V2
