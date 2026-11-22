@@ -96,20 +96,22 @@ def _classify4(heading, content):
 def test_version_constants_v4():
     # This test tracks the ACTIVE version (it is the v4 file's
     # version-constants test, not a historical-version exercise):
-    # ACTIVE moved to v6 in M3-C-R3; v5 stays registered/frozen.
+    # ACTIVE moved to v7 in M3-C-R3 workstream C2; v6 stays registered/frozen.
     from app.services.segmentation import (
         CLASSIFIER_VERSION_V3,
         CLASSIFIER_VERSION_V4,
         CLASSIFIER_VERSION_V5,
+        CLASSIFIER_VERSION_V6,
     )
 
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-6"
+    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-7"
     assert CLASSIFIER_VERSION == "m2a-rules-2"  # frozen, never edited
     assert CLASSIFIER_VERSION_V1 == "m2c-rules-1"  # frozen
     assert CLASSIFIER_VERSION_V2 == "m2c-rules-2"  # frozen
     assert CLASSIFIER_VERSION_V3 == "m2c-rules-3"  # frozen by the v4 bump
     assert CLASSIFIER_VERSION_V4 == "m2c-rules-4"  # frozen by the v5 bump
     assert CLASSIFIER_VERSION_V5 == "m2c-rules-5"  # frozen by the v6 bump
+    assert CLASSIFIER_VERSION_V6 == "m2c-rules-6"  # frozen by the v7 bump
     assert KNOWN_CLASSIFIER_VERSIONS == (
         "m2a-rules-2",
         "m2c-rules-1",
@@ -118,6 +120,7 @@ def test_version_constants_v4():
         "m2c-rules-4",
         "m2c-rules-5",
         "m2c-rules-6",
+        "m2c-rules-7",
     )
 
 
