@@ -349,18 +349,31 @@ TARGETED_FAMILY = {
 
 
 def _require_rule_version() -> None:
-    """The requested rule version must be the installed one.
+    """The requested rule version must be a dispatched version.
 
-    The harness cannot conjure a rule set that is not installed: a
-    new version arrives as module replacement by workstreams C/D.
+    D-11 (F-19 workstream A): the engine dispatches by version
+    (``risk_rules.KNOWN_RULE_SET_VERSIONS``), so a harness may pin
+    its authored version (``m3b-rules-4``) or the historical
+    ``m3b-rules-3`` via the env var and the run actually executes
+    it — the recorded version is the dispatched version. An
+    unregistered version fails here, before any evaluation.
     """
-    installed = risk_rules_module.RULE_SET_VERSION
-    assert installed == RULE_VERSION, (
-        f"requested rule version {RULE_VERSION!r} != installed "
-        f"{installed!r}: set PACTSCOPE_M3C_R3_RULE_VERSION={installed!r} "
-        "to run the installed rules, or wait for workstreams C/D to "
-        "land the requested version."
+    known = risk_rules_module.KNOWN_RULE_SET_VERSIONS
+    assert RULE_VERSION in known, (
+        f"requested rule version {RULE_VERSION!r} is not registered "
+        "in risk_rules.KNOWN_RULE_SET_VERSIONS "
+        f"{known}: set the PACTSCOPE_*_RULE_VERSION env var to a "
+        "registered version."
     )
+
+
+# Note 2026-11-23 (F-19 workstream A, D-11): this harness was
+# authored at ``m3b-rules-4`` (its default is unchanged); the
+# guard now admits ``m3b-rules-3`` as well so the §3.4 gate-2
+# v3-reproduction demonstration can run on the fresh DEV
+# material, which is the only corpus exhibiting the CS-01
+# pairing defect (CS 0.778 under v7+v3). The manifest pin and
+# all thresholds are untouched.
 
 
 def _require_classifier_registered() -> None:
@@ -1085,6 +1098,7 @@ def _evaluate_gold_split(split: str) -> dict:
             pages,
             document_version_id=uuid.uuid5(EVAL_NS, contract_id),
             classifier_version=CLASSIFIER,
+            rule_set_version=RULE_VERSION,
         )
         id_map = {c.id: mc["id"] for c, mc in zip(clauses, contract["clauses"], strict=True)}
         raw = [
@@ -1347,6 +1361,7 @@ def _run_e2e_contract(contract: dict) -> dict:
             contract_id=contract_id,
             document_version_id=version_id,
             purpose="evaluation",
+            rule_set_version=RULE_VERSION,
         )
         assert run.status == "completed", f"run {run.id} status {run.status}"
         findings = risk_repo.list_findings_for_contract(db, USER_A_ID, contract_id, limit=1000)
@@ -1948,6 +1963,7 @@ def test_m3c_r3_stale_after_resegmentation(eval_seed) -> None:  # type: ignore[n
             contract_id=contract_id,
             document_version_id=version_id,
             purpose="evaluation",
+            rule_set_version=RULE_VERSION,
         )
         assert run.status == "completed"
         before = risk_repo.list_findings_for_contract(db, USER_A_ID, contract_id, limit=1000)
@@ -1988,6 +2004,7 @@ def test_m3c_r3_invalid_reference_rejected(eval_seed) -> None:  # type: ignore[n
             contract_id=contract_id,
             document_version_id=version_id,
             purpose="evaluation",
+            rule_set_version=RULE_VERSION,
         )
         assert run.status == "completed"
         set_tenant_context(db, USER_A_ID)
@@ -1996,7 +2013,11 @@ def test_m3c_r3_invalid_reference_rejected(eval_seed) -> None:  # type: ignore[n
         page_quality = {p.page_number: p.extraction_quality for p in pages}
         children_ids = {c.parent_clause_id for c in clauses if c.parent_clause_id is not None}
         evaluation = evaluate_rules(
-            clauses, pages, document_version_id=version_id, classifier_version=CLASSIFIER
+            clauses,
+            pages,
+            document_version_id=version_id,
+            classifier_version=CLASSIFIER,
+            rule_set_version=RULE_VERSION,
         )
         assert evaluation.candidates, "expected engine candidates to forge"
         original = evaluation.candidates[0]
@@ -2048,6 +2069,7 @@ def test_m3c_r3_cross_tenant_isolated(eval_seed) -> None:  # type: ignore[no-unt
             contract_id=contract_id,
             document_version_id=version_id,
             purpose="evaluation",
+            rule_set_version=RULE_VERSION,
         )
         assert run.status == "completed"
         from app.core.errors import ApiError
@@ -2059,6 +2081,7 @@ def test_m3c_r3_cross_tenant_isolated(eval_seed) -> None:  # type: ignore[no-unt
                 contract_id=contract_id,
                 document_version_id=version_id,
                 purpose="evaluation",
+                rule_set_version=RULE_VERSION,
             )
         assert excinfo.value.status_code == 404
         assert excinfo.value.code == "RESOURCE_NOT_FOUND"
@@ -2132,6 +2155,7 @@ def _find_firing(split: str, category: str, rule_id: str | None = None):  # type
             pages,
             document_version_id=uuid.uuid5(EVAL_NS, contract_id),
             classifier_version=CLASSIFIER,
+            rule_set_version=RULE_VERSION,
         )
         for cand in result.candidates:
             if cand.category == category and (rule_id is None or cand.rule_id == rule_id):
@@ -2184,7 +2208,11 @@ def test_m3c_r3_abstention_scenarios() -> None:
 
     def _run(clauses, pages):  # type: ignore[no-untyped-def]
         return evaluate_rules(
-            clauses, pages, document_version_id=version_id, classifier_version=CLASSIFIER
+            clauses,
+            pages,
+            document_version_id=version_id,
+            classifier_version=CLASSIFIER,
+            rule_set_version=RULE_VERSION,
         )
 
     # X-01: retype to "other" — invisible to payment_terms rules.
