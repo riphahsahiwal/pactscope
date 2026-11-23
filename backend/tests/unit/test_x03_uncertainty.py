@@ -365,7 +365,19 @@ def _dev_counts(fixture_dir: Path) -> tuple[int, int, int]:  # type: ignore[no-u
     "fixture_dir,expected",
     [
         ("m3c-eval", (182, 1, 12)),
-        ("m3b-r2-eval", (141, 10, 9)),
+        # Amended 2026-11-23 (workstream C3, F-17 Option A,
+        # docs/m3/43 §9/probe4): the CS-01 positive
+        # survival-evidence qualification (``m3b-rules-4``) fixes
+        # the second instance of the pairing defect on m3b-r2 DEV
+        # — CS 14/2/2 -> 16/0/0 — so the measured counts move
+        # (141, 10, 9) -> (143, 8, 7): +2 TP, -2 FP (both
+        # upstream-error wrong-partner emissions), -2 FN (both
+        # rule-error missed gold pairs). Recorded measurement
+        # only; no threshold, denominator, or gold mapping
+        # changes, and the X-03 trade-off narrative below is
+        # untouched. The other two corpora are byte-identical
+        # under v4 (confirmed by the real harness).
+        ("m3b-r2-eval", (143, 8, 7)),
         ("m3b-r1-eval", (78, 0, 0)),
     ],
 )

@@ -68,7 +68,7 @@ def test_analyze_happy_path(api_client, token_a, seeded_db):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "completed"
-    assert body["rule_version"] == "m3b-rules-3"  # M3-B-R2 rule fixes
+    assert body["rule_version"] == "m3b-rules-4"  # M3-C-R3 rule fixes (C3, F-17)
     assert body["classifier_version"] == "m2c-rules-7"  # M3-C-R3 classifier fixes
     assert body["taxonomy_version"] == "0.2"
     assert body["rubric_version"] == "0.1"

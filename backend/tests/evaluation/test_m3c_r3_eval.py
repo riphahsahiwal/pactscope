@@ -89,11 +89,13 @@ VERSION SELECTION (parameterized, never hard-coded): the classifier
 version and the rule-set version are read from the environment at
 import time — ``PACTSCOPE_M3C_R3_CLASSIFIER_VERSION`` (default
 ``m2c-rules-7``) and ``PACTSCOPE_M3C_R3_RULE_VERSION`` (default
-``m3b-rules-3``). The defaults are the versions in force when this
-harness was written, as amended 2026-11-22 by workstream C2 (see the
-amendment note at ``CLASSIFIER`` below): ``m2c-rules-7`` is the
-installed ACTIVE classifier version on this branch, and
-``m3b-rules-3`` is the rule set the corpus was authored against. The R3 generator records NO
+``m3b-rules-4``). The defaults are the versions in force when this
+harness was written, as amended 2026-11-22 by workstream C2 and
+2026-11-23 by workstream C3 (see the amendment notes at
+``CLASSIFIER`` below): ``m2c-rules-7`` is the installed ACTIVE
+classifier version on this branch, ``m3b-rules-4`` is the installed
+rule version on this branch, and ``m3b-rules-3`` is the rule set
+the corpus was authored against (manifest pin, unchanged). The R3 generator records NO
 segmenter label and NO upstream-error case (freeze discipline:
 the R2 freeze-process deviation — TEST segmentation aggregated and
 ``segmented_label`` recorded per clause including TEST — is NOT
@@ -249,14 +251,22 @@ EVAL_NS = uuid.UUID("5b3b0000-0000-4000-8000-0000000000f7")
 # (M1 only, preserved unchanged) and not the as-written default
 # ``m2c-rules-5``. Thresholds, labels, and corpus are untouched by
 # this amendment, and the gate has not run.
+# Amendment 2026-11-23 (workstream C3): per founder decision F-17
+# (Option A, 2026-11-23 ~02:59 PKT), the judged rule version is
+# ``m3b-rules-4`` (CS-01 positive survival-evidence qualification
+# only, docs/m3/43), not ``m3b-rules-3`` (preserved unchanged as
+# the behaviour the pre-C3 code implemented). The manifest pin
+# (``rule_set_version == "m3b-rules-3"``) is the authored-against
+# version and is NOT amended. Thresholds, labels, and corpus are
+# untouched by this amendment, and the gate has not run.
 # Version selection (see the module docstring): env vars, never
 # hard-coded. Defaults are the versions installed on this branch
-# (m2c-rules-7 / m3b-rules-3); the gate sets them explicitly via the
+# (m2c-rules-7 / m3b-rules-4); the gate sets them explicitly via the
 # env vars, so the gate run is unaffected by these defaults. CI runs
 # without env vars, so the defaults MUST match the installed versions
 # or the ungated DEV / scenario tests fail the version guard below.
 CLASSIFIER = os.environ.get("PACTSCOPE_M3C_R3_CLASSIFIER_VERSION", "m2c-rules-7")
-RULE_VERSION = os.environ.get("PACTSCOPE_M3C_R3_RULE_VERSION", "m3b-rules-3")
+RULE_VERSION = os.environ.get("PACTSCOPE_M3C_R3_RULE_VERSION", "m3b-rules-4")
 
 # Gate env var: TEST tests run ONLY when this is set to "1"
 # (coordinator's gate run). Same pattern as PACTSCOPE_RUN_M3C_EVAL.
