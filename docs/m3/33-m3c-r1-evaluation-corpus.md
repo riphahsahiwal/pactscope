@@ -713,7 +713,7 @@ negatives per split). The generator writes the manifest from the
 same in-memory build as the PDFs/DOCX, so the manifest cannot
 drift from the fixtures.
 
-Harness (`backend/tests/evaluation/test_m3c_r1_eval.py`, 13 test
+Harness (`backend/tests/evaluation/test_m3c_r1_eval.py`, 14 test
 functions, all renamed `test_m3c_*` → `test_m3c_r1_*`):
 
 - Env vars: `PACTSCOPE_RUN_M3C_R1_EVAL=1` (gate),
@@ -723,6 +723,13 @@ functions, all renamed `test_m3c_*` → `test_m3c_r1_*`):
   (default `m3b-rules-3`).
 - Evaluation namespace `5b3b0000-0000-4000-8000-0000000000f5`
   (differs from m3b f1, R1 f2, R2 f3, m3c f4).
+
+> **Amendment 2026-11-23 (F-19 Workstream C, C-13):** this section and
+> §14 previously said the harness has "13 test functions". The gate
+> file has **14** `def test_` functions (verified by direct count;
+> §9 already said "14 tests, 11 passed, 3 TEST-gated skipped"). Both
+> occurrences were corrected to 14; the prior wording is preserved
+> here and in `docs/MEMORY.md` §10.
 - Gate assertions: `_assert_gate_bars` (overall P ≥ 0.80, R ≥
   0.60, FDP ≤ 0.20, per-category FDP ≤ 0.30 for every category
   with ≥ 10 gold positives, evidence-verification rejection ≤
@@ -811,7 +818,7 @@ functions, all renamed `test_m3c_*` → `test_m3c_r1_*`):
   per-category FDP ≤ 0.30; rejection ≤ 0.05; targeted-family F1 ≥
   0.90; zero-recall contracts = 0; three zero-invariants).
 - **Harness version:** `test_m3c_r1_eval.py` as committed on this
-  branch (13 test functions; `_assert_gate_bars` asserts every
+  branch (14 test functions; `_assert_gate_bars` asserts every
   judged bar; see §12).
 - **Final DEV run (before freeze):** 11 passed / 3 TEST-gated
   skipped / 0 failures (classifier `m2c-rules-3`, rules

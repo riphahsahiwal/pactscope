@@ -1,7 +1,13 @@
 # API Contract
 
 **Base path:** `/api/v1`  
-**Status:** Proposed interface; no endpoint is verified as implemented. The frontend and backend must agree on this contract before integration.
+**Status:** implemented contract, verified against the running API
+through M3-C-R3 (merged 2026-11-23). §5 is the inventory: the
+endpoints marked "implemented" are live; the graph, report,
+review-decision, and playbook endpoints are NOT implemented
+(M4/M5, planned). Examples show the versions active on `main`
+(classifier `m2c-rules-7`, risk rules `m3b-rules-4`) unless a
+section says otherwise.
 
 ## 1. Conventions
 
@@ -190,8 +196,8 @@ Response `200`:
   "contract_id": "00000000-0000-0000-0000-000000000001",
   "status": "completed",
   "error_code": null,
-  "rule_version": "m3b-rules-3",
-  "classifier_version": "m2c-rules-2",
+  "rule_version": "m3b-rules-4",
+  "classifier_version": "m2c-rules-7",
   "taxonomy_version": "0.2",
   "rubric_version": "0.1",
   "verifier_version": "evidence-verifier-1",
@@ -242,10 +248,10 @@ draft (both paragraphs), flagged `disclaimer_provisional: true`
   "confidence": "high",
   "source_method": "rule",
   "rule_id": "m3b-liability_cap-01",
-  "rule_version": "m3b-rules-3",
+  "rule_version": "m3b-rules-4",
   "taxonomy_version": "0.2",
   "rubric_version": "0.1",
-  "classifier_version": "m2c-rules-2",
+  "classifier_version": "m2c-rules-7",
   "review_status": "unreviewed",
   "candidate_status": "proposed",
   "invalidation_reason": null,
@@ -362,8 +368,9 @@ tenant's version/clause, 401 without a token. Clause fields: `id`,
 `start_char`, `end_char`, `ordinal`, `classification_confidence`
 (`high`/`medium`/`low` — a deterministic uncertainty label, not a
 probability), `classifier_version` (the active rules version —
-`m2c-rules-3` as of M3-C; rows segmented earlier carry
-`m2a-rules-2`, `m2c-rules-1`, or `m2c-rules-2`), `secondary_candidate`
+`m2c-rules-7` as of M3-C-R3, merged 2026-11-23; rows segmented earlier carry
+the version that was active at the time: `m2a-rules-2`, `m2c-rules-1`,
+`m2c-rules-2`, `m2c-rules-3`, `m2c-rules-4`, or `m2c-rules-5`), `secondary_candidate`
 (read-only, M3-C-R1 migration 010, X-03 Option A): the classifier's
 runner-up taxonomy label for this clause, or NULL — bound to
 `classifier_version` (a rival recorded under one version means

@@ -12,7 +12,12 @@ Before significant implementation, read `README.md`, `docs/PRD.md`, `docs/ARCHIT
 
 ## Repository status and commands
 
-The repository scaffold, package manifests, and lockfiles are not verified as present. These are intended commands only; confirm them against the actual repository before claiming they work.
+The repository scaffold, package manifests, and lockfiles are verified
+as present (M0, 2026-11-17, and every milestone since):
+`backend/requirements.lock` and `web/package-lock.json` are committed.
+The commands below are the intended commands for the current layout
+(frontend directory is `web/`, not `frontend/`); confirm them against
+the actual repository before claiming they work.
 
 ### Windows PowerShell — intended commands
 
@@ -26,13 +31,13 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 
 # In another PowerShell window: frontend
-cd frontend
+cd web
 npm install
 npm run dev
 
 # Tests / quality (only after scripts are configured)
 cd ..\backend; pytest -q
-cd ..\frontend; npm run lint; npm run test
+cd ..\web; npm run lint; npm run test
 npx playwright test
 ```
 
@@ -58,9 +63,9 @@ If a command or script does not exist, say so and add/configure it as part of th
 
 | Path | Responsibility |
 |---|---|
-| `frontend/app/` | Routes and page composition |
-| `frontend/components/` | Reusable UI, document viewer, clause/finding panels, graph |
-| `frontend/lib/` | API/auth clients and shared utilities |
+| `web/app/` | Routes and page composition |
+| `web/components/` | Reusable UI, document viewer, clause/finding panels, graph |
+| `web/lib/` | API/auth clients and shared utilities |
 | `backend/app/api/v1/` | HTTP routes, auth dependencies, request/response schemas |
 | `backend/app/core/` | Configuration, security, logging |
 | `backend/app/models/` | Persistence models |

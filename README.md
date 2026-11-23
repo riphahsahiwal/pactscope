@@ -13,12 +13,33 @@ or compliance.
 
 ## Status
 
-**Milestone M0 Gate 1 — complete 2026-11-17.** See `docs/PLAN.md` for
-the phase status and the completion report at
-`~/workspace/your_files/pactscope-m0-completion-report-2026-11-17.md`.
-Nothing in this repository is a deployed service. No real client
-contracts are stored here; development and test data are synthetic
-only. STOP: Gate 2 and M1 need separate founder approval.
+**M3-C-R3 merged into `main` 2026-11-23 (founder decision F-18, Option A).**
+PR #6 merged as `f5371ac` (parents `0e97b68` + `295e14f`); PR #3 / #4 /
+#5 superseded via ancestry, never merged separately. Doc follow-up
+`14a7b24`. See `docs/PLAN.md` for the full phase status and the
+completion reports in `~/workspace/your_files/` (M3-C-R3 report,
+F-18 merge execution report).
+
+- **Active versions on `main`:** classifier `m2c-rules-7`, risk rules
+  `m3b-rules-4`, extraction `m3c-extraction-1`, Alembic head 010,
+  34 RLS policies.
+- **Verified on the merged tree:** backend 1286 collected / 1262 passed /
+  0 failed / 24 skipped; frontend typecheck 0 / lint 0 / Vitest 73/73 /
+  build 0; Playwright 36/36; remote CI run 45156916297 success on
+  `f5371ac`. The frozen TEST gate passed 12/12 on candidate `ae1131e`
+  (CS recall 1.000, indemnity 1.000); the corpus `m3c-r3-eval-1` is
+  SPENT and must never be re-run for tuning.
+- **History, not rewritten:** M3-C failed its gate (confidentiality FDP
+  0.400 vs ≤0.30); M3-C-R1 passed its 10-bar gate but failed regression
+  (CS recall 0.333, Playwright 30/36); M3-C-R2 failed its gate 11/12
+  (CS recall 0.778 vs 0.80 bar, Playwright 28/36). Those verdicts
+  stand in `docs/PLAN.md` and `docs/MEMORY.md`.
+- M1, M2-A/B/C, M3-A are complete and accepted; M3-B is merged;
+  M4–M8 remain PLANNED, not implemented. Nothing in this repository
+  is a deployed service. No real client contracts are stored here;
+  development and test data are synthetic only. STOP: Gate 2 (hosted
+  Supabase) is still deferred and not authorised; no deployment, no
+  M4–M8 work, and no D-11 fix without separate founder authorization.
 
 ## Stack (M0, verified)
 
@@ -32,8 +53,9 @@ only. STOP: Gate 2 and M1 need separate founder approval.
   not authorised.
 - Auth (M0): local-only JWT stub — dev tokens by email, no password in
   local mode. Hosted auth is Gate 2.
-- Tests: pytest (backend, 22 tests), Vitest + React Testing Library
-  (frontend, 5 tests), Playwright (end-to-end smoke tests).
+- Tests: pytest (backend, 1286 collected / 1262 passed / 0 failed /
+  24 skipped on the merged tree, 2026-11-23), Vitest + React Testing
+  Library (frontend, 73/73), Playwright (36/36).
 - CI: GitHub Actions (advisory — branch protection is unavailable on
   GitHub Free private repos).
 

@@ -1,6 +1,10 @@
 # Testing and Quality Strategy
 
-**Status:** Planned testing strategy. Tool versions, CI provider, and numeric coverage thresholds are TBD until the scaffold exists.
+**Status:** implemented testing strategy. The scaffold exists
+(backend pytest, Vitest, Playwright, GitHub Actions CI); frozen
+evaluation corpora and numeric acceptance thresholds are set per
+milestone in §7 and in `docs/m3/` — see the per-milestone records,
+not this header, for the current bars.
 
 ## 1. Testing goals
 
@@ -74,6 +78,20 @@ Backend (`backend/tests/`):
 ### Deterministic retrieval coverage (M3-A)
 
 `backend/tests/unit/test_retrieval.py` (16 tests): ranking tiers and ordinal tie-breaking, determinism (same inputs twice → byte-identical JSON), zero-result and ambiguous-result handling, snippet exactness. `backend/tests/api/test_retrieval_endpoints.py` (9 tests): tenant authorization, version scoping, cross-tenant 404, cross-document boundary, 401/422 cases. `backend/tests/evaluation/test_retrieval_benchmark.py` (1 test): labelled query set `m3-retrieval-1` (41 queries) against the frozen `m2c-eval-1` TEST split — Recall@5 1.0000, Recall@10 1.0000, MRR 0.9878, nDCG@10 0.9897 (binary relevance; measurements, not gates). Run: `cd backend && TMPDIR=~/workspace/pactscope/.tmp .venv/bin/python -m pytest tests/unit/test_retrieval.py tests/api/test_retrieval_endpoints.py tests/evaluation/test_retrieval_benchmark.py -q` — 26 passed.
+
+### M3-B / M3-C / R1 / R2 / R3 evaluation and regression coverage
+
+- `backend/tests/evaluation/test_m3b_evaluation.py` + `test_m3b_dataset.py` — M3-B frozen corpus `m3b-eval-1` (Singapore voice) and its TEST gate (12 bars); verdict NOT COMPLETE (recall 0.590, `payment_terms` FDP 0.333). `m3b_metrics.py` is the shared harness helper.
+- `backend/tests/evaluation/test_m3b_r1_evaluation.py` + `test_m3b_r1_dataset.py` — M3-B-R1 corpus `m3b-r1-eval-1` (NZ voice); verdict NOT COMPLETE (per-category FDP fails on `termination_rights` / `payment_terms`).
+- `backend/tests/evaluation/test_m3b_r2_eval.py` + `test_m3b_r2_dataset.py` — M3-B-R2 corpus `m3b-r2-eval-1` (Australian voice); verdict PASS, all bars met. `m3b_r1_metrics.py` / `m3b_r2_metrics.py` are the per-round harness helpers.
+- `backend/tests/evaluation/test_m3c_eval.py` — M3-C corpus `m3c-eval-1` (Ireland voice, 14 test functions); verdict NOT COMPLETE — per-category FDP fails on `confidentiality_survival` 0.400 vs ≤0.30 (12/12 FPs upstream).
+- `backend/tests/evaluation/test_m3c_r1_eval.py` — M3-C-R1 corpus `m3c-r1-eval-1` (14 test functions, 3 TEST-gated); frozen TEST gate passed all 10 bars, but the round FAILED on regression (CS recall 0.333 TEST / 0.444 DEV; Playwright 30/36). Full record `docs/m3/33`.
+- `backend/tests/evaluation/test_m3c_r2_eval.py` — M3-C-R2 corpus `m3c-r2-eval-1`; frozen TEST gate 11/12 — CS recall 0.778 (14/18) vs 0.80 bar. Full record `docs/m3/34`.
+- `backend/tests/evaluation/test_m3c_r3_eval.py` — M3-C-R3 corpus `m3c-r3-eval-1` (14 test functions; Nigeria voice); frozen TEST gate 12/12 PASS on candidate `ae1131e` (CS recall 1.000, indemnity 1.000, e2e 199/0/2). The corpus is SPENT — the gate must never be re-run for tuning. Full record `docs/m3/39`.
+- `web/e2e/risk-candidates.spec.ts` — analysis-run candidate/abstention counts in the viewer (gold NDA: 10 candidates / 13 abstentions under `m2c-rules-7` + `m3b-rules-4`); 7 journeys. `web/e2e/segmentation-quality.spec.ts` — segmentation-quality diagnostic bands and viewer warning (M3-C). Full browser suite on the merged tree: 36/36 (2026-11-23).
+- `backend/tests/integration/test_migration_009.py`, `test_migration_009_rls.py`, `test_migration_010.py` — scratch-DB verification for migrations 009 (M3-B risk tables, 17 → 34 RLS policies) and 010 (M3-C-R1 `secondary_candidate` column, 34 → 34 policies).
+
+All M3-C-R1/R2/R3 corpora are SPENT. A future fix round needs a fresh corpus; no spent TEST set may be used for tuning.
 - `unit/test_segmentation_m2c.py` — M2-C unit tests for the new heading/section/parent rules (19 tests; frozen `m2a-rules-2` behaviour pinned alongside).
 - `web/e2e/clause-panel.spec.ts` — M2-C Playwright: panel order/labels/confidence, click-to-source-page navigation, keyboard navigation, DOCX without invented pages, cross-tenant 404, no overflow at 360/768/1024/1280 (5 tests, run against live API + dev server + seeded dev DB).
 - `web/e2e/segment-action.spec.ts` — M3-A workstream E Playwright: happy path (gold NDA → 15 clauses, `m2c-rules-1`, panel lists 15 in order); confirm-replace (Cancel sends no segment POST, Replace sends one, all clause IDs change, count stays 15); error + retry (intercepted exact-409 envelope → plain-language message with no CONFLICT/409 text, retry succeeds); double-click → one segment request; cross-tenant → no action and no panel; no overflow at 360/768/1024/1280, including with the confirm dialog open at 360 px (6 tests; `beforeAll` warm-up + 120 s per-test timeout — cold Turbopack compiles otherwise exceed the 30 s default on the first tests).

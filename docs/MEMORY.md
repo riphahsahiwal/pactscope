@@ -79,8 +79,8 @@ The graph contribution must be measured with ablations. Do not assume more compo
 - Final private object storage provider: TBD.
 - Whether MVP requires organization collaboration or may start as a single-user workspace: TBD.
 - Retention, deletion, legal hold, and backup policies: TBD.
-- Maximum upload bytes, page count, job concurrency, and timeout: TBD.
-- Initial legal taxonomy, risk categories, severity scale, and reviewer validation process: TBD.
+- Maximum upload bytes, page count, job concurrency, and timeout: DECIDED in M1 (2026-11-18, founder-approved via D-01–D-03): 10 MiB file size, 100 PDF pages, 60 s extraction budget, max 2 concurrent uploads/extractions, 10 uploads/hour/user — see `docs/API.md` §13. Retention period remains TBD.
+- Initial legal taxonomy, risk categories, severity scale, and reviewer validation process: taxonomy v0.2 + 11 risk categories + severity rubric v0.1 exist as PROVISIONAL artefacts (M2-A / M3-A); qualified reviewer validation is still TBD — D-10 OPEN, no reviewer appointed, nothing described as legally validated.
 - Dataset access and licenses: TBD.
 - Embedding model and vector dimension: TBD.
 - Optional local LLM model, quantization, and CPU performance: TBD.
@@ -187,7 +187,6 @@ The graph contribution must be measured with ablations. Do not assume more compo
 | No approved gold dataset/taxonomy | Blocks credible model evaluation | TBD | Open |
 | No selected worker/queue | Long-running analysis reliability unresolved | TBD | Open |
 | No verified UI reference tokens/Figma file | UI implementation should not claim exact reference fidelity | TBD | Open |
-| No end-to-end prototype or benchmark evidence | Feasibility and performance unverified | TBD | Open |
 | `CurrentUser.organization_ids` always empty in M0 (membership load runs before tenant context is set) | Per-organisation endpoint guard unused; authorisation rests on RLS + repository join | TBD | **Closed in Phase L2 (2026-11-18):** context set before the membership query; 5 regression tests, principal test shown failing before and passing after the fix |
 
 ## 9. Change log
@@ -215,8 +214,386 @@ The graph contribution must be measured with ablations. Do not assume more compo
 | 2026-11-20 | **M3-B-R1 fix round AUTHORIZED 2026-11-20 13:48 PKT (supersedes the original M3-B authorization; do NOT repeat the original evaluation or restart from scratch) and built 2026-11-20 — verdict NOT COMPLETE:** branch `work/m3b-r1` from `work/m3b-incomplete` at `62b34fb` (original branch preserved untouched at `6b38658`), HEAD `1514ab5`, pushed; draft PR #1 (DO NOT MERGE), CI run 44739033067 success (backend + frontend jobs pass). Fresh corpus `m3b-r1-eval-1` (12 contracts, 335 clauses, 198 gold annotations, 172 hard negatives; NZ voice/NZD/2029; manifest SHA-256 `74b44113…e17e17c`; DEV/TEST split by contract; `docs/m3/15`). Heading-strip interface fix (`backend/app/services/risk_text.py`, title-only strip; `m3b-rules-1` → `m3b-rules-2`; `docs/m3/16`) + pattern-gap fixes (currency incl. SGD, "days'", LP-01 hours/within-less, month-end timing, levy/non-renewal vocab, LC-04 triple, TR/CoC/IS/IP; `docs/m3/17`); CoC-02 provisional interpretation preserved, disputed cases in `docs/m3/11` §14; no gold labels changed; D-10 stays deferred. **Fresh TEST gate evaluated once + verification re-run with zero code changes (identical numbers):** gold precision 0.965 / recall 0.908 / FDP 0.035 (all bars pass); end-to-end precision 0.870 / recall 0.783 / FDP 0.130 / rejection 0.000 (overall bars pass) BUT per-category FDP **termination_rights 0.467 FAIL** and **payment_terms 0.375 FAIL** (bar ≤0.30); all three safety invariants 0. Attribution: 10/14 end-to-end FPs upstream (6× force-majeure→termination mislabels feeding TR-02; delivery/termination→payment feeding PT-01/PT-04) + 3× PT-04 rule-error pairs + 1× LP-01; 19/26 FNs upstream (8× renewal→term killing auto_renewal, R 0.273 e2e vs 1.000 gold). Held-out IP gap: gold IP recall 0.250 (3/12) vs DEV perfect. E2E gold-NDA count 12 → 11 (removed candidate was a CS-03 false positive created by the heading defect; proven by running both rule versions over the same segmented rows). Regression on final commit: backend full suite + frontend typecheck/lint/Vitest 63/63/build + ruff/mypy/pip-audit clean (see report §4); Playwright full suite re-run after a VM replacement + quota wait (see report §4). No migration (DBs at 009); no new dependencies. Spent `m3b-eval-1` TEST was executed once accidentally during workstream C (no tuning, numbers deleted, tests now gated behind `PACTSCOPE_RUN_M3B_TEST=1`). **Founder decision owed:** classifier-scoped fix round on a second fresh corpus, a bar revision, or otherwise — none started; `m3b-r1-eval-1` TEST is now spent. STOP after M3-B-R1. | `~/workspace/your_files/pactscope-m3b-r1-completion-report-2026-11-20.md` (verdict NOT COMPLETE); branch `work/m3b-r1` @ `1514ab5`, draft PR #1, CI run 44739033067 success |
 | 2026-11-20 | **M3-B-R2 fix round AUTHORIZED 2026-11-20 20:39 PKT and built 2026-11-20 — verdict PASS:** branch `work/m3b-r2` from `work/m3b-r1` @ `f335f59`, HEAD `afe1658` (commits `6241191` implementation + `afe1658` CI harness-default fix), pushed; draft PR #2 (DO NOT MERGE — FOUNDER APPROVAL REQUIRED), CI run 44790099313 success (first run 44787407528 failed on stale harness defaults `m2c-rules-1`/`m3b-rules-2` vs installed `m2c-rules-2`/`m3b-rules-3`; fixed test-only, gate unaffected). Audit first (`docs/m3/18`): the R1 claim "no `force_majeure` label" was literally wrong — the label exists in taxonomy v0.2 with keywords; the failure is scoring (bare "event" 2 vs termination 4); heading text counted twice; ties resolve by taxonomy order; X-03 dead in production (`secondary_candidate` never stored). New classifier `m2c-rules-2` (FM subject tests, delivery/payment, renewal/term, notices, IP disambiguation, heading-once, rival + confidence capping, date guard, DOCX paragraph expansion) + new rules `m3b-rules-3` (PT-04 positive-evidence requirement; IP-01/IP-03 ownership patterns). `m2c-rules-1`/`m2a-rules-2` frozen and reproducible (all seven `m2a`–`m2d` baselines reproduce exactly; `m2d` improves under v2). Fresh corpus `m3b-r2-eval-1` (12 contracts, 442 clauses, 316 gold, 181 hard negatives; Australian voice/AUD/2030; manifest SHA-256 `16d29d9f…ee0b6`; 3× regeneration byte-identical; TEST ≥10 positives + ≥10 hard negatives per category). **Fresh TEST gate evaluated once + verification re-run (zero code changes) + re-verification on the final head — identical numbers all three times:** gold P 0.965 / R 0.994 / FDP 0.035; end-to-end P 0.889 / R 0.723 / FDP 0.111, worst per-category FDP 0.250 (`liability_cap`), rejection 0.000, three zero invariants 0 — **every bar passes**. Headline movements vs R1: `termination_rights` FDP 0.467 → 0.000, `payment_terms` FDP 0.375 → 0.077, `auto_renewal` e2e recall 0.273 → 0.727, IP-ownership gold recall 0.250 → 1.000 (e2e 0.867). Attribution: 10/15 FPs upstream, 43/46 FNs upstream; 28/46 FNs + 7/15 FPs from one TEST contract (`m3b-r2-franchise-02`, 16 vs 40 clauses — unnumbered ALL-CAPS PDF headings; DOCX paragraph fix does not apply); excluding it, e2e recall would be 0.870 — reported, not fixed (TEST spent). Lowest e2e recall `indemnity_scope` 0.533, all 7 FNs upstream. Severity systematically understated (gold high → emitted low/medium, 12 gold / 9 e2e disagreements) — not scored, disclosed. Regression: backend 707 passed / 0 failed / 6 skipped (CI config 713/0/12), ruff/mypy/pip-audit/typecheck/lint/Vitest 63/63/build clean; **one clean full Playwright run 31/31**. No migration (DBs at 009); 17 RLS policies unchanged; no new dependencies; D-10 still OPEN; CoC-02 provisional interpretation preserved. Commit-graph reconciliation: `62b34fb` is the M3-B implementation commit, `6b38658` the docs follow-up on top of it on `work/m3b-incomplete` (verified, never rewritten). **STOP after the R2 report — no merge into `main`, no M4/M5, no hosted Gate 2, no deployment without separate founder authorization.** | `~/workspace/your_files/pactscope-m3b-r2-completion-report-2026-11-20.md` (verdict PASS); branch `work/m3b-r2` @ `afe1658`, draft PR #2, CI run 44790099313 success |
 
-| 2026-11-21 | **M3-B MERGED + M3-C built — verdict NOT COMPLETE** (founder-authorized 2026-11-21 01:38 PKT; stop after the M3-C report): PR #2 merged into `main` @ `0e97b68` (parents `0f23572` + `3079246`; CI run 44813484946 success); PR #1 superseded via ancestry (never merged separately). M3-C: audit `docs/m3/25` (text-only heuristics insufficient for PDF paragraph structure; resolving signal is the vertical gap between text lines vs modal line pitch, via pypdf `visitor_text`) + merge record `docs/m3/26`; `m2c-rules-3` (layout-aware extraction inserts blank lines at paragraph breaks, page-boundary guard, per-clause uncertainty flags; `PIPELINE_VERSION m3c-extraction-1`; `docs/m3/28`); deterministic segmentation-quality diagnostic + viewer limitation warning (`docs/m3/29`, endpoint `GET /documents/{id}/segmentation-quality`, bands ok/uncertain/incomplete-signals, no completeness percentage); fresh Ireland-voice corpus `m3c-eval-1` (12 contracts, 531 clauses, 387 gold, 236 hard negatives; manifest SHA-256 `6abaf6c4…ecc50`; `docs/m3/27`); regression/pins (`docs/m3/30`); X-03 design proposal only (`docs/m3/31` — persist `secondary_candidate` vs conservative analysis-time checks; no migration). **Fresh TEST gate evaluated once + identical verification re-run (zero code changes):** gold P=R=F1 1.000; end-to-end P 0.902 / R 0.808 / FDP 0.098, rejection 0.000; segmentation exact F1 0.979; targeted unnumbered-PDF family F1 0.936; structural gate passes (no zero-recall TEST contract; per-contract e2e recall 0.656–0.853) — **but per-category FDP FAILS: `confidentiality_survival` 0.400 vs ≤0.30 (12/12 FPs upstream — indemnity clauses labelled confidentiality); liability_cap 0.294 passes barely; indemnity_scope e2e recall 0.250, liability_cap 0.414; all 37 FNs upstream, 0 rule errors.** The harness's `test_m3c_e2e_test` asserts only the structural gate; the M3-B bars are judged by the coordinator from the frozen thresholds — the harness passing does not override the bar failure. Regression: backend 805 tests, 790 passed / 0 failed / 0 errors / 15 skipped (CI config; gated TEST evaluations only), ruff/mypy/pip-audit clean, Vitest 73/73, typecheck/lint/build clean; **one clean full Playwright run 36/36**. No migration (DBs at 009); no new dependencies; D-10 still OPEN; `missing_provision` dormant; severity NOT recalibrated (TEST e2e severity agreements 156/156 among TPs; the R2 §14 understatement finding stands unaddressed by design). `m3c-eval-1` TEST is spent. **Founder decision owed:** fix round on a fresh corpus, a bar revision, or otherwise. | `~/workspace/your_files/pactscope-m3c-completion-report-2026-11-21.md` (verdict NOT COMPLETE); branch `work/m3c` @ `262ef28`, draft PR #3 (DO NOT MERGE), CI run 44834936198 success |
+| 2026-11-21 | **M3-B MERGED + M3-C built — verdict NOT COMPLETE** (founder-authorized 2026-11-21 01:38 PKT; stop after the M3-C report): PR #2 merged into `main` @ `0e97b68` (parents `0f23572` + `3079246`; CI run 44813484946 success); PR #1 superseded via ancestry (never merged separately). M3-C: audit `docs/m3/25` (text-only heuristics insufficient for PDF paragraph structure; resolving signal is the vertical gap between text lines vs modal line pitch, via pypdf `visitor_text`) + merge record `docs/m3/26`; `m2c-rules-3` (layout-aware extraction inserts blank lines at paragraph breaks, page-boundary guard, per-clause uncertainty flags; `PIPELINE_VERSION m3c-extraction-1`; `docs/m3/28`); deterministic segmentation-quality diagnostic + viewer limitation warning (`docs/m3/29`, endpoint `GET /documents/{id}/segmentation-quality`, bands ok/uncertain/incomplete-signals, no completeness percentage); fresh Ireland-voice corpus `m3c-eval-1` (12 contracts, 531 clauses, 387 gold, 236 hard negatives; manifest SHA-256 `6abaf6c4…ecc50`; `docs/m3/27`); regression/pins (`docs/m3/30`); X-03 design proposal only (`docs/m3/31` — persist `secondary_candidate` vs conservative analysis-time checks; no migration). **Fresh TEST gate evaluated once + identical verification re-run (zero code changes):** gold P=R=F1 1.000; end-to-end P 0.902 / R 0.808 / FDP 0.098, rejection 0.000; segmentation exact F1 0.979; targeted unnumbered-PDF family F1 0.936; structural gate passes (no zero-recall TEST contract; per-contract e2e recall 0.656–0.853) — **but per-category FDP FAILS: `confidentiality_survival` 0.400 vs ≤0.30 (12/12 FPs upstream — indemnity clauses labelled confidentiality); liability_cap 0.294 passes barely; indemnity_scope e2e recall 0.250, liability_cap 0.414; all 37 FNs upstream, 0 rule errors.** The harness's `test_m3c_e2e_test` asserts only the structural gate; the M3-B bars are judged by the coordinator from the frozen thresholds — the harness passing does not override the bar failure. Regression: backend 805 tests, 790 passed / 0 failed / 0 errors / 15 skipped (CI config; gated TEST evaluations only), ruff/mypy/pip-audit clean, Vitest 73/73, typecheck/lint/build clean; **one clean full Playwright run 36/36**. No migration (DBs at 009); no new dependencies; D-10 still OPEN; `missing_provision` dormant; severity NOT recalibrated (TEST e2e severity agreements 156/156 among TPs; the R2 §14 understatement finding stands unaddressed by design). `m3c-eval-1` TEST is spent. **Founder decision owed:** fix round on a fresh corpus, a bar revision, or otherwise. | `~/workspace/your_files/pactscope-m3c-completion-report-2026-11-21.md` (verdict NOT COMPLETE); branch `work/m3c` @ `ae8b62e` (final head; CI run 44835988806 success on `ae8b62e`; run 44834936198 success on intermediate head `262ef28`), draft PR #3 (DO NOT MERGE) |
 | 2026-11-22 | **M3-C-R1 test-only remediation + M3-C-R2 — verdict FAIL** (master directive 2026-11-22 10:02 PKT; R2 coordinator workstreams A–F): R1 frozen TEST gate passed all 10 bars on `47371c6` (e2e P 1.000 / R 0.930 / F1 0.964 / FDP 0.000; indemnity 1.000; CS FDP 0.000) but the round failed on regression — workstream C left version pins at `m2c-rules-3`; Playwright 30/36 (6 in `risk-candidates.spec.ts`, spec 11 vs live 5/7). Test-only remediation (audit of 7 authorized files: 30 updates to `m2c-rules-4`, 15 retains of `m2c-rules-3`): new commit `17fab58`, production diff ZERO; backend 917/899/0/18; CI run 44945341618 success; **regression verification FAIL; R1 milestone NOT YET ACCEPTED.** R2 (branch `work/m3c-r2` from `17fab58`; root-cause doc `docs/m3/33`; new classifier `m2c-rules-5`; fresh corpus `m3c-r2-eval-1`, SPENT): frozen TEST gate **11/12** — CS recall **0.778 (14/18)** vs 0.80 bar (0.90 target not met; 4 misses, one bare-prohibition shape, no "confidential"/"confidence" token; catching fix built, measured, REJECTED pre-gate for losing 5 genuine findings); indemnity 1.000, confusion 0/0; gold P=R=F1 1.000; e2e P 1.000 / R 0.965 / FDP 0.000; segmentation exact F1 0.995, targeted 0.984; backend 1006/985/0/21; Vitest 73/73; **Playwright 28/36** (6 × 3.1 count gap + 2 × upload quota); upload-viewer targeted re-run DID NOT COMPLETE (detached script killed by VM restart ~08:09 UTC before its 08:31 wake; log frozen at sleeping line; no result; journeys unproven at R2 head); draft PR #5 @ `8352bec`, CI run 44998639619 success; **R2 milestone NOT YET ACCEPTED; founder decisions owed F-15 (bar-11 ruling) + F-16 (3.1 spec expectation) + merge.** | R1 remediation report + R2 completion report (549 lines) + tracker (1,254 lines); branch `work/m3c-r2` @ `8352bec`, PR #5, CI 44998639619 success |
 | 2026-11-23 | **M3-C-R3 — verdict PASS; F-18 merge of PR #6 into `main`** (F-15 RESOLVED 2026-11-22 ~20:39 PKT: R3 authorized, 0.778 NOT accepted; F-16 RESOLVED: 10/13 gold-NDA baseline accepted, Playwright correction authorized; interim STOP before the gate 2026-11-22 ~22:19 PKT — v7 fixed the classifier (conf-gold 24/24, 0 new FPs) but DEV e2e CS recall stayed 0.778 via the traced CS-01 pairing defect, corpus preserved UNSPENT; F-17 Option A RESOLVED 2026-11-23 ~02:59 PKT: targeted pairing correction inside R3, `m3b-rules-4`): A3 design `docs/m3/43` (approach (C) positive survival-evidence qualification); C3 `m3b-rules-4` (CS-01 partner selection only; `m3b-rules-3` preserved; new abstain reason A-08); branch `work/m3c-r3` @ `295e14f` (9 F-17 commits, +1,770/−54 vs `ac7e005`); **frozen TEST gate 12/12 PASS** on candidate `ae1131e` (14 passed, 136.38 s; determinism repeat identical JSON): CS **1.000 (18/18)** (bar 0.80 PASS, 0.90 target MET), indemnity **1.000 (24/24)**, gold 201/0/0, e2e 199/0/2 P 1.000/R 0.990/F1 0.995 FDP 0.000, segmentation exact F1 0.998, targeted 0.995, invariants 0; only 2 TEST misses (both `payment_terms` r11 upstream-error); 0 rule-side errors, 0 FPs; DEV v7+v4 194/0/8, CS 18/18 — A3 prediction met exactly; corpus `m3c-r3-eval-1` SPENT. **F-18 RESOLVED 2026-11-23 14:28 PKT (Option A: accept R3, merge PR #6 alone). MERGED 2026-11-23 15:31:41 PKT:** PR #6 merged into `main` @ `f5371ac` (merge commit, parents `0e97b68` + `295e14f`); PR #3/#4/#5 superseded via ancestry (GitHub displays MERGED; never separately merged); pre-merge gate all PASS (ten-item §5.4 checklist; backend 1286/1262/0/0/24, frontend 73/73, Playwright 36/36, CI 45100225375 success on `295e14f`); post-merge verification on the merged tree (tree identical to `295e14f`): backend 1286/1262/0/0/24, frontend typecheck/lint/Vitest 73/73/build 0, Playwright 36/36, CI run 45156916297 success on `f5371ac`; migration 010, 34 RLS policies. **Active on `main`: classifier `m2c-rules-7`, rules `m3b-rules-4`, extraction `m3c-extraction-1`, Alembic 010, 34 RLS.** Residuals: D-11 (`m3b-rules-3` not runnable — no version dispatch; accepted non-blocking tech debt, proposal prepared); score-0 inheritance still labels `entire_agreement`→`survival` at segmentation level (zero e2e effect); npm audit proxy-blocked; 17 dev-only JS findings open; D-10 OPEN; taxonomy provisional; severity NOT recalibrated. M4–M8 PLANNED, not implemented. **STOP after the merge; next founder gate owed (M3 closure-hardening / D-11 / M4 entry).** | R3 interim report + R3 completion report (547 lines) + integration decision sheet (167 lines) + tracker (1,408 lines, 93 tasks); PR #6 merged @ `f5371ac`, CI 45156916297 success; F-18 merge execution report (see `~/workspace/your_files/`) |
+| 2026-11-23 | **F-19 Workstream C — documentation accuracy sweep (C-01–C-15)** (founder decision F-19, branch `work/m3-closure-hardening-c`, docs-only, no code/tests/migrations): README status + test counts; DATABASE.md status line + §2/§7; ARCHITECTURE.md §6 (step 9 implemented, steps 10/12/13 not) + header + §13 + §5 layout; API.md header + §8/§9/§12a versions (active `m2c-rules-7` / `m3b-rules-4` verified from source); TESTING.md header + §4 M3-B/R1/R2/R3 layout; SECURITY.md §8.4 (M1 implemented); SETUP.md §0.5 postgres uid — hardcoded-uid-103 instruction removed, flagged under investigation by Workstream E (uid observed as both 103 and 999 across VM replacements; no canonical value asserted); docs/AGENTS.md scaffold note + `frontend/` → `web/`; PRD.md status + implementation-status note (D-10 still open); PLAN.md line 15 + M3-C head `262ef28` → final `ae8b62e` (CI 44835988806) at lines 10/34/115; MEMORY.md 2026-11-21 row head correction, §6 TBDs, duplicate debt row removed. Reconciliation register added as §10 below. C-12 UNRESOLVED (M3-C FP attribution 12 vs 13 upstream, both accounts preserved); C-13 fixed by direct count of the gate file (14 test functions); C-14 explained (different X-03 states); C-15 resolved/recorded. Frozen R3 corpus doc `docs/m3/39` §12: judged gate version corrected to v4 without rewriting the as-authored v3 command or the manifest pin. No test numbers, legal classifications, or acceptance thresholds changed. | F-19 Workstream C report (see parent coordinator); branch `work/m3-closure-hardening-c` (unpushed, unmerged) |
+
+## 10. Documentation accuracy register — F-19 Workstream C (C-01–C-15), 2026-11-23
+
+Founder decision F-19 (2026-11-23) authorised the M3 closure-hardening
+package, including the documentation accuracy sweep (tracker M3C-04 /
+M3C-05). This register records every contradiction C-01–C-15 from the
+master tracker §2 with its disposition. No test number, legal
+classification, or acceptance threshold was changed to make the docs
+consistent. Where two archived records disagree and no primary source
+decides between them, both accounts are preserved here and the item is
+marked UNRESOLVED — a future reader must not silently "fix" it.
+
+### C-01 — M3-C-R1 absent from the repo's status docs; M3-C recorded at the intermediate head — FIXED (residual head correction done here)
+
+- **(1) Original conflicting statement:** `docs/PLAN.md` lines 10, 34, 115
+  recorded M3-C at branch head `262ef28` (CI run 44834936198); `grep -c
+  "M3-C-R1\|m3c-r1"` was 0 in PLAN.md, MEMORY.md, README.md,
+  ARCHITECTURE.md, TESTING.md (verified 2026-11-22).
+- **(2) Conflicting evidence:** M3-C completion report: branch `work/m3c` @
+  `ae8b62e` (final head); CI run 44834936198 success on head `262ef28`,
+  run 44835988806 success on final head `ae8b62e`.
+- **(3) Authoritative source:** git (`262ef28` is an ancestor of `ae8b62e`;
+  `ae8b62e` commit "M3-C: MEMORY + PLAN — final head, draft PR #3") +
+  the M3-C completion report §1/§6 (both CI runs with their heads).
+- **(4) Replacement wording:** "branch `work/m3c` @ `ae8b62e` (final head;
+  CI run 44835988806 success on `ae8b62e`; run 44834936198 success on
+  intermediate head `262ef28`)". R1/R2/R3 records were already added by
+  coordinator commit `14a7b24` (2026-11-23).
+- **(5) File + location:** `docs/PLAN.md` lines 10, 34, 115;
+  `docs/MEMORY.md` §9, 2026-11-21 row.
+- **(6) Verification:** `grep -c "262ef28" docs/PLAN.md` = 3 lines after
+  the fix, all reading "intermediate head `262ef28`"; `grep -c "ae8b62e"
+  docs/PLAN.md` = 3 lines (6 occurrences, 2 per line); `grep -c
+  "M3-C-R1\|m3c-r1" docs/PLAN.md docs/MEMORY.md` = 2 lines and 7 lines
+  (MEMORY.md was 1 line after commit `14a7b24`; the §10 register and the
+  §9 change-log row in this sweep contribute the rest).
+- **(7) Remaining uncertainty:** none on the head. Note: the `ae8b62e`
+  commit message itself cites CI run 44834936198 (the older run) —
+  commit messages are history and were not rewritten.
+
+### C-02 — README.md status is M0-era — FIXED
+
+- **(1)** "Milestone M0 Gate 1 — complete 2026-11-17… STOP: Gate 2 and M1
+  need separate founder approval." Test counts: "pytest (backend, 22
+  tests)… (frontend, 5 tests)".
+- **(2)** At `17fab58`: backend 917 collected, Vitest 73, Playwright 36;
+  M1/M2/M3-A accepted, M3-B merged. On `main` now (post-merge
+  verification): backend 1286/1262/0/24, Vitest 73/73, Playwright 36/36.
+- **(3)** F-18 merge execution report (post-merge verification on
+  `f5371ac`) + `docs/PLAN.md` line 10.
+- **(4)** Status section rewritten: M3-C-R3 merged 2026-11-23 (F-18, PR #6
+  @ `f5371ac`); active versions classifier `m2c-rules-7`, rules
+  `m3b-rules-4`, extraction `m3c-extraction-1`, Alembic 010, 34 RLS;
+  current test counts; M1 accepted (Gate 2 still deferred); M4–M8 planned.
+- **(5)** `README.md`, Status section + Stack test-counts line.
+- **(6)** Verified against the F-18 report §8 numbers (1286/1262/0/0/24,
+  Vitest 73/73, Playwright 36/36, CI 45156916297 success on `f5371ac`).
+- **(7)** None. The M0-era stack versions in the same section are M0
+  pins, retained as such.
+
+### C-03 — DATABASE.md status line contradicts its own §7 — FIXED
+
+- **(1)** Header: "Status: logical schema proposal only; no migration has
+  been verified as implemented." §7 lists migrations 001–010 implemented
+  and applied to dev/test.
+- **(2)** §4/§6/§7 record migrations 001–010 applied (scratch-verified
+  first), 34 RLS policies.
+- **(3)** `docs/DATABASE.md` §7 itself + Alembic head 010 on dev/test
+  (F-18 report §6).
+- **(4)** Header now: "implemented on the local development/test
+  databases — Alembic is the sole migration authority; migrations
+  001–010 implemented and applied; 34 RLS policies. Hosted Supabase NOT
+  configured (Gate 2 deferred)." §2 table corrected in the same pass:
+  pgvector extension available locally (0.6.0) with no model/index
+  implemented; local private storage implemented in M1; Alembic selected.
+- **(5)** `docs/DATABASE.md`, header + §2 table + §7 intro.
+- **(6)** Cross-checked against `backend/migrations/versions/010_*` (file
+  exists) and the F-18 report §6 (head 010, 34 policies).
+- **(7)** None.
+
+### C-04 — ARCHITECTURE.md §6 contradicts M3-B — FIXED
+
+- **(1)** "Steps 9–10 and 12–13 are M3-B+ and are not implemented; risk
+  detection is design-only (`docs/m3/07`)."
+- **(2)** M3-B implemented risk detection (migration 009, `risk_rules.py`,
+  analysis APIs, viewer surface) and is merged on `main` @ `0e97b68`;
+  R3 merged 2026-11-23.
+- **(3)** `docs/PLAN.md` line 10 + F-18 report (active rules
+  `m3b-rules-4` on `main`).
+- **(4)** §6 now records step 9 implemented (M3-B through R3, rules v4);
+  step 8 keyword-only; steps 10/12/13 NOT implemented (M4/M5);
+  `review_decisions` table does not exist. Header status and §13
+  Playwright row ("Proposed" → implemented 36/36) and §5 layout
+  `frontend/` → `web/` corrected in the same pass.
+- **(5)** `docs/ARCHITECTURE.md`, header + §6 final paragraph + §5 layout
+  + §13 table.
+- **(6)** Verified against `backend/app/services/risk_rules.py`
+  (`RULE_SET_VERSION = "m3b-rules-4"`) and the merged-tree file list
+  (no `review_decisions` migration; migration head 010).
+- **(7)** None.
+
+### C-05 — API.md contradicts itself on versions — FIXED
+
+- **(1)** Header: "Status: Proposed interface; no endpoint is verified as
+  implemented" — but §5 marks ~20 endpoints implemented. §8 example
+  shows `classifier_version: "m2c-rules-2"`; §12a says the active
+  version is "`m2c-rules-3` as of M3-C". Actual active version at
+  `17fab58` was `m2c-rules-4`.
+- **(2)** Active versions on `main` now: classifier `m2c-rules-7`, rules
+  `m3b-rules-4` (verified from source, see below).
+- **(3)** `backend/app/services/segmentation.py`
+  (`ACTIVE_CLASSIFIER_VERSION = "m2c-rules-7"`) and
+  `backend/app/services/risk_rules.py` (`RULE_SET_VERSION =
+  "m3b-rules-4"`).
+- **(4)** Header now states the implemented contract with the
+  not-implemented endpoints named; §8/§9 examples now show
+  `m3b-rules-4` / `m2c-rules-7`; §12a now "`m2c-rules-7` as of M3-C-R3"
+  with the earlier-version list for older rows.
+- **(5)** `docs/API.md`, header + §8 example + §9 example + §12a.
+- **(6)** Grep-verified: no `m2c-rules-2` / `m3b-rules-3` version token
+  remains in the §8/§9 examples or §12a; source constants read
+  directly from the files at the worktree head.
+- **(7)** None. The §8/§9 examples are illustrative payloads; only their
+  version tokens were updated.
+
+### C-06 — TESTING.md status line + §4 layout are stale — FIXED
+
+- **(1)** Header: "Status: Planned testing strategy. Tool versions, CI
+  provider, and numeric coverage thresholds are TBD until the scaffold
+  exists." §4 test layout stops at M3-A (no M3-B / R1 / R2 / M3-C / R1
+  test files listed), though §7 records the `m3c-eval-1` corpus.
+- **(2)** Scaffold exists; CI is GitHub Actions; thresholds are set per
+  corpus in §7 and `docs/m3/`; evaluation files
+  `test_m3b_*`, `test_m3c_*`, `test_m3c_r1/r2/r3_eval.py` and e2e specs
+  `risk-candidates.spec.ts`, `segmentation-quality.spec.ts` exist.
+- **(3)** Repo file listing (`backend/tests/evaluation/`,
+  `web/e2e/`) + F-18 report §8.
+- **(4)** Header rewritten to the implemented strategy; new §4 subsection
+  lists the M3-B / M3-C / R1 / R2 / R3 evaluation files, the two e2e
+  specs, and the migration 009/010 integration tests, with each
+  corpus's gate verdict and SPENT status.
+- **(5)** `docs/TESTING.md`, header + §4 (new M3-B/R1/R2/R3 subsection).
+- **(6)** File existence verified by listing; gate-file test counts
+  verified by `grep -c "def test_"` (14 each for `test_m3c_eval.py`,
+  `test_m3c_r1_eval.py`, `test_m3c_r2_eval.py`, `test_m3c_r3_eval.py`).
+- **(7)** None.
+
+### C-07 — SECURITY.md §8.4 describes M1 as not implemented — FIXED
+
+- **(1)** "M1 extraction (not yet implemented) parses documents in an
+  isolated subprocess…"
+- **(2)** M1 complete and formally accepted 2026-11-18; subprocess
+  extraction implemented (60 s parent-enforced timeout, max 2 workers,
+  no DB credentials in workers).
+- **(3)** `docs/MEMORY.md` §9 M1 row + `docs/ARCHITECTURE.md` §6.
+- **(4)** §8.4 now: "M1 extraction (implemented 2026-11-18) parses
+  documents in an isolated subprocess with no database credentials
+  (60 s parent-enforced timeout, max 2 workers)".
+- **(5)** `docs/SECURITY.md` §8.4, fourth bullet.
+- **(6)** Cross-checked against the M1 completion record (45/45 acceptance
+  criteria; extraction subprocess design A3).
+- **(7)** None.
+
+### C-08 — SETUP.md §0.5 postgres uid is outdated — RESOLVED by Workstream E investigation (integration, 2026-11-23)
+
+- **(1)** "Recreate the `postgres` user if it is missing (`id postgres`
+  first; it was uid 103 / gid 105)".
+- **(2)** Tracker/decision-sheet claim: current canonical uid is 999 (VM
+  replacement #11, 2026-11-22): converge `.pgdata` to the current uid;
+  do NOT recreate the user with uid 103. Live check on this VM
+  (2026-11-23): `id postgres` = uid 103 / gid 105, and `.pgdata` is
+  owned 103:105 — i.e. the uid has been observed as BOTH 103 and 999
+  on different VM replacements. Neither value is stable or canonical.
+- **(3)** Authoritative source: F-19 Workstream E six-check
+  investigation (branch `work/m3-closure-hardening-e`, commit
+  `0a2c37a`): current `postgres` uid 103/gid 105; PactScope, PayableFix,
+  and p0-test-db clusters all run as uid 103 on 2026-11-23; the "uid
+  999 is canonical" note is STALE (a later replacement recreated the
+  user as 103 and the data dirs were converged to 103). Durable rule:
+  the uid is VM-dependent — never pin or recreate with a fixed uid;
+  always converge `.pgdata` to the CURRENT user.
+- **(4)** The hardcoded-uid-103 recreate instruction is REMOVED. §0.5 now
+  states the uid rule (M3C-17, 2026-11-23) as the single uid authority
+  and `scripts/db-start.sh` resolves its binaries (PATH →
+  `/usr/lib/postgresql/16/bin` → pgserver fallback) with an ownership
+  guard. NO uid value is asserted as canonical in the doc.
+- **(5)** `docs/SETUP.md` §0.5, postgres-user bullet.
+- **(6)** `id postgres` run live in this session (uid 103 / gid 105);
+  `stat` on `~/workspace/pactscope/.pgdata` (103:105); VM #11 999
+  observation from `~/AGENTS.md` (2026-11-22 lesson).
+- **(7)** OPEN — the uid discrepancy itself is unresolved and owned by
+  Workstream E. If E establishes a stable rule, §0.5 must be updated
+  from E's finding, not from either single observation here.
+
+### C-09 — docs/AGENTS.md scaffold note is stale — FIXED
+
+- **(1)** "The repository scaffold, package manifests, and lockfiles are
+  not verified as present. These are intended commands only…"
+- **(2)** Scaffold, manifests, and lockfiles were verified in M0 and every
+  milestone since (`backend/requirements.lock`,
+  `web/package-lock.json` committed).
+- **(3)** M0 completion record + repo file listing.
+- **(4)** Note now states the scaffold/manifests/lockfiles are verified as
+  present (M0 and since) and names the lockfiles. The `frontend/`
+  paths in the commands and directory table were also wrong — the
+  directory is `web/` (no `frontend/` exists) — corrected to `web/`.
+- **(5)** `docs/AGENTS.md`, "Repository status and commands" paragraph +
+  PowerShell commands + directory-responsibilities table.
+- **(6)** `ls -d frontend web backend` confirms `frontend/` does not
+  exist; lockfiles confirmed present.
+- **(7)** None.
+
+### C-10 — PRD.md status is stale — FIXED
+
+- **(1)** "Version 0.2 — consolidated planning baseline… Status: Proposed;
+  validate with legal-domain users before implementation."
+- **(2)** Implementation has run through M3-C-R3; no legal-domain
+  validation has occurred (D-10 open).
+- **(3)** `docs/PLAN.md` line 10 + tracker D-10 (no reviewer appointed).
+- **(4)** Status now: "planning baseline for implemented work through
+  M3-C-R3… legal-domain validation has NOT occurred (D-10 open)… never
+  describe [taxonomy/rubric] as legally validated", plus an
+  implementation-status note naming which MVP items are implemented
+  (upload, extraction, segmentation, taxonomy v0.2 + classifier,
+  risk findings with evidence verification, keyword retrieval) and
+  which are not (Supabase Auth — local stub; Supabase Storage —
+  local storage; semantic/vector retrieval; graph M4; decisions M5;
+  report export M5).
+- **(5)** `docs/PRD.md`, header status block.
+- **(6)** Cross-checked item by item against `docs/PLAN.md` §2 and the
+  F-18 report (no graph table, no `review_decisions` table, no report
+  endpoint on `main`).
+- **(7)** None. The PRD requirements text itself was not rewritten.
+
+### C-11 — PLAN.md "No Phase 1+ feature is marked complete" — FIXED
+
+- **(1)** `docs/PLAN.md` line 15: "No Phase 1+ feature is marked complete."
+- **(2)** Same file records M1, M2-A/B/C, M3-A complete and M3-B merged.
+- **(3)** `docs/PLAN.md` §2 table (the file's own record).
+- **(4)** Replaced with the current phase summary: Phase 1 (M1) COMPLETE
+  and accepted; Phase 2 (M2-A/B/C) COMPLETE and accepted; Phase 3
+  PARTIAL (M3-A complete/accepted, M3-B merged, M3-C-R3 merged
+  2026-11-23); Phases 4–8 PLANNED.
+- **(5)** `docs/PLAN.md` line 15 (Implementation status paragraph).
+- **(6)** Verified against §2 rows (Phase 1 Done, Phase 2 Done, Phase 3
+  Partial, Phases 4–8 Planned).
+- **(7)** None.
+
+### C-12 — M3-C FP attribution differs between sources — UNRESOLVED (both accounts preserved)
+
+- **(1) Original conflicting statement (M3-C completion report §5):**
+  "Attribution (recorded per FP/FN in the results JSON): **FP 12
+  upstream-error / 5 rule-error**; FN 37 upstream-error / 0 rule-error."
+  The 12 are the confidentiality FPs (indemnity clauses labelled
+  confidentiality); the 5 are liability_cap rule-error FPs.
+- **(2) Conflicting evidence (`docs/m3/35` §7.1):** "Attribution: FP
+  upstream 13 / rule 5 → upstream 1 / rule 0" — i.e. under v3, 13
+  upstream / 5 rule (18 FPs total, matching its v3 e2e 153/18/41);
+  the M3-C report's 12 + 5 = 17, while its own per-category table
+  sums to 17 FPs (liability_cap 5 + confidentiality 12).
+- **(3) Authoritative source:** none decides between them — both are
+  archived records of the same M3-C DEV FP attribution, and the R1
+  completion report §14 item 8 already flagged the disagreement as
+  unresolved. No re-derivation was attempted (that would be new
+  measurement, not documentation).
+- **(4) Replacement wording:** NONE — neither number was changed. An
+  explicit unresolved-disagreement note was added to `docs/m3/35`
+  §7.1 recording both accounts verbatim with sources.
+- **(5) File + location:** `docs/m3/35-m3c-r1-classifier-changes.md`
+  §7.1 (note added, numbers untouched); this register entry.
+- **(6)** Both quotes re-read from the sources in this session
+  (M3-C report §5 line ~309; `docs/m3/35` §7.1 line ~249).
+- **(7)** OPEN — the 12-vs-13 upstream count is unresolved. A future
+  reader must not pick one number by fiat; resolution needs a
+  re-attribution from the recorded results JSON by a coordinator,
+  not a doc edit.
+
+### C-13 — docs/m3/33 harness test count differs — FIXED by direct count (prior wording preserved here)
+
+- **(1) Original conflicting statement:** `docs/m3/33` §12 says the
+  harness has "13 test functions"; §14 says "(13 test functions…)";
+  §9 says "Full-file run of `test_m3c_r1_eval.py`: 14 tests, 11 passed,
+  3 TEST-gated skipped".
+- **(2) Conflicting evidence:** the tracker recorded this as UNRESOLVED
+  (minor); the R1 report §14 item 8 noted "the gate file has 14 test
+  functions; 3 are TEST-gated".
+- **(3) Authoritative source:** the gate file itself —
+  `backend/tests/evaluation/test_m3c_r1_eval.py` — counted directly:
+  14 `def test_` functions (gold_dev/test, e2e_dev/test,
+  segmentation_dev/test, stale, invalid-reference, cross-tenant,
+  zero-incorrectly-verified, abstention-scenarios, no-m2/m3b,
+  dataset-integrity, dataset-determinism). 11 passed + 3 TEST-gated
+  skipped = 14, consistent with §9.
+- **(4)** §12 and §14 corrected "13 test functions" → "14 test
+  functions", each with a dated amendment note recording that the doc
+  previously said 13.
+- **(5)** `docs/m3/33-m3c-r1-evaluation-corpus.md` §12 + §14.
+- **(6)** `grep -c "^def test_\|^    def test_"
+  backend/tests/evaluation/test_m3c_r1_eval.py` = 14; the 14 function
+  names listed above.
+- **(7)** None on the count. (The tracker had labelled this unresolved;
+  the count is decided by the file itself, not by choosing between
+  the two doc statements — the prior "13" wording is preserved in
+  this register entry and in the §12/§14 amendment notes.)
+
+### C-14 — R2 DEV v4 e2e FP count differs, with an explanation — EXPLAINED, NOT a live contradiction (recorded)
+
+- **(1)** `docs/m3/35` §7.2: R2 DEV v4 e2e 141/11/9 (11 FPs).
+  `docs/m3/36` §3 Variant C table: R2 141/10/9 (10 FPs).
+- **(2) Explanation (`docs/m3/36` §3.4):** the two numbers measured
+  different X-03 states of the same check. The `docs/m3/35` runs
+  evaluated with X-03 dormant (rivals not yet persisted when they
+  ran — workstream C merged D's migration 010 after those harness
+  runs), so the triangle variant reproduces 141/11/9 exactly with
+  X-03 firing 0 times. Variant C (rival-in-triangle, X-03 live)
+  removes one R2 `liability_cap` FP, giving 141/10/9 with the same
+  141 TP / 9 FN. Neither set was wrong.
+- **(3)** `docs/m3/36` §3 (per-variant table) + §3.4 (reconciliation)
+  + §4 (the removed FP is the LC-02 single-fires pair
+  `{service-c08, c24}` — a pairing choice, not an LC-03 change).
+- **(4)** No number changed. A cross-reference note was added to
+  `docs/m3/35` §7.2 pointing to `docs/m3/36` §3/§3.4, so a future
+  reader does not "fix" the 11 to 10 or vice versa.
+- **(5)** `docs/m3/35-m3c-r1-classifier-changes.md` §7.2 (note added);
+  this register entry.
+- **(6)** Both numbers re-read from the sources in this session
+  (`docs/m3/35` §7.2; `docs/m3/36` §3 table, Variant C row).
+- **(7)** None — explained. (Recorded here per the decision sheet §2
+  A-3 so the explanation is not lost.)
+
+### C-15 — M2-B row discrepancy — RESOLVED, recorded (no action)
+
+- **(1)** The R2 no-regression table's m2b row reads 1.000 / 1.000 /
+  1.000 while the original M2-B record reads 0.835 / 0.907 / 0.929.
+- **(2) Reconciliation (M3-C completion report §2):** same corpus
+  (`m2b-eval-1`, 7 contracts, 115 clauses), different classifier
+  versions measured on it — `m2a-rules-2` frozen at M2-B (segmentation
+  exact F1 0.835, accuracy 0.907, macro-F1 0.929) vs `m2c-rules-1`
+  re-run (1.000 / 1.000 / 1.000). Both stand; not a live contradiction.
+- **(3)** M3-C completion report §2 (lines ~82–97) + M2-B completion
+  report.
+- **(4)** No wording changed anywhere. Recorded here so a future reader
+  does not "fix" either row.
+- **(5)** This register entry only.
+- **(6)** Re-read from the M3-C report §2 in this session.
+- **(7)** None.
+
+### Residual fixed in the same pass — frozen R3 corpus doc, stale gate command
+
+- `docs/m3/39-m3c-r3-evaluation-corpus.md` §12 printed the gate command
+  with `PACTSCOPE_M3C_R3_RULE_VERSION=m3b-rules-3`. The judged gate ran
+  with **v4**: the gate file default was amended v3 → v4 before the
+  first run (dated amendment, `backend/tests/evaluation/test_m3c_r3_eval.py`
+  lines 253–269) and the results JSON records `rule_version:
+  m3b-rules-4`; the manifest pin (`rule_set_version == "m3b-rules-3"`,
+  the authored-against version) was deliberately NOT amended. The
+  original §12 command text is preserved as the as-authored command and
+  is now labelled as such, with an amendment note stating the judged
+  version was v4, the three-way distinction (historical manifest pin
+  v3 vs judged gate version v4 vs active runtime version v4), and that
+  the corpus is SPENT so the gate must not be re-run. A matching
+  amendment note was added to the header "Versions frozen for the judged
+  run" line, which named rules `m3b-rules-3` without the v4 amendment.
+  The judged result must not be retroactively represented as a v3 run.
+  Sources: R3 completion report §3 + §3.1; F-18 report §10.
+
+### Additional factual fixes in the same pass (not C-01–C-15)
+
+- `docs/MEMORY.md` §6: "Maximum upload bytes, page count, job
+  concurrency, and timeout: TBD" → decided in M1 (10 MiB / 100 pages /
+  60 s / 2 workers / 10 uploads/hour/user; `docs/API.md` §13);
+  "Initial legal taxonomy…" → taxonomy v0.2 provisional, D-10 open.
+- `docs/MEMORY.md` §8: removed a duplicated "No end-to-end prototype
+  or benchmark evidence" debt row (one Partial/M0, one bare Open —
+  kept the Partial/M0 row).
+- `docs/ARCHITECTURE.md` §5 layout `frontend/` → `web/` (no
+  `frontend/` directory exists).
 
 Add new dated entries for architecture decisions, failed experiments, dependency changes, model selections, security exceptions, and lessons learned.
