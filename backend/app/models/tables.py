@@ -585,7 +585,7 @@ class RiskRuleOutcome(Base):
 
     Content-free by construction: no contract text in any column.
     ``finding_id`` is set iff ``outcome = 'candidate'``;
-    ``abstention_reason`` (an A-01…A-07 code plus a sub-code,
+    ``abstention_reason`` (an A-01…A-08 code plus a sub-code,
     e.g. ``A-01/X-02``) is set iff ``outcome = 'abstained'``;
     ``verification_failure_code`` is set iff ``outcome =
     'rejected_verification'``. Outcome rows are immutable run

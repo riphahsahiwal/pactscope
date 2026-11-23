@@ -835,6 +835,7 @@ cleanly. The abstention triggers, in priority order:
 | A-05 | A `critical` assignment would rest on one span. | Any rule whose severity logic yields `critical` with fewer than two verified spans. |
 | A-06 | The rule's numeric threshold cannot be applied (unparseable number, missing currency token, mixed units). | "Fees payable in due course" — no number to compare against the 30-day threshold. |
 | A-07 | The taxonomy/rubric version the rule was written against is not the version recorded for the run (P-05). | A rule written for rubric v0.1 run against a rubric v0.2 that changed a category meaning. |
+| A-08 | No survival-labelled clause states a survival obligation. | A confidentiality clause's section siblings are all survival-labelled, but none of their operative text states a survival obligation — e.g. an entire-agreement clause that inherited the survival label (CS-01, `m3b-rules-4`, docs/m3/43 §6.3). |
 
 ### 5.2 What is recorded for an abstention
 
@@ -845,7 +846,7 @@ Each abstention records (content-free — no contract text):
 - `rule_id` and `rule_version` (`m3b-rules-1`)
 - `clause_id`(s) the rule considered (or NULL for an absence
   rule that abstained)
-- `abstention_reason`: one of the A-01–A-07 codes above, plus a
+- `abstention_reason`: one of the A-01–A-08 codes above, plus a
   short machine-readable sub-code (e.g. `A-01/X-02` for a
   low-confidence exclusion, `A-01/X-01` for `other`)
 - `candidate_category` (the category the rule would have
@@ -1264,7 +1265,7 @@ This table does not exist in DATABASE.md §4; it is new.
 | `outcome` | `TEXT NOT NULL` — CHECK in (`candidate`, `abstained`, `rejected_verification`) | `candidate` = persisted; `abstained` = §5; `rejected_verification` = §6.2 (candidate produced, verification failed, not persisted). |
 | `finding_id` | `UUID NULL FK → risk_findings.id` | Set only when `outcome = 'candidate'`. NULL otherwise — an abstention has no finding. |
 | `candidate_category` | `TEXT NOT NULL` | The category the rule would have produced (so per-category abstention rates are measurable even when no candidate exists). |
-| `abstention_reason` | `TEXT NULL` — CHECK in (`A-01`…`A-07`, §5.1) + sub-code | Set only when `outcome = 'abstained'`. |
+| `abstention_reason` | `TEXT NULL` — CHECK in (`A-01`…`A-08`, §5.1) + sub-code | Set only when `outcome = 'abstained'`. |
 | `verification_failure_code` | `TEXT NULL` | Set only when `outcome = 'rejected_verification'` (§6.2 codes). |
 | `created_at` | `TIMESTAMPTZ NOT NULL` | |
 
