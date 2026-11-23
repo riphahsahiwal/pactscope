@@ -102,6 +102,16 @@ export interface Clause {
   ordinal: number;
   classification_confidence: ClassificationConfidence | string;
   classifier_version: string;
+  /**
+   * X-03 Option A (M3-C-R1, migration 010): the classifier's
+   * runner-up taxonomy label for this clause, read-only, bound to
+   * `classifier_version`. NULL means the classifier produced no
+   * rival; it does NOT mean the classification was proven
+   * unambiguous. A model artefact, never a finding or evidence.
+   * Optional here so older payloads/mocks without the field still
+   * typecheck; absent is treated exactly like NULL.
+   */
+  secondary_candidate?: string | null;
   created_at: string;
 }
 

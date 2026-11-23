@@ -179,6 +179,8 @@ type ActionState =
       kind: "success";
       run: AnalysisRun;
       candidateCount: number;
+      abstentions: number | null;
+      rejectedVerification: number | null;
       isRepeat: boolean;
     }
   | { kind: "error"; code: string; message: string };
@@ -229,6 +231,157 @@ function readPerCategory(
 function formatAbstentionRate(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
+
+/**
+ * Analysis-complete status line (PQ-05). Candidates, abstentions,
+ * and verification rejections are three different outcomes and are
+ * named separately — the line must read the same for no other
+ * combination, and must never imply every risk was checked or the
+ * document is safe. Counts that the run summary does not carry
+ * are omitted, never invented as zero.
+ */
+export function formatAnalysisComplete(
+  candidateCount: number,
+  abstentions: number | null,
+  rejectedVerification: number | null,
+  runId: string,
+  isRepeat: boolean,
+): string {
+  const candidates = `${candidateCount} ${candidateCount === 1 ? "potential issue" : "potential issues"}`;
+  const parts = [candidates];
+  if (abstentions !== null) {
+    parts.push(`${abstentions} ${abstentions === 1 ? "abstention" : "abstentions"}`);
+  }
+  if (rejectedVerification !== null) {
+    parts.push(
+      `${rejectedVerification} ${rejectedVerification === 1 ? "verification rejection" : "verification rejections"}`,
+    );
+  }
+  const repeat =
+    " (the existing run for these inputs — no duplicate candidates were created)";
+  return (
+    `Analysis complete: ${parts.join(", ")} in run ${runId}` +
+    `${isRepeat ? repeat : ""}. The candidate list below has been refreshed.`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PQ-03 — grounded reason descriptions. The codes are the vocabulary
+// the backend records (risk_rules.py `_exclusion_reason` /
+// `_abstain` call sites; analysis.py verification failure codes;
+// the `ck_risk_findings_invalidation_reason` CHECK). A code shown
+// here is always shown WITH its code — never paraphrased away —
+// and an unknown code renders with its code and no invented
+// explanation. These helpers describe what a code MEANS; they
+// never attribute a count to a reason, because the outcomes
+// endpoint returns aggregated counts only (no per-reason
+// breakdown) — see the diagnostics legend below.
+// ---------------------------------------------------------------------------
+
+/** Human-readable meaning of an abstention reason code, or null when unknown. */
+export function abstentionReasonDescription(code: string): string | null {
+  switch (code) {
+    case "A-01/X-01":
+      return "the clause fits no label in the provisional taxonomy, so no rule could judge it";
+    case "A-01/X-02":
+      return "the clause label was assigned with low confidence, so no rule relied on it";
+    case "A-01/X-03":
+      return "the clause label was assigned with medium confidence and the classifier also considered a rival label from the indemnity / confidentiality / liability-cap triangle, so the label was treated as contested";
+    case "A-01/X-07":
+      return "the clause is a parent clause whose operative content lives in its sub-clauses, so the parent's aggregate text was not judged";
+    case "A-01/X-08":
+      return "a number the rule needed could not be parsed, so the rule declined to guess";
+    case "A-01/X-09":
+      return "a page the clause touches failed extraction, needs OCR, or its quality is unknown, so the clause was not judged";
+    case "A-02":
+      return "the rule's pattern did not match this clause, so the rule did not apply to it — not a problem with the clause";
+    case "A-05":
+      return "a critical finding would have had fewer than two distinct evidence spans, so it was not emitted";
+    case "A-06":
+      return "a threshold the rule needed could not be applied because the clause states no number to compare against";
+    case "A-08":
+      return "no survival-labelled clause with a stated survival obligation was found to pair with the confidentiality clause, so no finding was emitted with a possibly wrong partner";
+    default:
+      return null;
+  }
+}
+
+/** Human-readable meaning of a finding invalidation reason code, or null when unknown. */
+export function invalidationReasonDescription(code: string): string | null {
+  switch (code) {
+    case "RESEGMENTED":
+      return "the document was re-segmented after this finding was produced";
+    case "BOUNDARY_CHANGED":
+      return "a clause boundary changed after this finding was produced";
+    case "CLASSIFIER_VERSION_CHANGED":
+      return "the classifier version changed after this finding was produced";
+    case "CLAUSE_REMOVED":
+      return "the clause this finding was based on was removed";
+    case "CLAUSE_RETYPE":
+      return "the clause this finding was based on was given a different label";
+    default:
+      return null;
+  }
+}
+
+/** Human-readable meaning of an evidence-verification failure code, or null when unknown. */
+export function verificationFailureDescription(code: string): string | null {
+  switch (code) {
+    case "NO_EVIDENCE":
+      return "the proposed finding cited no evidence span";
+    case "STALE":
+      return "the clause the evidence cited no longer exists as recorded";
+    case "WRONG_VERSION":
+      return "the evidence was recorded against a different document version";
+    case "INVALID_OFFSET":
+      return "the evidence span's character offsets do not fit the document text";
+    case "TEXT_MISMATCH":
+      return "the quoted words do not match the stored document text at the cited span";
+    case "CLAUSE_EXCLUDED":
+      return "the clause the evidence cited became excluded on re-check";
+    case "INVALID_CONFIDENCE":
+      return "the clause label's confidence does not support a finding";
+    case "CRITICAL_SINGLE_SPAN":
+      return "a critical finding cited only one evidence span";
+    case "DUPLICATE_CANDIDATE":
+      return "an identical finding was already recorded for this run";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The reason-code vocabulary the system records, as shown in the
+ * diagnostics legend. Each entry names the code first — the code
+ * is the authoritative record; the description is a reading aid.
+ * This is a vocabulary list, NOT this run's breakdown: the
+ * outcomes endpoint reports totals per rule, not counts per
+ * reason, so no count is attached to any code here.
+ */
+export const ABSTENTION_REASON_CODES = [
+  "A-01/X-01",
+  "A-01/X-02",
+  "A-01/X-03",
+  "A-01/X-07",
+  "A-01/X-08",
+  "A-01/X-09",
+  "A-02",
+  "A-05",
+  "A-06",
+  "A-08",
+] as const;
+
+export const VERIFICATION_FAILURE_CODES = [
+  "NO_EVIDENCE",
+  "STALE",
+  "WRONG_VERSION",
+  "INVALID_OFFSET",
+  "TEXT_MISMATCH",
+  "CLAUSE_EXCLUDED",
+  "INVALID_CONFIDENCE",
+  "CRITICAL_SINGLE_SPAN",
+  "DUPLICATE_CANDIDATE",
+] as const;
 
 export function CandidatesPanel({
   token,
@@ -384,6 +537,11 @@ export function CandidatesPanel({
         kind: "success",
         run: result,
         candidateCount,
+        abstentions: readSummaryCount(result.summary, "abstentions"),
+        rejectedVerification: readSummaryCount(
+          result.summary,
+          "rejected_verification",
+        ),
         isRepeat: previousRunId === result.id,
       });
       await loadFindings();
@@ -536,15 +694,13 @@ export function CandidatesPanel({
 
           {action.kind === "success" ? (
             <p className="mt-3 text-sm" role="status">
-              Analysis complete — {action.candidateCount}{" "}
-              {action.candidateCount === 1
-                ? "potential issue"
-                : "potential issues"}{" "}
-              identified in run {action.run.id}
-              {action.isRepeat
-                ? " (the existing run for these inputs — no duplicate candidates were created)"
-                : ""}
-              . The candidate list below has been refreshed.
+              {formatAnalysisComplete(
+                action.candidateCount,
+                action.abstentions,
+                action.rejectedVerification,
+                action.run.id,
+                action.isRepeat,
+              )}
             </p>
           ) : null}
 
@@ -617,10 +773,23 @@ export function CandidatesPanel({
               ) : null}
               <p className="mt-2 text-xs text-muted-foreground">
                 Candidate status: {finding.candidate_status} · Review
-                status: {finding.review_status} · Confidence:{" "}
-                {finding.confidence} · Evidence verification:{" "}
+                status: {finding.review_status} · Classifier label
+                confidence: {finding.confidence} (not a probability) ·
+                Evidence verification:{" "}
                 {finding.evidence_verification_status}
               </p>
+              {finding.invalidation_reason ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Invalidated: {finding.invalidation_reason}
+                  {invalidationReasonDescription(
+                    finding.invalidation_reason,
+                  )
+                    ? ` — ${invalidationReasonDescription(finding.invalidation_reason)}`
+                    : ""}
+                  . This finding is stale, not a current potential
+                  issue.
+                </p>
+              ) : null}
               {finding.evidence.length > 0 ? (
                 <div className="mt-3 space-y-2">
                   <h4 className="text-xs font-semibold">Evidence</h4>
@@ -665,6 +834,57 @@ export function CandidatesPanel({
               {outcomes.abstentions} · Rejected verification:{" "}
               {outcomes.rejected_verification}
             </p>
+            {/* PQ-03 — what the three outcome kinds mean, and the
+                reason-code vocabulary behind them. A candidate is a
+                proposed finding whose evidence verified; an
+                abstention is a check the rules declined to decide
+                (not a finding, and not a cleared check); a rejected
+                verification is a proposed finding whose evidence did
+                not verify, so it was never saved as a candidate.
+                The code list below is the vocabulary the system
+                records — it is NOT this run's per-reason breakdown:
+                the diagnostics report totals per rule only, so no
+                count is attached to any code here. Per-reason
+                counts need the harness reporting in D-05/D-06. */}
+            <div className="space-y-2 rounded-md border border-border bg-surface-raised p-3 text-xs sm:text-sm">
+              <p className="font-medium">What the counts mean</p>
+              <p>
+                A candidate is a proposed finding whose quoted evidence
+                was verified against the stored document text. An
+                abstention means the rules declined to decide on a
+                clause — it is not a finding, and it is not a check
+                that passed. A rejected verification means a proposed
+                finding&apos;s evidence did not verify, so it was not
+                saved as a candidate.
+              </p>
+              <p className="font-medium">
+                Reason codes the system records (vocabulary, not this
+                run&apos;s breakdown)
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                {ABSTENTION_REASON_CODES.map((code) => (
+                  <li key={code}>
+                    {code} — {abstentionReasonDescription(code)}
+                  </li>
+                ))}
+              </ul>
+              <p className="font-medium">
+                Evidence-verification failure codes (vocabulary, not
+                this run&apos;s breakdown)
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                {VERIFICATION_FAILURE_CODES.map((code) => (
+                  <li key={code}>
+                    {code} — {verificationFailureDescription(code)}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-muted-foreground">
+                This run&apos;s diagnostics report totals per rule only —
+                the per-reason breakdown of the abstentions is not
+                available here.
+              </p>
+            </div>
             {perCategoryNames.length > 0 ? (
               <div className="mt-2 overflow-x-auto">
               <table className="w-full min-w-0 border-collapse text-left text-xs sm:text-sm">

@@ -25,9 +25,10 @@ import { API_BASE_URL, ApiError } from "@/lib/api";
  *
  * States: loading (a short status line) → `ok` (renders nothing)
  * → `uncertain` / `incomplete-signals` (the warning) → load error
- * (renders nothing: the viewer page already surfaces a missing or
- * expired version, and a warning must never be invented from a
- * failed fetch).
+ * (a neutral "structure check unavailable" state, PQ-02: the
+ * check must never disappear silently, and a failed fetch must
+ * never be rendered as a warning or as a passing check — the
+ * reviewer is told the quality could not be verified).
  *
  * The fetch lives here, not in `lib/api.ts`: this workstream owns
  * the component and the viewer wiring only, so the component uses
@@ -200,9 +201,34 @@ export function SegmentationQualityWarning({
     );
   }
 
-  // Load error: render nothing (see the module docstring). An `ok`
-  // band also renders nothing — there is no warning to show.
-  if (state.kind === "error") return null;
+  // Load error (PQ-02): a neutral unavailable state, not silence
+  // and not a warning. No structural signal was observed — the
+  // check itself could not run — so nothing here claims the
+  // structure is sound or unsound. An `ok` band still renders
+  // nothing — there is no warning to show.
+  if (state.kind === "error") {
+    return (
+      <section
+        aria-label="Document structure check unavailable"
+        aria-live="polite"
+        className="min-w-0 rounded-md border border-border bg-surface p-4"
+      >
+        <h2 className="text-sm font-semibold break-words">
+          Structure check unavailable
+        </h2>
+        <p className="mt-1 text-sm break-words">
+          Structure check unavailable. The document&apos;s segmentation
+          quality could not be verified.
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground break-words">
+          No structural warning is shown because the check did not
+          run — the absence of a warning here is not evidence that
+          the document&apos;s structure was fully resolved. Review the
+          document text directly.
+        </p>
+      </section>
+    );
+  }
   if (state.quality.quality_band === "ok") return null;
 
   const quality = state.quality;

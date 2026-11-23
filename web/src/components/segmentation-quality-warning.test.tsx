@@ -181,12 +181,24 @@ describe("SegmentationQualityWarning", () => {
     expect(region).toHaveTextContent("Classifier version: not segmented yet");
   });
 
-  it("renders nothing when the quality fetch fails", async () => {
+  it("renders a neutral unavailable state — not a warning, not silence — when the quality fetch fails", async () => {
     vi.stubGlobal("fetch", stubFetch(null, 404));
-    const { container } = render(<SegmentationQualityWarning token="t" versionId="v1" />);
-    await vi.waitFor(() => {
-      expect(container.querySelector('[aria-label="Document structure warning"]')).toBeNull();
+    render(<SegmentationQualityWarning token="t" versionId="v1" />);
+    const region = await screen.findByRole("region", {
+      name: "Document structure check unavailable",
     });
+    expect(region).toHaveTextContent("Structure check unavailable");
+    expect(region).toHaveTextContent(
+      "Structure check unavailable. The document's segmentation quality could not be verified.",
+    );
+    // Neutral, not a warning: no warning region, no invented
+    // structural signal, and no claim the structure is sound.
+    expect(
+      screen.queryByRole("region", { name: "Document structure warning" }),
+    ).toBeNull();
+    expect(region).not.toHaveTextContent("long unbroken sections");
+    expect(region).not.toHaveTextContent("could not be fully resolved");
+    expect(region).toHaveTextContent("the absence of a warning here is not evidence");
   });
 
   it("details toggle is keyboard reachable and reveals the evidence", async () => {
