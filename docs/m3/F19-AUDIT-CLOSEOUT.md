@@ -165,3 +165,42 @@ integrated branch:
 - R3 completion report §10/§11/§12/§16 (gate metrics, X-03, D-11, FN-order note):
   `~/workspace/your_files/pactscope-m3c-r3-completion-report-2026-11-23.md`
 - Code/docs in this worktree @ `14a7b24` (file:line cited per item in §2).
+
+## 7. Coordinator integration addendum (2026-11-23, integrated branch `work/m3-closure-hardening`)
+
+Workstream D's §2 table is preserved intact above as the pre-integration
+record. This section verifies the dependent items against the INTEGRATED
+branch (all six workstreams merged: A `824c5a0`, B `2e06b59`, C `8cc1f7b`,
+D `199d73c`, E `0a2c37a`, F `66c3bb4`; merge commits `f7dca44`,
+`082516a`, `7ee2efa`, `a873833`, `562e2a9`, `bbff61e`). File:line evidence
+below was read by the coordinator from the integrated tree.
+
+**Ownership correction.** D's table attributes the PQ truthful-UI items to
+"Workstream E". Per the F-19 dispatch the UI items (PQ-02/03/04/05/06)
+belong to **Workstream F**; Workstream E owns E2E infrastructure +
+PostgreSQL recovery (M3C-03/07/16/17). The owners below are corrected
+accordingly; D's original rows are not rewritten.
+
+| Item | Integrated-branch verdict | Fresh evidence (integrated tree) |
+|---|---|---|
+| A-13 | VERIFIED WITH GAP (narrowed) | Harness part CLOSED by B: `backend/tests/evaluation/m3b_metrics.py:271` `tally_abstentions` + `:316` `build_abstention_report`; `test_m3c_r3_eval.py` emits `extra["abstention_report"]`. Remaining gap is live-API serving only: no route returns per-outcome `abstention_reason` (B + F agree) — needs a founder decision (additive `RunOutcomesOut` fields vs a new per-row endpoint). Acceptance NOT granted for the remaining gap. Owner: Founder (API-shape decision). |
+| A-16 | VERIFIED (D-11 scope note CLOSED) | Dispatch implemented by A: `backend/app/services/risk_rules.py:105` `KNOWN_RULE_SET_VERSIONS`, `:4175` `_RULE_FUNCTIONS_V3`, `:4232` fail-closed validation; v3 reconstructed verbatim from `e4f3b45^`. Pending the coordinator's full-suite + CI verification on the integrated branch (not yet run at the time of this addendum). Owner: Coordinator (verification). |
+| A-18 | VERIFIED WITH GAP (narrowed) | PQ-02 CLOSED by F: `web/src/components/segmentation-quality-warning.tsx:204-220` renders the neutral "Structure check unavailable" state on fetch error (was `return null`). Remaining gap is PQ-01 only, DEFERRED TO M5 by founder decision F-19 (architecture note `docs/m3/F19-PQ01-ARCHITECTURE-NOTE.md`; no endpoint built). Owner: M5 milestone owner (PQ-01). |
+| A-19 | VERIFIED WITH GAP (narrowed) | PQ-04 CLOSED by F: `web/src/components/candidates-panel.tsx:777` "Classifier label confidence: {finding.confidence} (not a probability)". PQ-05 CLOSED by F: `:243` `formatAnalysisComplete()` + `:697` headline with abstentions + rejections. PQ-03 UI half done (grounded reason descriptions with codes; invalidated/stale labelling); per-reason COUNTS blocked — same founder API-shape decision as A-13. Owner: Founder (API-shape decision). |
+| A-23 | GAP (narrowed, partial) | R3 harness CLOSED by B: `test_m3c_r3_eval.py` FN/FP lists built in `sorted_gold_keys`/`sorted_emitted_keys` order with repeated-run byte equality demonstrated. Older harnesses (`test_m3b_evaluation`, `m3b_r1/r2`, `m3c`, `m3c_r1/r2`) still iterate `fn_keys`/`fp_keys` sets — frozen evidence left untouched by design. Owner: Coordinator (follow-up decision whether to extend the sort to older harnesses). |
+| A-24 | VERIFIED | PQ-06 CLOSED by F: `web/src/components/clause-panel.tsx:369-373` renders "Also considered: … Alternative classifier label only; not a finding or verified evidence" only when `secondary_candidate` is present (`web/src/lib/api.ts:114`); NULL renders nothing. Persistence unchanged (already verified). Owner: none open. |
+| A-14, A-20, A-21 | Unchanged (see §2) | No F-19 workstream closes these. A-14 needs D-10 + M7-07; A-20/A-21 are by-design M5 gaps. |
+
+**Updated counts after integration:** VERIFIED 17 (A-01–A-12, A-15, A-16,
+A-17, A-22, A-24); VERIFIED WITH GAP 4 (A-13, A-14, A-18, A-19);
+GAP 3 (A-20, A-21, A-23). Net change vs D's pre-integration tally
+(16/5/3): A-24 closed; A-13/A-18/A-19 gaps narrowed to a single
+remaining decision each (live-API per-reason serving; PQ-01/M5);
+A-16 scope note closed; A-23 narrowed to the older harnesses.
+
+**Still needing a founder decision at the next gate:** (1) the live-API
+per-reason abstention serving shape (A-13/A-19/PQ-03); (2) confirmation
+that the M5 deferral stands for A-20/A-21 and PQ-01; (3) A-14
+calibration acceptance (D-10 appointment + M7-07 measurement);
+(4) whether to extend deterministic FN ordering to the older harnesses
+(A-23). No gap in this addendum is marked accepted.

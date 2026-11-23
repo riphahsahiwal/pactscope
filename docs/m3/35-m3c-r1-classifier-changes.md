@@ -265,6 +265,26 @@ All three §15.1a places, plus the new v4-only flags:
 > attempted. A future reader must not pick one number by fiat;
 > resolution needs a re-attribution from the recorded results JSON by
 > a coordinator, not a doc edit. Recorded in `docs/MEMORY.md` §10.
+>
+> **Resolution 2026-11-23 (F-19 coordinator, C-12 — RESOLVED): both
+> accounts are correct, for different runs.** The M3-C report's 12/5
+> is the judged M3-C DEV run (classifier `m2c-rules-3`, rules
+> `m3b-rules-3`; report §5 table sums to 156/17/37, and 12 + 5 = 17,
+> so its attribution is internally consistent — the 12 are the
+> confidentiality FPs, all upstream; the 5 are the liability_cap
+> rule-error FPs; ip_ownership FP = 0 in that run). The 13/5 in §7.1
+> above is the R1 workstream's re-run of the same harness under
+> classifier **`m2c-rules-4`** (see the env header of this section);
+> its per-category v3 numbers sum to 153/18/41, and 13 + 5 = 18, so
+> that attribution is also internally consistent — the 13th upstream
+> FP is the ip_ownership FP (m3c-franchise-01, unmapped ip segment).
+> The FN side agrees the same way: 41 vs 37, a difference of 4 =
+> ip_ownership (5 vs 4) + governing_law (5 vs 2). Every difference
+> between the two tables is confined to ip_ownership and
+> governing_law, the categories the m2c-rules-4 change touched. The
+> apparent contradiction was a mislabelled comparison: §7.1's
+> parenthetical "v3" numbers are not the judged M3-C run. No number
+> in either record is changed by this resolution.
 
 ### 7.2 R2 DEV harness under v4 — 2/2 pass
 
