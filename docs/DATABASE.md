@@ -1,7 +1,12 @@
 # Database Design
 
 **Selected direction:** dedicated Supabase PostgreSQL project.  
-**Status:** logical schema proposal only; no migration has been verified as implemented.
+**Status:** implemented on the local development/test databases —
+Alembic is the sole migration authority; migrations 001–010 are
+implemented and applied to dev/test (see §7); 34 RLS policies
+(see §6). Hosted Supabase is NOT configured (Gate 2 deferred, not
+authorised); the schema below is the logical design plus the
+implemented deviations recorded per table in §4.
 
 ## 1. Database principles
 
@@ -21,12 +26,12 @@
 |---|---|---|
 | Relational data | Supabase PostgreSQL | Selected direction |
 | Authentication | Supabase Auth (`auth.users`) | Selected direction; configuration TBD |
-| Vector data | pgvector | Proposed; extension availability and model dimension TBD |
+| Vector data | pgvector | Extension available in the local cluster (pgvector 0.6.0, verified M0); no embedding model selected and no vector index implemented — retrieval is keyword-only (M3-A) |
 | Full-text search | PostgreSQL FTS (`tsvector` + GIN) | Proposed |
-| Original files/reports | Private Supabase Storage bucket or separate private object storage | Candidate; decide before upload implementation |
+| Original files/reports | Private Supabase Storage bucket or separate private object storage | Local private filesystem storage implemented in M1 (opaque keys, 0600/0700); Supabase Storage still a candidate for the hosted environment |
 | Temporary files | Ephemeral worker scratch space | Proposed; delete after processing |
 | Graph | Clause relationship rows; NetworkX in memory | Proposed; no separate graph database for MVP |
-| Schema migrations | One chosen workflow: Alembic or Supabase CLI migrations | Must be selected before first migration; do not maintain two histories |
+| Schema migrations | One chosen workflow: Alembic or Supabase CLI migrations | **Alembic selected — sole migration authority** (migrations 001–010, see §7). Do not maintain two histories |
 | User identity | Supabase-managed `auth.users` | Do not create a parallel password table |
 
 ## 3. Logical entity relationship diagram
@@ -393,10 +398,8 @@ Use foreign keys and check constraints for valid page/offset ranges, severity/st
 
 ## 7. Migrations and schema ownership
 
-Choose exactly one schema migration authority before the first migration:
-
-- **Alembic:** suitable when SQLAlchemy models and the FastAPI backend own schema evolution; or
-- **Supabase CLI migrations:** suitable when database-first SQL migrations are the team's source of truth.
+Alembic was selected as the sole schema migration authority before
+the first migration (Supabase CLI migrations were not adopted).
 
 Do not operate both as competing migration histories. Commit migration files. Never manually change a production schema without a corresponding migration. Test clean database creation and forward upgrades in CI. Prefer forward fixes; destructive rollback requires backup and explicit review.
 

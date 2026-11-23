@@ -3,7 +3,27 @@
 **Product:** Commercial Contract Analysis & Risk Intelligence System  
 **Version:** 0.2 — consolidated planning baseline  
 **Date:** 17 November 2026  
-**Status:** Proposed; validate with legal-domain users before implementation.
+**Status:** planning baseline for implemented work through M3-C-R3
+(merged 2026-11-23). Implementation has run through M3-C-R3; the
+requirements below remain the baseline, with the implementation
+status noted here — **legal-domain validation has NOT occurred
+(D-10 open): no qualified legal/domain expert reviewer has been
+appointed, so the taxonomy (v0.2) and risk rubric (v0.1) remain
+provisional and legally unvalidated. Never describe them, or any
+finding, as legally validated.**
+
+**Implementation status (2026-11-23, see `docs/PLAN.md` +
+`docs/MEMORY.md`):** MVP items 2 (upload/validate/hash), 4
+(extraction), 5 (segmentation), 6 (taxonomy v0.2 + classifier
+baseline, now `m2c-rules-7`), 8 (risk findings with evidence
+verification, rules `m3b-rules-4`), and the keyword half of 7 are
+implemented. NOT implemented: item 1 as written — authentication
+is a local-only JWT stub, not Supabase Auth (Gate 2 deferred);
+item 3 as written — originals live in private local filesystem
+storage, not Supabase Storage; the semantic/vector half of 7
+(retrieval is keyword-only); item 9 (dependency graph — M4);
+item 11 (reviewer decisions — no `review_decisions` table, M5);
+item 12 (report export — M5).
 
 ## 1. Problem and context
 

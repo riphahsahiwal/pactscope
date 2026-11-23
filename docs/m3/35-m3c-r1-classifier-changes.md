@@ -254,6 +254,18 @@ All three §15.1a places, plus the new v4-only flags:
   1.000, saas 0.781, franchise 0.844, distribution 1.000 (v3: 0.844/0.853/0.844/
   0.625/0.719/0.844).
 
+> **Amendment 2026-11-23 (F-19 Workstream C, C-12 — UNRESOLVED, both
+> accounts preserved):** the "FP upstream 13 / rule 5" attribution above
+> disagrees with the M3-C completion report §5, which records the same
+> M3-C DEV FP attribution as **12 upstream / 5 rule** ("Attribution
+> (recorded per FP/FN in the results JSON): FP 12 upstream-error / 5
+> rule-error; FN 37 upstream-error / 0 rule-error"). Neither number has
+> been changed here: the disagreement was already flagged as unresolved
+> in the R1 completion report §14 item 8, and no re-derivation was
+> attempted. A future reader must not pick one number by fiat;
+> resolution needs a re-attribution from the recorded results JSON by
+> a coordinator, not a doc edit. Recorded in `docs/MEMORY.md` §10.
+
 ### 7.2 R2 DEV harness under v4 — 2/2 pass
 
 (JUnit `~/workspace/r1c-scratch/r2-dev-v4.xml`.) Gold OVERALL 0.955/0.980/0.967,
@@ -265,6 +277,16 @@ support 150 — identical to v3. E2E OVERALL 0.928/0.940/0.934, support 150
 ip_ownership, governing_law unchanged at 1.000; payment_terms unchanged
 0.933/1.000; limitation_period and change_of_control unchanged (0.929/0.929 and
 0.833/0.833).
+
+> **Note 2026-11-23 (F-19 Workstream C, C-14 — explained, not a live
+> contradiction):** the R2 DEV v4 e2e figure above is 141/11/9 (11 FPs),
+> while `docs/m3/36` §3 Variant C records R2 as 141/10/9 (10 FPs).
+> Both stand: the §7.2 runs evaluated with X-03 dormant (rivals not
+> yet persisted when they ran), while Variant C evaluates with X-03
+> live and removes one R2 `liability_cap` FP (the LC-02 single-fires
+> pair `{service-c08, c24}`). See `docs/m3/36` §3.4 for the full
+> reconciliation. Do not "fix" either number. Recorded in
+> `docs/MEMORY.md` §10.
 
 ### 7.3 m2a–m2d + R1 DEV probe under v4 — no regression
 

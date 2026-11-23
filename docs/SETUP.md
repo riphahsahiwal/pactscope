@@ -121,11 +121,25 @@ make db-migrate DB=test   # migrations on the test DB
   apt binaries are gone (it hardcodes the apt path), do NOT fight
   it: start the cluster directly with the pgserver fallback
   binaries (2026-11-20, twice in one night during M3-B workstream
-  E).** Recreate the `postgres` user if it is missing (`id postgres`
-  first; it was uid 103 / gid 105), `chmod 711 /home/hatch`, then
+  E).** If the `postgres` OS user is missing, check the current state
+  with `id postgres` first — **do NOT recreate the user with a
+  hardcoded uid.** The `postgres` uid is NOT stable across VM
+  replacements: it has been observed as 103 (M0 era; also the value
+  on this VM on 2026-11-23) and as 999 (after VM replacement #11,
+  2026-11-22, when other projects' clusters pinned 999). No single
+  uid value is canonical. If the surviving `.pgdata` directory is
+  owned by a different uid than the current `postgres` user,
+  converge the directory's ownership to the current user (`sudo
+  chown -R postgres:postgres .pgdata`) rather than recreating the
+  user — recreating the user breaks the other projects' clusters
+  that pin the current uid. Then `chmod 711 /home/hatch`, then
   `~/.local/lib/python3.12/site-packages/pgserver/pginstall/bin/pg_ctl
   -D ~/workspace/pactscope/.pgdata start` (run as the `postgres`
-  user or via `sudo -u postgres`). The data directory survives
+  user or via `sudo -u postgres`). **The post-replacement recovery
+  procedure is under investigation by F-19 Workstream E — the uid
+  discrepancy is not yet fully explained; until that work lands,
+  treat every uid value in this section as an observation tied to
+  its date, never as a standing fact.** The data directory survives
   intact and the cluster comes up clean; verify with
   `alembic current` on dev + test. A durable fallback exists in the
   `pgserver` Python package (`~/.local/lib/python3.12/site-packages/pgserver/pginstall/bin/`,

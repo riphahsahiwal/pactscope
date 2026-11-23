@@ -22,6 +22,22 @@
   is `m2c-rules-5`, which is the gate test's default), rules `m3b-rules-3`,
   schema 0.2, taxonomy 0.2, rubric 0.1. Evaluation namespace
   `5b3b0000-0000-4000-8000-0000000000f7` (R2 was `...f6`).
+
+> **Amendment 2026-11-23 (F-19 Workstream C) — judged rule version was
+> `m3b-rules-4`, not v3:** the line above names rules `m3b-rules-3`
+> because that was the version in force when this corpus was authored.
+> Before the first judged run, the gate file's judged rule version was
+> amended v3 → v4 with a dated amendment note
+> (`backend/tests/evaluation/test_m3c_r3_eval.py`, lines 253–269), and
+> the judged results JSON records `rule_version: m3b-rules-4`. The
+> manifest pin (`rule_set_version == "m3b-rules-3"`, the authored-against
+> version) was deliberately NOT amended. Keep the three versions
+> distinct: **historical manifest pin v3** (authored-against) vs
+> **judged gate version v4** (the run that passed 12/12) vs **active
+> runtime version v4** (current `RULE_SET_VERSION` on `main`). The
+> judged result must not be retroactively represented as a v3 run.
+> The corpus is SPENT — the gate must not be re-run. See §12 and the
+> R3 completion report §3 / §3.1.
 - **Amendment 2026-11-22 (workstream C2):** per the coordinator's
   decision of 2026-11-22 ~21:45 PKT, the judged classifier version is
   `m2c-rules-7` (M7 paraphrase-duty credit, workstream C2), not
@@ -349,6 +365,17 @@ results. Classifier at authoring: `m2c-rules-5` / rules `m3b-rules-3`.
   (11 passed, 3 TEST-gated skipped).
 
 ## §12 Gate command (workstream E, once, after implementation freeze)
+
+> **Amendment 2026-11-23 (F-19 Workstream C) — read before using this
+> command:** the command below is the **as-authored** text (it shows
+> `PACTSCOPE_M3C_R3_RULE_VERSION=m3b-rules-3`). The judged gate run
+> used **`m3b-rules-4`** — the gate file default was amended v3 → v4
+> before the first run (dated amendment, gate test lines 253–269) and
+> the results JSON records `rule_version: m3b-rules-4`. **Do not run
+> this command now: the corpus `m3c-r3-eval-1` is SPENT and the gate
+> must never be re-run for tuning on any head.** The command is
+> preserved verbatim below as the historical record of what workstream
+> E was given, not as current execution guidance.
 
 ```sh
 PACTSCOPE_RUN_M3C_R3_EVAL=1 \
