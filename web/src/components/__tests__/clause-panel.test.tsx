@@ -324,6 +324,43 @@ describe("ClausePanel", () => {
     expect(within(panel).queryByRole("button", { name: /reject/i })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: /edit/i })).not.toBeInTheDocument();
   });
+
+  it("shows a secondary candidate only when present, qualified as an alternative label — never a finding (PQ-06)", async () => {
+    const rival = clause({
+      id: "clause-rival",
+      clause_type: "confidentiality",
+      classification_confidence: "medium",
+      classifier_version: "m2c-rules-7",
+      secondary_candidate: "indemnity",
+    });
+    vi.stubGlobal("fetch", stubClauseFetch([rival]));
+    renderPanel();
+    const button = await screen.findByRole("button", {
+      name: /Definitions/,
+    });
+    expect(button).toHaveTextContent(
+      "Also considered: Indemnity (indemnity)",
+    );
+    expect(button).toHaveTextContent(
+      "Alternative classifier label only; not a finding or verified evidence",
+    );
+    expect(button).toHaveTextContent("Classifier m2c-rules-7");
+    // The rival is not presented as a second candidate or finding.
+    expect(button).not.toHaveTextContent(/potential issue/i);
+  });
+
+  it("shows nothing about a secondary candidate when the API returned none (PQ-06 NULL semantics)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubClauseFetch([
+        clause({ secondary_candidate: null }),
+        paymentClause(),
+      ]),
+    );
+    renderPanel();
+    await screen.findByRole("button", { name: /Definitions/ });
+    expect(screen.queryByText(/Also considered:/)).not.toBeInTheDocument();
+  });
 });
 
 describe("exact-span helpers", () => {

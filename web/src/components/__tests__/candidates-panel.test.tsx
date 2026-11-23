@@ -2,7 +2,16 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CandidatesPanel, analyzeErrorMessage } from "../candidates-panel";
+import {
+  CandidatesPanel,
+  ABSTENTION_REASON_CODES,
+  VERIFICATION_FAILURE_CODES,
+  abstentionReasonDescription,
+  analyzeErrorMessage,
+  formatAnalysisComplete,
+  invalidationReasonDescription,
+  verificationFailureDescription,
+} from "../candidates-panel";
 import {
   ApiError,
   type AnalysisRun,
@@ -562,7 +571,7 @@ describe("CandidatesPanel", () => {
       screen.getByRole("button", { name: "Run analysis" }),
     );
     expect(
-      await screen.findByText(/Analysis complete — 2 potential issues identified in run r-1/),
+      await screen.findByText(/Analysis complete: 2 potential issues, 3 abstentions, 0 verification rejections in run r-1/),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
@@ -602,7 +611,7 @@ describe("CandidatesPanel", () => {
     ).toHaveLength(1);
     release(jsonResponse(runFixture()));
     expect(
-      await screen.findByText(/Analysis complete — 2 potential issues/),
+      await screen.findByText(/Analysis complete: 2 potential issues, 3 abstentions, 0 verification rejections/),
     ).toBeInTheDocument();
     expect(
       calls.filter((c) => c.method === "POST" && c.url.includes("/analyze")),
@@ -653,7 +662,7 @@ describe("CandidatesPanel", () => {
     );
     await user.click(screen.getByRole("button", { name: "Retry analysis" }));
     expect(
-      await screen.findByText(/Analysis complete — 2 potential issues/),
+      await screen.findByText(/Analysis complete: 2 potential issues, 3 abstentions, 0 verification rejections/),
     ).toBeInTheDocument();
     expect(attempts).toBe(2);
   });
@@ -842,5 +851,163 @@ describe("analyzeErrorMessage", () => {
       analyzeErrorMessage(new ApiError(0, "NETWORK_ERROR", "x")).message,
     ).toMatch(/Could not reach the local API/);
     expect(analyzeErrorMessage(new Error("boom")).code).toBe("UNKNOWN_ERROR");
+  });
+});
+
+describe("formatAnalysisComplete (PQ-05)", () => {
+  it("names candidates, abstentions, and verification rejections separately", () => {
+    expect(formatAnalysisComplete(10, 13, 0, "r-9", false)).toBe(
+      "Analysis complete: 10 potential issues, 13 abstentions, " +
+        "0 verification rejections in run r-9. " +
+        "The candidate list below has been refreshed.",
+    );
+  });
+
+  it("singularizes each count independently", () => {
+    expect(formatAnalysisComplete(1, 1, 1, "r-1", false)).toBe(
+      "Analysis complete: 1 potential issue, 1 abstention, " +
+        "1 verification rejection in run r-1. " +
+        "The candidate list below has been refreshed.",
+    );
+  });
+
+  it("keeps the repeat-run note and never implies the document is safe", () => {
+    const text = formatAnalysisComplete(2, 3, 0, "r-1", true);
+    expect(text).toContain(
+      "(the existing run for these inputs — no duplicate candidates were created)",
+    );
+    expect(text).not.toMatch(/safe|clean|no risks/i);
+  });
+
+  it("omits counts the run summary did not carry instead of inventing zeros", () => {
+    expect(formatAnalysisComplete(2, null, null, "r-1", false)).toBe(
+      "Analysis complete: 2 potential issues in run r-1. " +
+        "The candidate list below has been refreshed.",
+    );
+    expect(formatAnalysisComplete(2, 3, null, "r-1", false)).toContain(
+      "2 potential issues, 3 abstentions in run r-1",
+    );
+  });
+});
+
+describe("reason descriptions (PQ-03)", () => {
+  it("describes every abstention reason code, and nothing for an unknown code", () => {
+    for (const code of ABSTENTION_REASON_CODES) {
+      const description = abstentionReasonDescription(code);
+      expect(typeof description).toBe("string");
+      expect((description as string).length).toBeGreaterThan(0);
+    }
+    // Grounded spot checks: the contested-triangle and pairing codes.
+    expect(abstentionReasonDescription("A-01/X-03")).toMatch(
+      /rival label from the indemnity \/ confidentiality \/ liability-cap triangle/,
+    );
+    expect(abstentionReasonDescription("A-08")).toMatch(
+      /no finding was emitted with a possibly wrong partner/,
+    );
+    expect(abstentionReasonDescription("A-02")).toMatch(
+      /the rule did not apply to it/,
+    );
+    expect(abstentionReasonDescription("A-99/X-99")).toBeNull();
+    expect(abstentionReasonDescription("")).toBeNull();
+  });
+
+  it("describes every invalidation reason code, and nothing for an unknown code", () => {
+    expect(invalidationReasonDescription("RESEGMENTED")).toMatch(
+      /re-segmented after this finding was produced/,
+    );
+    expect(invalidationReasonDescription("BOUNDARY_CHANGED")).toMatch(
+      /clause boundary changed/,
+    );
+    expect(invalidationReasonDescription("CLASSIFIER_VERSION_CHANGED")).toMatch(
+      /classifier version changed/,
+    );
+    expect(invalidationReasonDescription("CLAUSE_REMOVED")).toMatch(
+      /was removed/,
+    );
+    expect(invalidationReasonDescription("CLAUSE_RETYPE")).toMatch(
+      /different label/,
+    );
+    expect(invalidationReasonDescription("SOMETHING_ELSE")).toBeNull();
+  });
+
+  it("describes every verification-failure code, and nothing for an unknown code", () => {
+    for (const code of VERIFICATION_FAILURE_CODES) {
+      expect(verificationFailureDescription(code)).not.toBeNull();
+    }
+    expect(verificationFailureDescription("TEXT_MISMATCH")).toMatch(
+      /quoted words do not match the stored document text/,
+    );
+    expect(verificationFailureDescription("DUPLICATE_CANDIDATE")).toMatch(
+      /identical finding was already recorded/,
+    );
+    expect(verificationFailureDescription("NOPE")).toBeNull();
+  });
+});
+
+describe("CandidatesPanel PQ-03/PQ-04 rendering", () => {
+  it("labels confidence as a classifier label, never a bare probability-like 'Confidence: high'", async () => {
+    const { mock } = stubFetch({ findings: [findingFixture()] });
+    vi.stubGlobal("fetch", mock);
+    renderPanel();
+    const section = await screen.findByRole("region", {
+      name: "Potential issues",
+    });
+    expect(section.textContent).toMatch(
+      /Classifier label confidence: high \(not a probability\)/,
+    );
+    expect(section.textContent).not.toMatch(/Confidence: high/);
+    // No numeric confidence is invented anywhere.
+    expect(section.textContent).not.toMatch(/confidence[^.]*\d+%/i);
+  });
+
+  it("shows an invalidation reason with its code and plain-language meaning when the API returns one", async () => {
+    const { mock } = stubFetch({
+      findings: [
+        findingFixture({
+          candidate_status: "stale",
+          invalidation_reason: "RESEGMENTED",
+        }),
+      ],
+    });
+    vi.stubGlobal("fetch", mock);
+    renderPanel();
+    const item = await screen.findByText(/Invalidated: RESEGMENTED/);
+    expect(item).toHaveTextContent(
+      "the document was re-segmented after this finding was produced",
+    );
+    expect(item).toHaveTextContent(
+      "This finding is stale, not a current potential issue.",
+    );
+  });
+
+  it("shows no invalidation line when the finding has no invalidation reason", async () => {
+    const { mock } = stubFetch({ findings: [findingFixture()] });
+    vi.stubGlobal("fetch", mock);
+    renderPanel();
+    await screen.findByText(/Potential issue: liability cap wording/);
+    expect(screen.queryByText(/Invalidated:/)).not.toBeInTheDocument();
+  });
+
+  it("explains the three outcome kinds and lists the reason-code vocabulary without attributing counts to reasons", async () => {
+    const { mock } = stubFetch({ findings: [findingFixture()] });
+    vi.stubGlobal("fetch", mock);
+    renderPanel();
+    expect(await screen.findByText("What the counts mean")).toBeInTheDocument();
+    expect(
+      screen.getByText(/An abstention means the rules declined to decide/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/A rejected verification means a proposed finding/),
+    ).toBeInTheDocument();
+    // Codes stay visible next to their descriptions.
+    expect(screen.getByText(/A-01\/X-03 —/)).toBeInTheDocument();
+    expect(screen.getByText(/A-08 —/)).toBeInTheDocument();
+    expect(screen.getByText(/TEXT_MISMATCH —/)).toBeInTheDocument();
+    // Honest limit: totals only, no per-reason breakdown here.
+    expect(
+      screen.getByText(
+        /the per-reason breakdown of the abstentions is not available here/,
+      ),
+    ).toBeInTheDocument();
   });
 });
