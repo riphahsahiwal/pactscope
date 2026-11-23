@@ -32,7 +32,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
  * full run. Cross-clause EXCLUSIONS interpretation is a
  * separate future capability, not R3.
  * Re-analysis returns the SAME run id (idempotent). Re-segmentation stales the old
- * candidates (default findings list → 0, stale list → 11) and a
+ * candidates (default findings list → 0, stale list → 10) and a
  * re-analysis produces a NEW run id with NEW finding ids.
  * Unsegmented analyze is refused with 409 NOT_SEGMENTED and the
  * message "The document version has not been segmented."
