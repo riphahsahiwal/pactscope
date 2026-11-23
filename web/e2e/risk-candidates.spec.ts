@@ -297,7 +297,7 @@ async function diagnosticsRunId(page: Page): Promise<string> {
   // then run + outcomes), so wait for the run-metadata line before
   // reading the id — otherwise this races the async load.
   await expect(
-    section.getByText(/Rule set m3b-rules-3 · Classifier/),
+    section.getByText(/Rule set m3b-rules-4 · Classifier/),
   ).toBeVisible({ timeout: 15_000 });
   const text = (await section.textContent()) ?? "";
   const match = /Run ([0-9a-f-]{36})/.exec(text);
@@ -395,7 +395,7 @@ test("happy path: analyze gold NDA → 10 candidates with evidence + diagnostics
     section.getByText(/Candidates: 10 · Abstentions: 13 · Rejected verification: 0/),
   ).toBeVisible();
   await expect(
-    section.getByText(/Rule set m3b-rules-3 · Classifier m2c-rules-7 · Purpose evaluation/),
+    section.getByText(/Rule set m3b-rules-4 · Classifier m2c-rules-7 · Purpose evaluation/),
   ).toBeVisible();
   // Per-rule + per-category diagnostics pin the abstention mix.
   await expectPerRuleDiagnostics(section);
