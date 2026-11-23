@@ -407,8 +407,9 @@ not accepted.
   at the top of `ci.yml` (added in A3). The jobs need no write
   access — they check out code and run tests.
 - The test suite never executes code from uploaded documents:
-  M1 extraction (not yet implemented) parses documents in an
-  isolated subprocess with no database credentials; the parsers
+  M1 extraction (implemented 2026-11-18) parses documents in an
+  isolated subprocess with no database credentials (60 s
+  parent-enforced timeout, max 2 workers); the parsers
   themselves run only on synthetic fixtures in tests.
 
 ### 8.5 Security maintenance — revisit before any public deployment

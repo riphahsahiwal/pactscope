@@ -223,6 +223,65 @@ test("PDF: panel lists 15 clauses in order; clicking a multi-page clause navigat
   ).toBeVisible();
 });
 
+test("PQ-06: a clause whose API row carries a secondary candidate shows it as an alternative label only", async ({
+  page,
+}) => {
+  await signIn(page, EMAILS[2]);
+  await createContract(page);
+  await uploadFixture(page, "gold-nda.pdf");
+  await waitReady(page, /Extraction complete — 3 pages ready/);
+  await openViewer(page);
+  const versionId = versionIdFromUrl(page.url());
+  expect(await segmentVersion(page, versionId)).toBe(15);
+
+  // The real segmenter may or may not record a rival on this
+  // fixture, so the test demonstrates the UI branch directly: take
+  // the real clauses response, carry a rival on the first clause
+  // row, and fulfil the patched payload. The rival value itself is
+  // a real taxonomy label; the test asserts only how the UI
+  // presents a rival the API returned.
+  await page.route(
+    `**/documents/${versionId}/clauses*`,
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        items: Record<string, unknown>[];
+        total: number;
+      };
+      if (body.items.length > 0) {
+        body.items[0] = { ...body.items[0], secondary_candidate: "indemnity" };
+      }
+      await route.fulfill({ json: body });
+    },
+  );
+  try {
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    const panel = page.getByRole("region", { name: "Clauses" });
+    const first = panel.locator("button[data-clause-item]").first();
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    await expect(first).toContainText(
+      "Also considered: Indemnity (indemnity)",
+    );
+    await expect(first).toContainText(
+      "Alternative classifier label only; not a finding or verified evidence",
+    );
+    await expect(first).toContainText("Classifier m2c-rules-7");
+    // The rival is not presented as a finding or a second candidate.
+    await expect(first).not.toContainText(/potential issue/i);
+  } finally {
+    // No { behavior: "wait" }: it waits for every in-flight route
+    // handler to finish, and under VM contention a second clauses
+    // fetch can still be in flight when the test ends — the cleanup
+    // then hangs past the test timeout (observed 2026-11-23, run 2:
+    // all assertions already satisfied per the failure snapshot, the
+    // 120 s timeout was hit inside unrouteAll). The route is
+    // test-scoped and the page is discarded after the test, so
+    // dropping the wait loses nothing.
+    await page.unrouteAll();
+  }
+});
+
 test("DOCX: panel shows 27 clauses with no invented page numbers", async ({
   page,
 }) => {

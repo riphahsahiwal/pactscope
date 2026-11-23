@@ -1,6 +1,12 @@
 # System Architecture
 
-**Status:** Proposed target architecture; implementation, package versions, hosting topology, and exact service configuration are not verified.
+**Status:** target architecture, substantially implemented through
+M3-C-R3 (merged 2026-11-23): steps 1–9 and the evidence-verification
+part of step 11 are implemented on `main`; steps 10 (relationship
+engine), 12 (reviewer decisions), and 13 (reporting) are NOT
+implemented (M4/M5, planned). Package versions, hosting topology,
+and exact service configuration are not verified — no hosted
+environment exists (Gate 2 deferred).
 
 ## 1. System overview
 
@@ -80,7 +86,7 @@ Dependency direction: UI → API → application/domain services → repositorie
 
 ```text
 commercial-contract-risk-intelligence/
-├── frontend/
+├── web/
 │   ├── app/                 # auth, dashboard, contracts, review, reports, settings
 │   ├── components/          # document-viewer, clauses, findings, graph, ui
 │   ├── lib/                 # API/auth clients, utilities
@@ -133,7 +139,7 @@ This is a target structure. Create directories when needed; do not assume they a
 12. **Human review:** reviewer accepts, rejects, edits, or marks uncertainty; keep this distinct from model output.
 13. **Reporting:** create a report with source references, analysis version, review decisions, and disclaimer.
 
-Steps 1–5 are **implemented in M1 (2026-11-18)**: authorize → validate → SHA-256 + version row → private local storage (opaque keys, 0600/0700) → subprocess extraction (pypdf/python-docx, 60 s parent-enforced timeout, max 2 workers) → viewer (react-pdf 11.1.0 / flowing-text DOCX view). Steps 6–7 are **implemented in M2-A (2026-11-18)** as a deterministic rules baseline: segmentation (`backend/app/services/segmentation.py`, `segment_document(pages) -> clauses`, `classifier_version` `m2a-rules-2`, stdlib only) + keyword classification in the same module, over M1-extracted text; clauses persisted in the `clauses` table (migration 007) with exact source spans (version-level concatenated text, `"\n"` page separator). **M2-C (2026-11-19)** hardened the rules to `m2c-rules-1` (active; `m2a-rules-2` frozen and kept runnable via a version parameter for baselines) and added the read-only clause panel to the viewer (`web/src/components/clause-panel.tsx`, exact-span highlight in the extracted text, clause→source-page navigation). **M3-A (2026-11-19)** added the foundation of step 11 (evidence verification: `backend/app/services/evidence.py`, `verify_evidence(db, user_id, reference)` — structured fail-closed results, computed SHA-256 over the reconstructed span, no hash column; no API route exposes verification yet — see `docs/m3/03`) and a deterministic subset of step 8 (keyword + exact-text retrieval over one document version's clauses: `GET /documents/{id}/clauses/search`, exact-phrase > all-terms > any-term, ordinal tie-break; benchmarked Recall@5 1.0000, Recall@10 1.0000, MRR 0.9878, nDCG@10 0.9897 on the frozen `m2c-eval-1` TEST split — see `docs/m3/05`). M3-A also hardened the parent invariant in the database (migration 008: same-version composite FK + self-parent CHECK + deferred acyclic trigger) and added a controlled "Segment clauses" action to the viewer (see `docs/m3/02`, `docs/m3/06`). Steps 9–10 and 12–13 are M3-B+ and are not implemented; risk detection is design-only (`docs/m3/07`). The M1 plan for the first slice is `docs/m1/`; the M2-A package is `docs/m2/`; the M3-A package is `docs/m3/`.
+Steps 1–5 are **implemented in M1 (2026-11-18)**: authorize → validate → SHA-256 + version row → private local storage (opaque keys, 0600/0700) → subprocess extraction (pypdf/python-docx, 60 s parent-enforced timeout, max 2 workers) → viewer (react-pdf 11.1.0 / flowing-text DOCX view). Steps 6–7 are **implemented in M2-A (2026-11-18)** as a deterministic rules baseline: segmentation (`backend/app/services/segmentation.py`, `segment_document(pages) -> clauses`, `classifier_version` `m2a-rules-2`, stdlib only) + keyword classification in the same module, over M1-extracted text; clauses persisted in the `clauses` table (migration 007) with exact source spans (version-level concatenated text, `"\n"` page separator). **M2-C (2026-11-19)** hardened the rules to `m2c-rules-1` (active; `m2a-rules-2` frozen and kept runnable via a version parameter for baselines) and added the read-only clause panel to the viewer (`web/src/components/clause-panel.tsx`, exact-span highlight in the extracted text, clause→source-page navigation). **M3-A (2026-11-19)** added the foundation of step 11 (evidence verification: `backend/app/services/evidence.py`, `verify_evidence(db, user_id, reference)` — structured fail-closed results, computed SHA-256 over the reconstructed span, no hash column; no API route exposes verification yet — see `docs/m3/03`) and a deterministic subset of step 8 (keyword + exact-text retrieval over one document version's clauses: `GET /documents/{id}/clauses/search`, exact-phrase > all-terms > any-term, ordinal tie-break; benchmarked Recall@5 1.0000, Recall@10 1.0000, MRR 0.9878, nDCG@10 0.9897 on the frozen `m2c-eval-1` TEST split — see `docs/m3/05`). M3-A also hardened the parent invariant in the database (migration 008: same-version composite FK + self-parent CHECK + deferred acyclic trigger) and added a controlled "Segment clauses" action to the viewer (see `docs/m3/02`, `docs/m3/06`). **Step 9 (risk analysis) is implemented: M3-B (2026-11-20, merged 2026-11-21) shipped deterministic risk rules (`m3b-rules-1`, migration 009: five risk tables, 34 RLS policies), the verify-before-persist gate, analysis APIs, and a minimal viewer surface; M3-B-R2 passed its gate (`m2c-rules-2` + `m3b-rules-3`); M3-C (2026-11-21) added layout-aware extraction (`m2c-rules-3`, `PIPELINE_VERSION m3c-extraction-1`) and the segmentation-quality diagnostic; M3-C-R1/R2/R3 iterated the classifier and rules (`m2c-rules-4` → `m2c-rules-5` → `m2c-rules-7`; `m3b-rules-4` in R3, CS-01 partner selection only); R3 passed its frozen TEST gate 12/12 and merged into `main` 2026-11-23 (F-18, PR #6 @ `f5371ac`). Active versions on `main`: classifier `m2c-rules-7`, risk rules `m3b-rules-4`, extraction `m3c-extraction-1`. Step 8 remains keyword-only — no vector/semantic retrieval is implemented. Steps 10 (relationship analysis), 12 (human review decisions — the `review_decisions` table does not exist; the viewer shows findings but records no decisions), and 13 (reporting) are NOT implemented; they are M4/M5, planned, with no code on `main`. The M1 plan for the first slice is `docs/m1/`; the M2-A package is `docs/m2/`; the M3-A package is `docs/m3/`.
 
 ## 7. Component responsibilities
 
@@ -258,7 +264,7 @@ Do not assume each stage improves results. Compare against the same held-out con
 | pgvector | Semantic retrieval | Proposed; extension must be confirmed |
 | Ollama | Optional local LLM | Optional; model/resource benchmark TBD |
 | GitHub | Source control / CI | Repository configuration TBD |
-| Playwright | Browser E2E | Proposed |
+| Playwright | Browser E2E | Implemented (36/36 on the merged tree, 2026-11-23) |
 | Other MCP servers | Development assistance | Optional; only least-privilege connections |
 
 No paid legal API, payment system, marketing analytics, or external AI API is required for MVP.

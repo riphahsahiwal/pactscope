@@ -77,6 +77,36 @@ RULE_SET_VERSION = "m3b-rules-4"
 TAXONOMY_VERSION = "0.2"
 RUBRIC_VERSION = "0.1"
 
+#: ``m3b-rules-3`` (M3-B-R2, frozen 2026-11-23, M3 closure
+#: hardening workstream A, founder decision F-19, D-11): the
+#: pre-F-17 CS-01 behaviour — last survival-labelled partner, no
+#: positive-evidence qualification, no ``A-08`` abstention. It is
+#: preserved as RUNNABLE code in
+#: :func:`_rule_confidentiality_survival_01_v3`, reconstructed
+#: verbatim from the pre-C3 head (commit ``e4f3b45^``; the v4
+#: change touched only CS-01, so every other rule function is
+#: shared between the versions — the e4f3b45 diff proves the
+#: identity). Never edit the frozen v3 path to "fix" it: its
+#: wrong-partner behaviour IS the recorded historical behaviour.
+RULE_SET_VERSION_V3 = "m3b-rules-3"
+
+#: Active (default) rule-set version. Callers that do not select a
+#: version get this behaviour, byte-identical to the pre-D-11
+#: engine. ``RULE_SET_VERSION`` is the same value, kept as the
+#: historical name.
+ACTIVE_RULE_SET_VERSION = RULE_SET_VERSION
+
+#: Allowlisted rule-set versions (D-11, mirrors the classifier's
+#: ``KNOWN_CLASSIFIER_VERSIONS`` in ``segmentation.py``). Only a
+#: string in this tuple may be dispatched — never an arbitrary
+#: function, module path, or dynamic import derived from a version
+#: string. Unknown versions fail closed (ValueError in
+#: :func:`evaluate_rules`, 422 in ``analysis.run_analysis``).
+KNOWN_RULE_SET_VERSIONS = (
+    RULE_SET_VERSION_V3,
+    RULE_SET_VERSION,
+)
+
 #: Known classifier versions that may have produced the input
 #: clauses (``docs/m2/01`` §14). Any other ``classifier_version``
 #: fails closed (ValueError) — the A-07 version check.
@@ -209,6 +239,11 @@ class RuleAbstention:
 class RuleEvaluation:
     candidates: tuple[RuleCandidate, ...]
     abstentions: tuple[RuleAbstention, ...]
+    # The rule-set version that ACTUALLY executed (D-11): the
+    # dispatched version, never the active default when another
+    # version was selected. Callers record this value as the run's
+    # provenance, not ``RULE_SET_VERSION``.
+    rule_set_version: str = RULE_SET_VERSION
 
 
 @dataclass(frozen=True)
@@ -2504,6 +2539,74 @@ def _has_positive_survival_evidence(operative_text: str) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# FROZEN ``m3b-rules-3`` CS-01 (D-11, F-19 workstream A): the
+# pre-F-17 ``_rule_confidentiality_survival_01`` reconstructed
+# VERBATIM from commit ``e4f3b45^`` (the head before the v4
+# change). Last survival-labelled partner wins, no positive-
+# evidence qualification, no ``A-08``. DO NOT EDIT this function:
+# its wrong-partner behaviour (e.g. pairing the 13.2
+# entire-agreement decoy) IS the recorded historical v3
+# behaviour. Any future rule change is a NEW version with its
+# own frozen path, never an edit here.
+# ---------------------------------------------------------------------------
+def _rule_confidentiality_survival_01_v3(ctx: _Ctx) -> Outcome:
+    candidates: list[RuleCandidate] = []
+    abstentions: list[RuleAbstention] = []
+    for clause in ctx.of_type("confidentiality"):
+        reason = _exclusion_reason(clause, ctx, "confidentiality_survival")
+        if reason is not None:
+            abstentions.append(
+                _abstain(
+                    "m3b-confidentiality_survival-01", "confidentiality_survival", clause, reason
+                )
+            )
+            continue
+        body = _operative_text(clause)
+        if _has_survival_pattern(body):
+            abstentions.append(
+                _abstain(
+                    "m3b-confidentiality_survival-01", "confidentiality_survival", clause, "A-02"
+                )
+            )
+            continue
+        survivals = ctx.of_type("survival")
+        listed = False
+        checked = None
+        for survival in survivals:
+            if _exclusion_reason(survival, ctx, "confidentiality_survival") is not None:
+                continue
+            checked = survival
+            if _cross_ref_to(_operative_text(survival), clause.clause_number):
+                listed = True
+                break
+        if listed:
+            abstentions.append(
+                _abstain(
+                    "m3b-confidentiality_survival-01", "confidentiality_survival", clause, "A-02"
+                )
+            )
+            continue
+        evidence = [ctx.evidence(clause)]
+        if checked is not None:
+            evidence.append(ctx.evidence(checked))
+        candidate = _make_candidate(
+            "m3b-confidentiality_survival-01",
+            "confidentiality_survival",
+            "medium",
+            "confidentiality survival appears unstated",
+            "state no survival or duration pattern, with no survival clause listing it",
+            "The clause states no survival pattern and no survival "
+            "clause in the version lists this clause.",
+            "confidentiality with no survival pattern and no listing survival clause",
+            evidence,
+            clause,
+        )
+        if candidate is not None:
+            candidates.append(candidate)
+    return candidates, abstentions
+
+
 def _rule_confidentiality_survival_01(ctx: _Ctx) -> Outcome:
     candidates: list[RuleCandidate] = []
     abstentions: list[RuleAbstention] = []
@@ -4062,6 +4165,18 @@ _RULE_FUNCTIONS: dict[str, Any] = {
     "m3b-change_of_control-03": _rule_change_of_control_03,
 }
 
+#: Frozen ``m3b-rules-3`` dispatch map (D-11): identical to
+#: :data:`_RULE_FUNCTIONS` except CS-01, which points at the
+#: frozen v3 implementation. Every other rule function is shared
+#: between the versions because the e4f3b45 diff proves the v3→v4
+#: change touched no other rule; the map is built once, at import,
+#: and never mutated at run time — dispatch selects a map, it
+#: never rewrites one.
+_RULE_FUNCTIONS_V3 = {
+    **_RULE_FUNCTIONS,
+    "m3b-confidentiality_survival-01": _rule_confidentiality_survival_01_v3,
+}
+
 
 def evaluate_rules(
     clauses: Iterable[Any],
@@ -4069,11 +4184,19 @@ def evaluate_rules(
     *,
     document_version_id: UUID,
     classifier_version: str,
+    rule_set_version: str = RULE_SET_VERSION,
     taxonomy_version: str = TAXONOMY_VERSION,
     rubric_version: str = RUBRIC_VERSION,
 ) -> RuleEvaluation:
-    """Evaluate every active ``m3b-rules-4`` rule over one document
-    version's clause rows.
+    """Evaluate every active rule over one document version's
+    clause rows, under the selected rule-set version (D-11).
+
+    ``rule_set_version`` selects the frozen implementation that
+    executes: ``"m3b-rules-4"`` (the default, active version) or
+    ``"m3b-rules-3"`` (the frozen pre-F-17 CS-01). The returned
+    :class:`RuleEvaluation` records the dispatched version in
+    ``rule_set_version``. An unknown version fails closed
+    (ValueError) — it never silently runs another version's rules.
 
     Fail-closed validation (design §3.1 P-02/P-05, §5.1 A-07):
 
@@ -4082,6 +4205,8 @@ def evaluate_rules(
       as a run failure, not a silent abstention.
     - ``document_version_id`` not a UUID, or ``classifier_version``
       empty / not a known classifier version → ValueError.
+    - ``rule_set_version`` not in ``KNOWN_RULE_SET_VERSIONS`` →
+      ValueError.
     - ``taxonomy_version`` / ``rubric_version`` differing from
       this module's constants → ValueError (A-07).
 
@@ -4104,6 +4229,8 @@ def evaluate_rules(
         raise ValueError("classifier_version must be a non-empty string")
     if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
         raise ValueError(f"unknown classifier version: {classifier_version!r}")
+    if rule_set_version not in KNOWN_RULE_SET_VERSIONS:
+        raise ValueError(f"unknown rule set version: {rule_set_version!r}")
     if taxonomy_version != TAXONOMY_VERSION:
         raise ValueError(
             f"taxonomy version mismatch: run {taxonomy_version!r} != "
@@ -4118,13 +4245,19 @@ def evaluate_rules(
     if not page_list:
         raise ValueError("pages must not be empty (X-09 cannot be evaluated)")
 
+    # D-11 dispatch: select the frozen per-version function map.
+    # The maps are built once at import and never mutated; the
+    # v3 map differs from the v4 map in exactly one entry (CS-01).
+    rule_functions = (
+        _RULE_FUNCTIONS_V3 if rule_set_version == RULE_SET_VERSION_V3 else _RULE_FUNCTIONS
+    )
     ctx = _Ctx(clause_list, page_list)
     all_candidates: list[RuleCandidate] = []
     all_abstentions: list[RuleAbstention] = []
     for definition in RULE_REGISTRY:
         if definition.status != "active":
             continue
-        func = _RULE_FUNCTIONS[definition.rule_id]
+        func = rule_functions[definition.rule_id]
         candidates, abstentions = func(ctx)
         all_candidates.extend(candidates)
         all_abstentions.extend(abstentions)
@@ -4161,4 +4294,5 @@ def evaluate_rules(
     return RuleEvaluation(
         candidates=tuple(sorted(unique_candidates, key=candidate_key)),
         abstentions=tuple(sorted(unique_abstentions, key=abstention_key)),
+        rule_set_version=rule_set_version,
     )

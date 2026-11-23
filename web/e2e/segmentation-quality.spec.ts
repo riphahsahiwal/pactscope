@@ -208,6 +208,45 @@ test("intercepted ok: no warning on a clean diagnostic", async () => {
   }
 });
 
+test("intercepted failure (PQ-02): a failed diagnostic fetch shows a neutral unavailable state — not a warning, not silence", async () => {
+  await page.route(
+    `**/documents/${versionId}/segmentation-quality`,
+    (route) =>
+      route.fulfill({
+        status: 500,
+        json: {
+          error: { code: "INTERNAL_ERROR", message: "Something went wrong." },
+        },
+      }),
+  );
+  try {
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    // The viewer itself loaded (clauses still listed).
+    await expect(
+      page.getByRole("region", { name: "Clauses" }),
+    ).toBeVisible({ timeout: 30_000 });
+    // Neutral unavailable state, with the exact wording.
+    const unavailable = page.getByRole("region", {
+      name: "Document structure check unavailable",
+    });
+    await expect(unavailable).toBeVisible();
+    await expect(unavailable).toContainText("Structure check unavailable");
+    await expect(unavailable).toContainText(
+      "Structure check unavailable. The document's segmentation quality could not be verified.",
+    );
+    await expect(unavailable).toContainText(
+      "the absence of a warning here is not evidence",
+    );
+    // No structural warning is invented from the failed fetch.
+    await expect(
+      page.getByRole("region", { name: WARNING_NAME }),
+    ).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 test("zero candidates + uncertain diagnostic: the warning is shown, never a confident empty result", async () => {
   await page.route(
     `**/documents/${versionId}/segmentation-quality`,

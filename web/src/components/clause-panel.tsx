@@ -357,6 +357,24 @@ export function ClausePanel({
                         : ""}
                     </span>
                   ) : null}
+                  {/* PQ-06 — the classifier's runner-up label, only
+                      when the API returned one. An alternative
+                      classifier label only: never a finding, never
+                      verified evidence, and never a second
+                      candidate. NULL (or absent) renders nothing —
+                      not every clause has a meaningful alternative,
+                      and a missing rival says nothing about whether
+                      the label is unambiguous. Provenance is the
+                      clause's own classifier version. */}
+                  {clause.secondary_candidate ? (
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      Also considered:{" "}
+                      {clauseTypeLabel(clause.secondary_candidate)} (
+                      {clause.secondary_candidate}) · Alternative
+                      classifier label only; not a finding or verified
+                      evidence · Classifier {clause.classifier_version}
+                    </span>
+                  ) : null}
                   {!spanOk && pages.length > 0 ? (
                     <span className="mt-1 block text-xs text-priority-high">
                       The stored text for this clause does not match the

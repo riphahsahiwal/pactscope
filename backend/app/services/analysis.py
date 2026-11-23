@@ -131,6 +131,7 @@ from app.services.evidence import (
 )
 from app.services.risk_rules import (
     KNOWN_CLASSIFIER_VERSIONS,
+    KNOWN_RULE_SET_VERSIONS,
     RUBRIC_VERSION,
     RULE_SET_VERSION,
     TAXONOMY_VERSION,
@@ -254,6 +255,23 @@ def rule_module_hash() -> str:
     compute this itself; the run record owns it."""
     path = Path(risk_rules_module.__file__ or "")
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _run_rule_version(run: AnalysisRun) -> str:
+    """The rule-set version this run actually executes (D-11).
+
+    Read from the run's own manifest, which
+    :func:`_run_analysis_locked` writes from the selected version
+    before evaluation starts — the same value passed to
+    ``evaluate_rules``. Every finding/outcome this run persists
+    carries this version, so the recorded version can never be
+    the active default when another version was dispatched. A
+    manifest without a version (only possible for a hand-built
+    test run) falls back to the active version. This mirrors how
+    ``classifier_version`` is already read from the manifest in
+    :func:`_gate_candidate_inner`."""
+    manifest = getattr(run, "model_manifest", None) or {}
+    return str(manifest.get("rule_version") or RULE_SET_VERSION)
 
 
 def _reset_tenant(db: Session, user_id: UUID) -> None:
@@ -402,7 +420,7 @@ def _reject_candidate(
         analysis_run_id=run.id,
         document_version_id=run.document_version_id,
         rule_id=candidate.rule_id,
-        rule_version=RULE_SET_VERSION,
+        rule_version=_run_rule_version(run),
         clause_id=clause_id,
         outcome="rejected_verification",
         finding_id=None,
@@ -655,7 +673,7 @@ def _gate_candidate_inner(
         confidence=candidate.source_confidence,
         source_method="rule",
         rule_id=candidate.rule_id,
-        rule_version=RULE_SET_VERSION,
+        rule_version=_run_rule_version(run),
         taxonomy_version=TAXONOMY_VERSION,
         rubric_version=RUBRIC_VERSION,
         classifier_version=classifier_version,
@@ -698,7 +716,7 @@ def _gate_candidate_inner(
         analysis_run_id=run_id,
         document_version_id=version_id,
         rule_id=candidate.rule_id,
-        rule_version=RULE_SET_VERSION,
+        rule_version=_run_rule_version(run),
         clause_id=primary.id,
         outcome="candidate",
         finding_id=finding.id,
@@ -837,7 +855,7 @@ def record_abstentions(
             analysis_run_id=run.id,
             document_version_id=version_id,
             rule_id=abstention.rule_id,
-            rule_version=RULE_SET_VERSION,
+            rule_version=_run_rule_version(run),
             clause_id=clause_id,
             outcome="abstained",
             finding_id=None,
@@ -1035,10 +1053,20 @@ def run_analysis(
     document_version_id: UUID,
     purpose: str = "evaluation",
     d10_review_record: str | None = None,
+    rule_set_version: str = RULE_SET_VERSION,
 ) -> AnalysisRun:
     """Run a synchronous deterministic risk analysis over one
     document version and return the run row (completed, failed,
     or the idempotent previously-completed run).
+
+    ``rule_set_version`` selects the frozen rule implementation
+    that executes (D-11): the active ``m3b-rules-4`` by default,
+    or the historical ``m3b-rules-3`` for reproduction runs. The
+    selected version is recorded in the run manifest and on every
+    finding/outcome the run persists; an unknown version is
+    refused (422) before any run row exists. The HTTP route does
+    not accept a version — selection is a service/harness
+    parameter only, never a public API input.
 
     Precondition refusals raise ``ApiError`` before any run row
     exists (404 cross-tenant, 409 ``NOT_SEGMENTED``, 422
@@ -1059,6 +1087,7 @@ def run_analysis(
             document_version_id=document_version_id,
             purpose=purpose,
             d10_review_record=d10_review_record,
+            rule_set_version=rule_set_version,
         )
     finally:
         lock_conn.rollback()
@@ -1073,6 +1102,7 @@ def _run_analysis_locked(
     document_version_id: UUID,
     purpose: str,
     d10_review_record: str | None,
+    rule_set_version: str = RULE_SET_VERSION,
 ) -> AnalysisRun:
     """The run body, executed while the version-row lock is held."""
     _reset_tenant(db, user.user_id)
@@ -1084,6 +1114,17 @@ def _run_analysis_locked(
     version = documents_repo.get_version(db, user.user_id, document_version_id)
     if version is None or version.contract_id != contract_id:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "The requested resource was not found.")
+    # D-11: the requested rule-set version must be allowlisted.
+    # Refused here (after the 404s, before any run row exists),
+    # so an unknown version can never be recorded as a run of a
+    # different version. ``evaluate_rules`` re-checks the same
+    # allowlist and fails closed.
+    if rule_set_version not in KNOWN_RULE_SET_VERSIONS:
+        raise ApiError(
+            422,
+            "RULE_VERSION_UNKNOWN",
+            "The requested rule-set version is not recognised.",
+        )
     # P-07: a review-purpose run needs a recorded D-10 review.
     # D-10 is deferred with NO record in M3-B, so every review-
     # purpose run is refused; evaluation runs always proceed.
@@ -1143,7 +1184,7 @@ def _run_analysis_locked(
     # manifest (the engine enforces the same constants with its
     # A-07 check at evaluation time).
     manifest: dict = {
-        "rule_version": RULE_SET_VERSION,
+        "rule_version": rule_set_version,
         "rule_module_hash": rule_module_hash(),
         "classifier_version": classifier_version,
         "taxonomy_version": TAXONOMY_VERSION,
@@ -1161,7 +1202,7 @@ def _run_analysis_locked(
         document_sha256=version.sha256,
         page_text_hash=page_text_hash,
         classifier_version=classifier_version,
-        rule_version=RULE_SET_VERSION,
+        rule_version=rule_set_version,
         clause_set_hash=compute_clause_set_hash(clauses),
     )
 
@@ -1205,6 +1246,7 @@ def _run_analysis_locked(
             pages,
             document_version_id=document_version_id,
             classifier_version=classifier_version,
+            rule_set_version=rule_set_version,
         )
     except Exception:
         db.rollback()
