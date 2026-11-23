@@ -488,9 +488,7 @@ def run_extraction(
             version.page_count = int((result or {}).get("page_count") or len(pages))
             version.extraction_status = "ready" if all_good else "partial"
             version.extraction_metadata = {
-                "pipeline_version": str(
-                    (result or {}).get("pipeline_version") or "m1-extraction-1"
-                ),
+                "pipeline_version": str((result or {}).get("pipeline_version") or PIPELINE_VERSION),
                 "parser": {"name": parser_name, "version": parser_version},
                 "duration_ms": duration_ms,
                 "warnings": warning_counts,
@@ -569,7 +567,7 @@ def reset_stale_processing(db: Session, *, stale_minutes: int) -> int:
             continue
         version.extraction_status = "failed"
         version.extraction_metadata = {
-            "pipeline_version": "m1-extraction-1",
+            "pipeline_version": PIPELINE_VERSION,
             "error_code": STALE_JOB_CODE,
         }
         sync_contract_status(db, contract)

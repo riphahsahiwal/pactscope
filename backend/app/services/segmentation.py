@@ -109,6 +109,100 @@ a persisted row; docs/m3/20 §4); and a wrapped date line
 (``14 January 2031.``) is body text, not a section heading
 (docs/m3/20 §3). ``m2c-rules-1`` stays preserved and runnable.
 
+M3-C adds ``"m2c-rules-3"`` (docs/m3/28): the segmentation rules
+are ``m2c-rules-2`` unchanged — the fix is upstream, in
+extraction (``extraction._layout_paragraph_breaks`` inserts a
+blank line at layout-detected paragraph breaks, so the v2
+paragraph expansion operates on PDFs exactly as on DOCX), plus
+two segmenter-side additions branched on the version: a
+page-boundary guard in the paragraph expansion (a blank line
+that is only the ``join_pages`` artefact never splits a region —
+audit F4), and per-clause uncertainty flags
+(``SegmentedClause.uncertainty_flags``, U1–U10 as defined in
+docs/m3/28 §5, mirroring the workstream-D diagnostic's
+definitions in ``segmentation_quality.py`` so the two agree
+clause-for-clause). ``m2c-rules-2`` stays preserved and runnable.
+
+M3-C-R1 adds ``"m2c-rules-4"`` (docs/m3/35): classification-only
+corrections for the indemnity / confidentiality / liability-cap
+distinction (docs/m3/32), branched on the version — an indemnity
+subject test in ``_subject_override`` (an operative cover-promise
+beats a topic word in the loss trigger), a secrecy-duty
+requirement for the bare ``confidential`` stem (a defined-term
+mention with no secrecy duty scores nothing for
+confidentiality), and "hold harmless" as an indemnity phrase
+keyword. Boundaries are unchanged by v4 (docs/m3/35 §5):
+the same extraction input produces identical clause spans under
+v3 and v4. ``m2c-rules-3`` stays preserved and runnable.
+
+M3-C-R2 adds ``"m2c-rules-5"`` (docs/m3/37): classification-only
+correction of the v4 secrecy-duty gate's miss (docs/m3/33) — the
+gate's duty list did not contain the fresh corpus's two dominant
+duty phrasings ("hold … in confidence", "treat [long noun phrase]
+as confidential"), so it stripped the only confidentiality
+evidence from 20/24 DEV confidentiality-gold clauses and the
+clauses fell to ``other`` or to a single stray keyword
+(``term``/``force_majeure``/``delivery``/``notices``). v5 widens
+the duty regex to the attested phrasings (``_SECRECY_DUTY_RE_V5``)
+with windows grounded in the attested gap distribution, and keeps
+the v4 indemnity subject test + position guards intact (the
+subject test's duty guard now reads the v5 regex). The gate
+fallback decision (docs/m3/37 §2.5) and the deliberately-not-
+changed list (docs/m3/37 §8) are recorded there. Boundaries are
+unchanged by v5 (docs/m3/37 §4): the same extraction input
+produces identical clause spans under v4 and v5.
+``m2c-rules-4`` stays preserved and runnable.
+
+M3-C-R3 adds ``"m2c-rules-6"`` (docs/m3/38, docs/m3/40):
+classification-only correction of the token-less prohibition
+defect (docs/m3/38 §1) — a confidentiality clause that states
+its duty purely as a prohibition ("must not use or disclose …,
+and must prohibit any unauthorised use or disclosure … by its
+staff") carries no ``confidential`` stem, so the v5 gate has
+nothing to restore and the clause falls to a single stray
+keyword (``term``) at high confidence with no rival. v6 awards
+confidentiality +2 (body-phrase weight) when a clause matches
+BOTH a direct prohibition (v5 duty alternative 2, reused
+verbatim) AND a bounded enforcement duty (``prohibit|prevent|
+forbid`` within 40 chars of "unauthorised/unauthorized use or
+disclosure" in either order), AND the confidentiality row's
+matched list is empty after the v6 gate (stem-less only), AND no
+data-protection keyword matched. The indemnity protection is
+the subject test's ordering, not a credit block (docs/m3/40
+§9, defect D-1: a blanket indemnity-verb guard would contradict
+the design's own both-provisions cases H6/H7, so combined
+clauses are decided by the indemnity test exactly as in v5).
+A label resting solely on the credit is capped at medium and
+records the runner-up as rival. Boundaries are unchanged by v6
+(docs/m3/40 §4). ``m2c-rules-5`` stays preserved and runnable.
+
+M3-C-R3 adds ``"m2c-rules-7"`` (docs/m3/41, docs/m3/42): the
+coordinator decision (``~/workspace/pactscope-verify/logs/
+r3-coordinator-decision-v7.md``) records v6 as the M1-only
+implementation and judges v7 at the gate. v7 keeps M1 unchanged
+and adds mechanism M7, a bounded paraphrase-duty credit: a
+clause that states its secrecy duty in one of nine attested
+paraphrase idioms — keeping information to itself, handing it
+to no outsider, shielding it from being seen, using it only
+and copying nothing, circulating nothing beyond staff, giving
+it back and keeping no copies, treating it as private business,
+not publishing it, or regarding it as confidential — with no
+confidentiality keyword credit surviving the gate, gains
+confidentiality +2 (body-phrase weight), capped at medium with
+the runner-up as rival. Two deviations from doc 41 §3.2 as
+specified, both measured on DEV and recorded in docs/m3/42 §3:
+(i) every M7 arm is evaluated within a SINGLE SENTENCE, not
+merely within one clause — the H13/H14 cross-sentence splits
+(doc 41 §4.2) are blocked at zero DEV cost (no attested arm
+match spans a sentence boundary on any DEV split); (ii) the
+arm-8 secondary arm ("not publish … anywhere") is DROPPED — it
+fires on the H5 IP-licence hard negative while the primary arm
+("not publish or post") recovers both DEV not-publish clauses
+alone. The DP guard and the D-1 variant (b) indemnity ordering
+are load-bearing and unchanged from v6. Boundaries are
+unchanged by v7 (docs/m3/42 §4). ``m2c-rules-6`` stays
+preserved and runnable.
+
 Scoring (docs/m2/02 §3.4 — the heading is a hint, the body is the
 evidence): each keyword pattern that matches counts once per region
 — heading hits weigh 1, body single-word hits weigh 1, body
@@ -134,7 +228,8 @@ action, or a privileged operation — this module only reads it.
 """
 
 import re
-from dataclasses import dataclass
+import statistics
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.services.risk_text import operative_text
@@ -147,17 +242,52 @@ CLASSIFIER_VERSION = "m2a-rules-2"
 #: name (docs/m3/20 §6).
 CLASSIFIER_VERSION_V1 = "m2c-rules-1"
 
-#: Production (active) classifier version (M3-B-R2, docs/m3/20).
+#: The preserved M3-B-R2 version (docs/m2/01 §15, docs/m3/20).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V2 = "m2c-rules-2"
+
+#: The preserved M3-C version (docs/m2/01 §16, docs/m3/28).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V3 = "m2c-rules-3"
+
+#: The preserved M3-C-R1 version (docs/m2/01 §17, docs/m3/35).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V4 = "m2c-rules-4"
+
+#: The preserved M3-C-R2 version (docs/m2/01 §18, docs/m3/37).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V5 = "m2c-rules-5"
+
+#: The preserved M3-C-R3 version (docs/m2/01 §19, docs/m3/40).
+#: Runnable and reproducible exactly as before; the production
+#: service no longer passes it, but every historical evaluation
+#: re-run selects it by name.
+CLASSIFIER_VERSION_V6 = "m2c-rules-6"
+
+#: Production (active) classifier version (M3-C-R3, docs/m3/42).
 #: The service passes this explicitly to ``segment_document``;
 #: the ``segment_document`` default stays ``CLASSIFIER_VERSION``
 #: (the frozen baseline) so the evaluation harnesses keep
 #: measuring ``m2a-rules-2`` unchanged unless they ask for the
 #: new rules by name.
-ACTIVE_CLASSIFIER_VERSION = "m2c-rules-2"
+ACTIVE_CLASSIFIER_VERSION = "m2c-rules-7"
 
 KNOWN_CLASSIFIER_VERSIONS = (
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
+    CLASSIFIER_VERSION_V2,
+    CLASSIFIER_VERSION_V3,
+    CLASSIFIER_VERSION_V4,
+    CLASSIFIER_VERSION_V5,
+    CLASSIFIER_VERSION_V6,
     ACTIVE_CLASSIFIER_VERSION,
 )
 
@@ -621,6 +751,109 @@ _KEYWORD_PATTERNS_V2: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]]
     for clause_type, keywords in _KEYWORD_RULES_V2
 )
 
+# --- m2c-rules-4 keyword changes (docs/m3/35 §2) -----------------------
+# Derived from the FROZEN v2 rules by replacing whole type entries
+# only; the frozen, v1 and v2 tuples above are never edited. One
+# addition, attested on DEV (m3c DEV + R2 DEV, probe
+# ~/workspace/r1c-scratch/probe_attest.py):
+# - indemnity += "hold harmless" (phrase, weight 2 in the body):
+#   the operative phrase of the failing cover-promise clauses
+#   ("shall indemnify and hold harmless ... for any and all
+#   losses"). It occurs ONLY in indemnity-gold clauses on DEV
+#   (8 matched m3c clauses; 0 occurrences in any other gold label
+#   across m3c + R2 DEV, and 0 occurrences anywhere in the m2a–m2d
+#   / R1 / M3-B fixture manifests). It fixes the m3c c19 shape on
+#   keyword arithmetic alone (indemnity 3 vs confidentiality 1,
+#   or 0 after the §2 gate); the R2 c12 shape ("will indemnify",
+#   no "hold harmless") still needs the subject test / gate.
+# NOT added: "cover" (generic — insurance cover, "cover" as a verb
+# elsewhere; docs/m3/32 §4 ranks a heading keyword for it last and
+# does not recommend it); any "loss(es)" / "any and all losses"
+# keyword (too generic — liability_cap clauses talk about loss of
+# profits); "reimburse" / "defend" (ambiguous with payment / the
+# defence of a claim, not attested as indemnity-only on DEV);
+# re-weighting "indemnif" to 2 (docs/m3/32 §4 mechanism 6, ranked
+# last — the subject test achieves the same fix with the
+# operative-subject guard).
+_KEYWORD_RULES_V4: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    (
+        clause_type,
+        {
+            "indemnity": ("indemnif", "indemnity", "hold harmless"),
+        }.get(clause_type, keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V2
+)
+
+_KEYWORD_PATTERNS_V4: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V4
+)
+
+# --- m2c-rules-5 keyword changes (docs/m3/37 §2) -----------------------
+# NONE: v5 changes no keyword. ``_KEYWORD_RULES_V5`` is the v4
+# rules object itself, and ``_KEYWORD_PATTERNS_V5`` is a fresh
+# compilation of the same rules — a DISTINCT patterns object, so
+# the identity gates (``patterns is _KEYWORD_PATTERNS_V5``) in
+# ``_classify_v2`` select the v5 gate and the v5 duty regex while
+# every older version keeps exactly its recorded behaviour.
+# The v5 delta is the secrecy-duty regex alone
+# (``_SECRECY_DUTY_RE_V5`` below); keyword arithmetic is identical
+# under v4 and v5.
+_KEYWORD_RULES_V5: tuple[tuple[str, tuple[str, ...]], ...] = _KEYWORD_RULES_V4
+
+_KEYWORD_PATTERNS_V5: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V5
+)
+
+# --- m2c-rules-6 keyword changes (docs/m3/40 §2) -----------------------
+# NONE: v6 changes no keyword. ``_KEYWORD_RULES_V6`` is the v5
+# rules object itself, and ``_KEYWORD_PATTERNS_V6`` is a fresh
+# compilation of the same rules — a DISTINCT patterns object, so
+# the identity gates (``patterns is _KEYWORD_PATTERNS_V6``) in
+# ``_classify_v2`` select the v6 gate and the v6 credit step while
+# every older version keeps exactly its recorded behaviour.
+# The v6 delta is the prohibition-duty conjunction credit alone
+# (``_apply_v6_prohibition_credit`` below); keyword arithmetic is
+# identical under v5 and v6.
+_KEYWORD_RULES_V6: tuple[tuple[str, tuple[str, ...]], ...] = _KEYWORD_RULES_V5
+
+_KEYWORD_PATTERNS_V6: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V6
+)
+
+# --- m2c-rules-7 keyword changes (docs/m3/42 §2) -----------------------
+# NONE: v7 changes no keyword. ``_KEYWORD_RULES_V7`` is the v6
+# rules object itself, and ``_KEYWORD_PATTERNS_V7`` is a fresh
+# compilation of the same rules — a DISTINCT patterns object, so
+# the identity gates (``patterns is _KEYWORD_PATTERNS_V7``) in
+# ``_classify_v2`` select the v7 gate and the v7 credit steps while
+# every older version keeps exactly its recorded behaviour.
+# The v7 delta is the paraphrase-duty credit alone
+# (``_apply_v7_paraphrase_credit`` below, on top of the preserved
+# v6 prohibition-duty conjunction credit); keyword arithmetic is
+# identical under v6 and v7.
+_KEYWORD_RULES_V7: tuple[tuple[str, tuple[str, ...]], ...] = _KEYWORD_RULES_V6
+
+_KEYWORD_PATTERNS_V7: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...] = tuple(
+    (
+        clause_type,
+        tuple(_compile_keyword(keyword) for keyword in keywords),
+    )
+    for clause_type, keywords in _KEYWORD_RULES_V7
+)
+
 _HEADING_WEIGHT = 1
 _BODY_WORD_WEIGHT = 1
 _BODY_PHRASE_WEIGHT = 2
@@ -734,12 +967,13 @@ class SegmentedClause:
     end_char: int
     classification_confidence: str
     classifier_version: str = CLASSIFIER_VERSION
-    # Rival label, ``m2c-rules-2`` only (docs/m3/20 §4): the
+    # Rival label, ``m2c-rules-2`` and later (docs/m3/20 §4): the
     # runner-up type on a tie or close contest, or the keyword
-    # winner a subject test overrode. In-memory only — there is no
-    # ``secondary_candidate`` column on ``clauses``, so persisted
-    # rows always carry None here and the engine's X-03 check still
-    # cannot fire on them. ``None`` for every older version.
+    # winner a subject test overrode. Persisted on ``clauses``
+    # since migration 010 (M3-C-R1, docs/m3/34), bound to the
+    # row's ``classifier_version``; the engine's X-03 check reads
+    # the persisted rival (docs/m3/36). ``None`` for every older
+    # version.
     secondary_candidate: str | None = None
     # Ordinal of the parent clause, or None for a top-level clause.
     # Resolved to ``parent_clause_id`` at persist time.
@@ -748,6 +982,16 @@ class SegmentedClause:
     # duplicate top-level number or a bare-number line): the region
     # was kept whole instead of split (docs/m2/01 §4).
     ambiguous: bool = False
+    # Per-clause uncertainty flags, ``m2c-rules-3`` and later
+    # (docs/m3/28 §5): the U1–U10 signals of the PDF-structure audit
+    # (docs/m3/25 §6) that this clause exhibits, as short codes
+    # (``"U1"`` … ``"U10"``). In-memory only — there is no such column on
+    # ``clauses``, so persisted rows carry no flags and the
+    # workstream-D diagnostic recomputes the same signals from the
+    # stored text (``segmentation_quality.diagnose``); the two
+    # definitions are kept identical so they agree clause-for-clause.
+    # ``()`` for every older version (frozen outputs unchanged).
+    uncertainty_flags: tuple[str, ...] = ()
 
 
 @dataclass
@@ -1191,8 +1435,10 @@ def _classify(
 # Each test names its evidence in its docstring; a test that does
 # not match changes nothing. The order is fixed and first-match
 # wins: force majeure first (a duty to tell about an event belongs
-# to the event's type, taxonomy §2.18), then renewal, notices, ip,
-# assignment-negation, carry-out, and the two payment contests.
+# to the event's type, taxonomy §2.18), then renewal, notices,
+# indemnity (m2c-rules-4, m2c-rules-5, m2c-rules-6 and
+# m2c-rules-7), ip, assignment-negation, carry-out,
+# and the two payment contests.
 
 #: An event outside a party's control, named as such.
 _FM_EVENT_LIST_RE = re.compile(
@@ -1314,6 +1560,580 @@ _DATE_FRAGMENT_RE = re.compile(
 )
 
 
+# --- m2c-rules-4 subject-test patterns (docs/m3/35 §2) -----------------
+# A secrecy duty, for the confidentiality gate and for the
+# indemnity subject test's ordering guard. Attested on 50/50
+# confidentiality-gold DEV clauses across m3c (18/18), R2 (12/12),
+# m2c (3/3), m3b (7/7) and R1 (10/10) — probe
+# ~/workspace/r1c-scratch/probe_duty.py — and on 0 indemnity-gold
+# clauses BEFORE the indemnify verb in any of those corpora. The
+# "keep" window is 120 characters because the object list can be
+# long ("keep the ... price lists and customer lists confidential",
+# ~60 chars, docs/m3/32 §4 risk (f)) and can span a line break
+# (``[\\s\\S]`` crosses newlines; ``.`` does not). "shall not
+# apply" is deliberately NOT a duty verb: an exceptions sentence
+# ("This duty shall not apply to information that is already
+# public") states no secrecy duty, so it must not keep the
+# ``confidential`` stem's credit.
+_SECRECY_DUTY_RE = re.compile(
+    r"\bkeep\w*\b[\s\S]{0,120}\b(confidential|secret)\b"
+    r"|\b(must|shall|will|should)\s+not\s+(disclose|reveal|use|share|publish|divulge|communicate)\b"
+    r"|\bnot(\s+to)?\s+(disclose|reveal|use|share|publish|divulge)\b"
+    r"|\bnever\s+(disclose|reveal|share|publish)\b"
+    r"|\bduty of confid\w*\b"
+    r"|\b(safeguard|protect)\b[\s\S]{0,40}\b(confidential|confidentiality)\b"
+    r"|\btreat\b[\s\S]{0,40}\bas confidential\b"
+)
+#: An operative cover-promise: an indemnify / hold-harmless verb
+#: with a loss / claim / cost / liability object within 80
+#: characters. The 80-char window covers every attested form —
+#: "shall indemnify and hold harmless the Disclosing Party for any
+#: and all losses" is 54 chars verb-to-object — and crosses
+#: newlines. The noun forms ("indemnity", "indemnification") are
+#: deliberately NOT verbs here: the subject test needs the
+#: operative VERB (taxonomy §2.10), and the nouns are already
+#: keywords. "against" and "for" both occur as the preposition
+#: ("indemnify ... against any claim", "indemnify ... for all
+#: claims"), so no preposition is required. Every "indemnif"
+#: occurrence in every DEV corpus (m2b 3, m2c 3, m3b 15, R1 19,
+#: m3c 8, R2 8 — all indemnity-gold, zero other-label) is a verb
+#: of this shape.
+_INDEMNITY_VERB_RE = re.compile(
+    r"\b(indemnif(?:y|ies|ied|ying)|hold\w*\s+harmless)\b"
+    r"[\s\S]{0,80}?"
+    r"\b(loss\w*|claim\w*|cost\w*|expense\w*|liabilit\w*|damage\w*|fees?)\b"
+)
+#: A liability-cap statement, for the indemnity subject test's
+#: ordering guard: the cap blocks the test only when it comes
+#: BEFORE the cover-promise verb (the cap is then the clause's
+#: operative subject — taxonomy §4.1 worked overlap). A cap AFTER
+#: the verb is the indemnity carrying its own cap (taxonomy
+#: §2.10 inclusion) and does not block it.
+_INDEMNITY_CAP_GUARD_RE = re.compile(
+    r"\blimited to\b"
+    r"|\b(shall|will|must)\s+not\s+exceed\b"
+    r"|\baggregate liabilit\w*\b"
+    r"|\bliabilit\w*\b[\s\S]{0,20}\bcapped\b"
+    r"|\bmaximum\b[\s\S]{0,20}\bliabilit\w*\b"
+)
+
+
+def _apply_v4_confidentiality_gate(
+    scored: list[dict[str, Any]],
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    text: str,
+) -> None:
+    """m2c-rules-4 only: the bare ``confidential`` stem scores only
+    when the clause states a secrecy duty (``_SECRECY_DUTY_RE``).
+    A bare defined-term mention ("Confidential Material" as the
+    object of a loss, the subject of a definition, or a word in a
+    survival / warranties / notices clause) with no secrecy duty
+    scores nothing for confidentiality. The other confidentiality
+    keywords ("non-disclosure", "proprietary information",
+    "secret") keep their credit — they are themselves secrecy
+    language, not topic nouns. Mutates the ``confidentiality`` row
+    of ``scored`` in place; a no-op when a duty is present or when
+    the stem did not match."""
+    if _SECRECY_DUTY_RE.search(text):
+        return
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    for row, (_ptype, type_patterns), (_rtype, keywords) in zip(
+        scored, patterns, rules, strict=True
+    ):
+        if row["type"] != "confidentiality":
+            continue
+        if "confidential" not in row["matched"]:
+            return
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if keyword == "confidential":
+                continue
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        row["score"] = score
+        row["heading_hit"] = heading_hit
+        row["matched"] = matched
+        return
+
+
+# --- m2c-rules-5 secrecy-duty widening (docs/m3/37 §2, docs/m3/33 §4
+# mechanism 1) --------------------------------------------------------
+# ``_SECRECY_DUTY_RE`` (v4, frozen) does not contain the fresh
+# corpus's two dominant duty phrasings: it has no ``hold … in
+# confidence`` alternative (verb "hold" unlisted, object
+# "confidence" unlisted) and its ``treat … as confidential``
+# alternative is windowed at 40 characters against noun phrases of
+# 43–55 characters, with a literal single-space tail that a line
+# break defeats (docs/m3/33 §2.1/§2.6). The v5 regex is the v4
+# regex with B's simulated widenings applied as ONE set (probe 6b
+# COMBINED_ALL, measured: DEV conf-gold 24/24, 0/259 non-conf
+# disturbed, gold-NDA 5/7, synthetic 31/32 — the one miss is an
+# ~80-char hold object, fixed by the hold-80 window below):
+# - ``hold … in confidence``, window 80 (attested genuine gap 27;
+#   80 covers the synthetic ~80-char object with 0 DEV
+#   disturbance; "held" is NOT added — no DEV attestation for a
+#   "held" duty in a confidentiality clause, docs/m3/37 §8);
+# - ``treat … as confidential``, window 40 → 80 (attested gaps
+#   33–55; 80 is margin) AND newline-tolerant tail
+#   (``as\s+confidential`` — franchise-01-c03 fails on the newline
+#   alone at gap 38);
+# - ``(safeguard|protect) … (confidential|confidentiality)``,
+#   window 40 → 120 (attested gap 55, gold-nda 2.2);
+# - ``not (pass|give|show|send|provide) … to any person`` within
+#   40 (c03's non-disclosure duty, "shall not pass them to any
+#   person");
+# - ``disclose … only the minimum`` within 40 (gold-nda 3.2);
+# - ``use … only for`` within 60 (gold-nda 2.2);
+# - ``(return|destroy) … confidential`` within 40 (gold-nda 4.1).
+# Windows are BOUNDED and grounded in the attested gap
+# distribution (docs/m3/33 §2.6) — no unlimited regex. The
+# indemnity protections are unchanged: the hold alternative needs
+# the literal words "in confidence" (no indemnity-gold DEV clause
+# contains them), and the subject test's position guard decides by
+# ORDER when a duty phrase does occur in an indemnity clause
+# (the indemnify verb must precede any duty match). "shall not
+# apply" stays deliberately NOT a duty verb.
+_SECRECY_DUTY_RE_V5 = re.compile(
+    r"\bkeep\w*\b[\s\S]{0,120}\b(confidential|secret)\b"
+    r"|\b(must|shall|will|should)\s+not\s+(disclose|reveal|use|share|publish|divulge|communicate)\b"
+    r"|\bnot(\s+to)?\s+(disclose|reveal|use|share|publish|divulge)\b"
+    r"|\bnever\s+(disclose|reveal|share|publish)\b"
+    r"|\bduty of confid\w*\b"
+    r"|\b(safeguard|protect)\b[\s\S]{0,120}\b(confidential|confidentiality)\b"
+    r"|\btreat\b[\s\S]{0,80}\bas\s+confidential\b"
+    r"|\bhold\w*\b[\s\S]{0,80}\bin confidence\b"
+    r"|\bnot\s+(pass|give|show|send|provide)\b[\s\S]{0,40}\bto any person\b"
+    r"|\bdisclose\b[\s\S]{0,40}\bonly the minimum\b"
+    r"|\buse\b[\s\S]{0,60}\bonly for\b"
+    r"|\b(return|destroy)\b[\s\S]{0,40}\bconfidential\b"
+)
+
+
+def _apply_v5_confidentiality_gate(
+    scored: list[dict[str, Any]],
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    text: str,
+) -> None:
+    """m2c-rules-5 only: the bare ``confidential`` stem scores only
+    when the clause states a secrecy duty (``_SECRECY_DUTY_RE_V5``).
+    Identical to ``_apply_v4_confidentiality_gate`` except for the
+    duty regex (docs/m3/37 §2): the v4 gate is frozen and untouched,
+    so the v5 gate is a separate function rather than a shared
+    helper. A bare defined-term mention with no secrecy duty scores
+    nothing for confidentiality; the other confidentiality keywords
+    ("non-disclosure", "proprietary information", "secret") keep
+    their credit. Mutates the ``confidentiality`` row of ``scored``
+    in place; a no-op when a duty is present or when the stem did
+    not match."""
+    if _SECRECY_DUTY_RE_V5.search(text):
+        return
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    for row, (_ptype, type_patterns), (_rtype, keywords) in zip(
+        scored, patterns, rules, strict=True
+    ):
+        if row["type"] != "confidentiality":
+            continue
+        if "confidential" not in row["matched"]:
+            return
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if keyword == "confidential":
+                continue
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        row["score"] = score
+        row["heading_hit"] = heading_hit
+        row["matched"] = matched
+        return
+
+
+def _apply_v6_confidentiality_gate(
+    scored: list[dict[str, Any]],
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    text: str,
+) -> None:
+    """m2c-rules-6 only: the bare ``confidential`` stem scores only
+    when the clause states a secrecy duty (``_SECRECY_DUTY_RE_V5``).
+    Identical to ``_apply_v5_confidentiality_gate`` except for the
+    version it serves (docs/m3/40 §2): the v6 gate uses the SAME
+    duty regex as v5 (the v5 regex is frozen), and the v5 gate is
+    frozen and untouched, so the v6 gate is a separate function
+    rather than a shared helper — the same duplication rationale
+    as docs/m3/37 §2.3. Mutates the ``confidentiality`` row of
+    ``scored`` in place; a no-op when a duty is present or when
+    the stem did not match."""
+    if _SECRECY_DUTY_RE_V5.search(text):
+        return
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    for row, (_ptype, type_patterns), (_rtype, keywords) in zip(
+        scored, patterns, rules, strict=True
+    ):
+        if row["type"] != "confidentiality":
+            continue
+        if "confidential" not in row["matched"]:
+            return
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if keyword == "confidential":
+                continue
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        row["score"] = score
+        row["heading_hit"] = heading_hit
+        row["matched"] = matched
+        return
+
+
+# --- m2c-rules-6 prohibition-duty conjunction credit (docs/m3/38 §3,
+# docs/m3/40 §2 — workstream A mechanism M1) --------------------------
+# A token-less prohibition clause states its secrecy duty purely as
+# a prohibition ("must not use or disclose …, and must prohibit
+# any unauthorised use or disclosure … by its staff") and carries
+# no ``confidential`` stem, so the v5/v6 gate has nothing to
+# restore and the clause falls to a single stray keyword. The
+# credit CREATES confidentiality credit from a recognised
+# prohibition duty — a new semantic, not a wider duty list
+# (docs/m3/38 §1.3): it must NOT live inside the gate, whose
+# contract is restoration-only.
+#: Half-A — direct prohibition. VERBATIM v5 duty alternative 2
+#: (``_SECRECY_DUTY_RE_V5`` second alternative): a modal + "not"
+#: + a use/disclosure verb. No new verb list, no window — the
+#: verb is adjacent to its object verb by construction. "is
+#: required not to" / "agrees not to" forms are NOT included (no
+#: attestation; a v7 question — docs/m3/38 §3.2). Pinned by
+#: ``test_half_a_is_v5_duty_alternative_2_verbatim``.
+_PROHIBITION_DUTY_RE_V6 = re.compile(
+    r"\b(must|shall|will|should)\s+not\s+(disclose|reveal|use|share|publish|divulge|communicate)\b"
+)
+#: Half-B — enforcement duty. NEW, one regex: an enforcement verb
+#: within 40 chars of "unauthorised/unauthorized use or
+#: disclosure" in either order. Window 40: the attested gap is 4
+#: chars ("prohibit any unauthorised"); 40 admits staff-object
+#: insertions ("prohibit its staff from any unauthorised …")
+#: with margin, while staying far short of the 80–120 windows
+#: that span sentences. Both spellings are included; the PAIR
+#: ("use or disclosure" in either order) is required — a lone
+#: "unauthorised use" or "unauthorised disclosure" does NOT
+#: match. "ensure"/"require … not to" enforcement forms are NOT
+#: included (no attestation — docs/m3/38 §3.2).
+_ENFORCEMENT_DUTY_RE_V6 = re.compile(
+    r"\b(prohibit|prevent|forbid)\b[\s\S]{0,40}"
+    r"\bunauthori[sz]ed\s+(use\s+or\s+disclosure|disclosure\s+or\s+use)\b"
+)
+#: Marker recorded in the confidentiality row's ``matched`` list
+#: when the credit fires, so the decision stays explainable in
+#: the scored rows. It is not a keyword: no keyword pattern
+#: produces it, and no subject test reads it.
+_PROHIBITION_CREDIT_MARKER = "prohibition-duty-conjunction"
+
+
+def _apply_v6_prohibition_credit(
+    scored: list[dict[str, Any]],
+    text: str,
+) -> bool:
+    """m2c-rules-6 only: award confidentiality +2 (body-phrase
+    weight) when a clause matches BOTH halves of the
+    prohibition-duty conjunction (docs/m3/38 §3.2, docs/m3/40
+    §2), and ONLY then. All four conditions must hold:
+
+    1. Half-A (``_PROHIBITION_DUTY_RE_V6``) AND half-B
+       (``_ENFORCEMENT_DUTY_RE_V6``) match the clause text
+       (same clause — the conjunction is evaluated within one
+       clause's text, never across clauses).
+    2. The confidentiality row's ``matched`` list is EMPTY after
+       the v6 gate — the clause is token-less for
+       confidentiality purposes. If any confidentiality keyword
+       matched, the existing keyword/gate machinery owns the
+       label and no credit is added (no double-counting on
+       stem-bearing clauses).
+    3. Data-protection guard: the data_protection row's
+       ``matched`` list is empty. Read from the already-computed
+       scored row — the keyword list is NOT duplicated here.
+       Load-bearing: without it, a DP conjunction clause ties
+       2–2 and confidentiality wins the tie by taxonomy order
+       (docs/m3/38 §2.2).
+    4. Indemnity: there is NO blanket indemnity-verb block on
+       the credit. The design's §3.2 condition 4 as literally
+       worded (``_INDEMNITY_VERB_RE`` does not match) contradicts
+       the design's own §4 cases H6/H7 — see docs/m3/40 §9
+       defect D-1 for the traces. Combined clauses are decided
+       by the indemnity subject test's ordering (test 4 in
+       ``_subject_override``, which runs after this step): an
+       indemnify verb preceding any duty match still wins the
+       clause for indemnity, exactly as in v5 (docs/m3/37 §3(h)
+       both-orders precedent). A pure indemnity clause fails
+       half-A anyway (its operative verb is "indemnify", not
+       "shall not use/disclose").
+
+    Returns True when the credit fired. Mutates the
+    confidentiality row in place (score += 2, marker appended
+    to ``matched``). +2, not +1: the prohibited-verb side
+    effects (``publish`` → ip 1, ``employees`` → the ``employ``
+    stem → non_solicitation 1) mean +1 would tie and win only
+    by taxonomy order (docs/m3/38 §2.1)."""
+    if not _PROHIBITION_DUTY_RE_V6.search(text):
+        return False
+    if not _ENFORCEMENT_DUTY_RE_V6.search(text):
+        return False
+    conf_row = next(row for row in scored if row["type"] == "confidentiality")
+    if conf_row["matched"]:
+        return False
+    dp_row = next(row for row in scored if row["type"] == "data_protection")
+    if dp_row["matched"]:
+        return False
+    conf_row["score"] += _BODY_PHRASE_WEIGHT
+    conf_row["matched"].append(_PROHIBITION_CREDIT_MARKER)
+    return True
+
+
+def _apply_v7_confidentiality_gate(
+    scored: list[dict[str, Any]],
+    heading: str | None,
+    body: str,
+    patterns: tuple[tuple[str, tuple[tuple[re.Pattern[str], bool], ...]], ...],
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    text: str,
+) -> None:
+    """m2c-rules-7 only: the bare ``confidential`` stem scores only
+    when the clause states a secrecy duty (``_SECRECY_DUTY_RE_V5``).
+    Identical to ``_apply_v6_confidentiality_gate`` except for the
+    version it serves (docs/m3/42 §2): the v7 gate uses the SAME
+    duty regex as v5/v6 (the v5 regex is frozen), and the v5/v6
+    gates are frozen and untouched, so the v7 gate is a separate
+    function rather than a shared helper — the same duplication
+    rationale as docs/m3/37 §2.3. Mutates the ``confidentiality``
+    row of ``scored`` in place; a no-op when a duty is present or
+    when the stem did not match."""
+    if _SECRECY_DUTY_RE_V5.search(text):
+        return
+    heading_text = (heading or "").lower()
+    body_text = body.lower()
+    for row, (_ptype, type_patterns), (_rtype, keywords) in zip(
+        scored, patterns, rules, strict=True
+    ):
+        if row["type"] != "confidentiality":
+            continue
+        if "confidential" not in row["matched"]:
+            return
+        score = 0
+        heading_hit = 0
+        matched: list[str] = []
+        for (pattern, is_phrase), keyword in zip(type_patterns, keywords, strict=True):
+            if keyword == "confidential":
+                continue
+            if pattern.search(heading_text):
+                score += _HEADING_WEIGHT
+                heading_hit = 1
+                matched.append(keyword)
+            if pattern.search(body_text):
+                score += _BODY_PHRASE_WEIGHT if is_phrase else _BODY_WORD_WEIGHT
+                if keyword not in matched:
+                    matched.append(keyword)
+        row["score"] = score
+        row["heading_hit"] = heading_hit
+        row["matched"] = matched
+        return
+
+
+# --- m2c-rules-7 paraphrase-duty credit (docs/m3/41 §3.2,
+# docs/m3/42 §2 — workstream A2 mechanism M7) ------------------------
+# A token-less paraphrase clause states its secrecy duty in one of
+# nine attested idioms and carries no ``confidential`` stem (or a
+# stem the gate zeroes), so the v5/v6/v7 gate has nothing to
+# restore and the clause falls to the zero-score default or to a
+# single stray keyword. The credit CREATES confidentiality credit
+# from a recognised paraphrase duty — a new semantic, not a wider
+# duty list (docs/m3/41 §2.4): it must NOT live inside the gate,
+# whose contract is restoration-only, and must NOT widen
+# ``_SECRECY_DUTY_RE_V5`` (frozen) or add a keyword (M7c).
+#: Sentence terminator: ".", "!" or "?" followed by whitespace or
+#: end of text. Every M7 arm is evaluated within ONE sentence
+#: (docs/m3/42 §3, R1 resolution): the attested arm matches never
+#: span a sentence boundary on any DEV split, and same-sentence
+#: scoping blocks the H13/H14 cross-sentence different-object
+#: splits that same-clause scoping would credit. A split is a
+#: fail-closed miss, never a spurious match: a period followed by
+#: a digit ("2.1", "72 hours" has none) does not split.
+_SENTENCE_SPLIT_RE_V7 = re.compile(r"(?<=[.!?])\s+")
+#: Arm 1 — keep-to-itself. Window 80: attested gaps 60, 68.
+_PARAPHRASE_ARM1_RE_V7 = re.compile(r"\bkeep\b[\s\S]{0,80}\bto\s+itself\b")
+#: Arm 2 — hand-over-to-no-outsider. Window 60: attested gaps 43, 50.
+_PARAPHRASE_ARM2_RE_V7 = re.compile(r"\bnot\s+hand\s+over\b[\s\S]{0,60}\bto\s+any\s+outsider\b")
+#: Arm 3 — safeguard/protect-from-being-seen. Window 80: attested
+#: gaps 55–69. BOTH prepositions are required: the protect shape
+#: uses "from", the safeguard shape uses "against".
+_PARAPHRASE_ARM3_RE_V7 = re.compile(
+    r"\b(safeguard|protect)\b[\s\S]{0,80}\b(from|against)\s+being\s+seen\b"
+)
+#: Arm 4 — use-only-and-copy-nothing (CONJUNCTION, same sentence).
+#: First half window 120: the attested object noun phrases run
+#: 86–88 chars. Neither half alone is a confidentiality signal.
+_PARAPHRASE_ARM4A_RE_V7 = re.compile(r"\buse\b[\s\S]{0,120}\bonly\s+for\b")
+_PARAPHRASE_ARM4B_RE_V7 = re.compile(r"\bnot\s+copy\b")
+#: Arm 5 — circulate-nothing-beyond-staff. Window 60: attested
+#: gaps 47, 49. The "beyond its own staff" tail is load-bearing.
+_PARAPHRASE_ARM5_RE_V7 = re.compile(
+    r"\bnot\s+circulate\b[\s\S]{0,60}\bbeyond\s+its\s+own\s+staff\b"
+)
+#: Arm 6 — give-back-and-keep-no-copies (CONJUNCTION, same
+#: sentence, no window between the halves — the attested
+#: inter-half gaps are 102–114 chars, beyond any bounded window).
+_PARAPHRASE_ARM6A_RE_V7 = re.compile(r"\bgive\s+back\b")
+_PARAPHRASE_ARM6B_RE_V7 = re.compile(r"\bnot\s+keep\s+any\s+copy\b")
+#: Arm 7 — private-business. Window 80: attested gaps 67, 71.
+#: The "as the private business" tail is load-bearing.
+_PARAPHRASE_ARM7_RE_V7 = re.compile(r"\btreat\b[\s\S]{0,80}\bas\s+the\s+private\s+business\b")
+#: Arm 8 — not-publish, PRIMARY arm only (docs/m3/42 §3, R2
+#: resolution): "not publish or post", adjacent, no window. The
+#: secondary arm ("not publish … anywhere", window 60) is DROPPED:
+#: it fires on the H5 IP-licence hard negative ("shall not publish
+#: the licensed software anywhere") while the primary arm alone
+#: recovers both DEV not-publish clauses. Do NOT re-add it without
+#: a coordinator decision and a fresh census.
+_PARAPHRASE_ARM8_RE_V7 = re.compile(r"\bnot\s+publish\s+or\s+post\b")
+#: Arm 9 — regard-as-confidential. Window 80: the sibling alt-7
+#: window (attested gap 27). A credit pattern, NOT a duty-list
+#: widening: the frozen v5 duty regex stays untouched.
+_PARAPHRASE_ARM9_RE_V7 = re.compile(r"\bregard\b[\s\S]{0,80}\bas\s+confidential\b")
+#: Single-pattern arms, in spec order (docs/m3/41 §3.2). The two
+#: conjunction arms (4, 6) are evaluated separately below.
+_PARAPHRASE_SINGLE_ARMS_V7: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("keep-to-itself", _PARAPHRASE_ARM1_RE_V7),
+    ("hand-over-to-no-outsider", _PARAPHRASE_ARM2_RE_V7),
+    ("safeguard-protect-from-being-seen", _PARAPHRASE_ARM3_RE_V7),
+    ("circulate-nothing-beyond-staff", _PARAPHRASE_ARM5_RE_V7),
+    ("private-business", _PARAPHRASE_ARM7_RE_V7),
+    ("not-publish", _PARAPHRASE_ARM8_RE_V7),
+    ("regard-as-confidential", _PARAPHRASE_ARM9_RE_V7),
+)
+#: Conjunction arms: (arm name, first-half regex, second-half
+#: regex). Both halves must match within the SAME sentence.
+_PARAPHRASE_CONJUNCTION_ARMS_V7: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = (
+    ("use-only-and-copy-nothing", _PARAPHRASE_ARM4A_RE_V7, _PARAPHRASE_ARM4B_RE_V7),
+    ("give-back-and-keep-no-copies", _PARAPHRASE_ARM6A_RE_V7, _PARAPHRASE_ARM6B_RE_V7),
+)
+#: Marker prefix recorded in the confidentiality row's ``matched``
+#: list when the credit fires, suffixed with the arm name
+#: (``paraphrase-duty-credit:<arm>``), so the decision stays
+#: explainable in the scored rows and firings are countable per
+#: arm. It is not a keyword: no keyword pattern produces it, and
+#: no subject test reads it.
+_PARAPHRASE_CREDIT_MARKER_PREFIX = "paraphrase-duty-credit:"
+
+
+def _apply_v7_paraphrase_credit(
+    scored: list[dict[str, Any]],
+    text: str,
+) -> str | None:
+    """m2c-rules-7 only: award confidentiality +2 (body-phrase
+    weight) when a clause matches ANY ONE of the nine bounded
+    paraphrase arms (docs/m3/41 §3.2, docs/m3/42 §2), and ONLY
+    then. All four conditions must hold:
+
+    1. Any M7 arm matches the clause text WITHIN ONE SENTENCE
+       (docs/m3/42 §3, R1 resolution — same-sentence scoping,
+       a measured deviation from doc 41 §3.2 as specified, which
+       said same-clause: no attested arm match spans a sentence
+       boundary on any DEV split, and same-sentence scoping
+       blocks the H13/H14 cross-sentence different-object splits
+       at zero DEV cost). The two conjunction arms (use-only,
+       give-back) need BOTH halves in the same sentence; the
+       windowed arms need anchor and target in the same sentence.
+       No object vocabulary appears in any pattern (docs/m3/41
+       §3.2 design rule): the arms are anchored on verbs,
+       restrictions, and frames only.
+    2. The confidentiality row's ``matched`` list is EMPTY after
+       the v7 gate — the clause is token-less for
+       confidentiality purposes. If any confidentiality keyword
+       matched, the existing keyword/gate machinery owns the
+       label and no credit is added (no double-counting on
+       stem-bearing clauses, and no stacking on a clause the v6
+       M1 credit already credited — M1 runs first and appends
+       its own marker, so M7 does not fire on it; the two
+       credits are disjoint by construction).
+    3. Data-protection guard: the data_protection row's
+       ``matched`` list is empty. Read from the already-computed
+       scored row — the keyword list is NOT duplicated here.
+       Defence-in-depth on current evidence (on DEV it blocks 0
+       clauses); load-bearing against a DP clause phrased with
+       an M7 idiom AND a DP keyword (docs/m3/41 §5 R3). It is
+       blind to a DP paraphrase that evades the DP keyword list
+       entirely (H3) — that residual is documented, not hidden.
+    4. Indemnity: there is NO blanket indemnity-verb block on
+       the credit. Combined clauses are decided by the indemnity
+       subject test's ordering (test 4 in ``_subject_override``,
+       which runs after this step), exactly as for M1 (docs/m3/40
+       §9 defect D-1, variant (b); docs/m3/41 §3.2 condition 4).
+       Documented deviation from the H7 analogue: the M7
+       patterns are NOT in ``_SECRECY_DUTY_RE_V5``, so a
+       paraphrase-first combined clause does NOT block the
+       indemnity test — the clause goes indemnity, the safe
+       direction (H16 pins it).
+
+    Returns the arm name that fired, or None. Mutates the
+    confidentiality row in place (score += 2, marker appended
+    to ``matched``). +2, not +1: the side-effect points
+    (``publish`` → ip 1, ``pay`` → payment 1) mean +1 would tie
+    1–1 and win only by taxonomy order (docs/m3/41 §3.2)."""
+    conf_row = next(row for row in scored if row["type"] == "confidentiality")
+    if conf_row["matched"]:
+        return None
+    dp_row = next(row for row in scored if row["type"] == "data_protection")
+    if dp_row["matched"]:
+        return None
+    sentences = [s for s in _SENTENCE_SPLIT_RE_V7.split(text) if s.strip()]
+    if not sentences:
+        return None
+    for sentence in sentences:
+        for arm_name, pattern in _PARAPHRASE_SINGLE_ARMS_V7:
+            if pattern.search(sentence):
+                conf_row["score"] += _BODY_PHRASE_WEIGHT
+                conf_row["matched"].append(_PARAPHRASE_CREDIT_MARKER_PREFIX + arm_name)
+                return arm_name
+        for arm_name, first_half, second_half in _PARAPHRASE_CONJUNCTION_ARMS_V7:
+            if first_half.search(sentence) and second_half.search(sentence):
+                conf_row["score"] += _BODY_PHRASE_WEIGHT
+                conf_row["matched"].append(_PARAPHRASE_CREDIT_MARKER_PREFIX + arm_name)
+                return arm_name
+    return None
+
+
 def _score_types(
     heading: str | None,
     body: str,
@@ -1350,12 +2170,30 @@ def _score_types(
     return scored
 
 
-def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> str | None:
+def _subject_override(
+    text: str,
+    winner: str,
+    scored: list[dict[str, Any]],
+    indemnity_test: bool = False,
+    duty_re: re.Pattern[str] = _SECRECY_DUTY_RE,
+) -> str | None:
     """The taxonomy operative-effect override for one clause, or
     None when no subject test fires. ``text`` is the full clause
     text, lower-cased. ``winner`` is the keyword winner; ``scored``
     is the ``_score_types`` output (used to check what a score was
-    built from). First match wins, in the fixed order below."""
+    built from). First match wins, in the fixed order below.
+    ``indemnity_test`` enables the m2c-rules-4 indemnity test
+    (docs/m3/35 §2); it is False for every older version, so the
+    frozen rule sets keep exactly their recorded behaviour.
+    ``duty_re`` is the secrecy-duty regex the indemnity test's
+    ordering guard reads: the v4 regex by default (v4 behaviour
+    unchanged), ``_SECRECY_DUTY_RE_V5`` under m2c-rules-5
+    (docs/m3/37 §2 — a confidentiality-first clause whose duty is
+    "hold … in confidence" must still block the test, so the guard
+    must see the widened duty list) and under m2c-rules-6
+    (docs/m3/40 §2 — the v6 gate uses the same frozen v5 regex,
+    so the guard reads the same list) and under m2c-rules-7
+    (docs/m3/42 §2 — the v7 gate uses the same frozen v5 regex)."""
     matched_by_type = {row["type"]: set(row["matched"]) for row in scored}
 
     # 1. Force majeure: an event-list word TOGETHER WITH relief
@@ -1393,13 +2231,42 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and not _NOTICES_EXCLUSION_RE.search(text)
     ):
         return "notices"
-    # 4. IP: an ownership statement, where the rival's score is a
+    # 4. Indemnity (m2c-rules-4, m2c-rules-5, m2c-rules-6, m2c-rules-7):
+    # an operative cover-promise — an indemnify / hold-harmless verb
+    # with a loss / claim / cost / liability object — is the clause's
+    # operative subject, and beats
+    # a topic word in the loss trigger ("Confidential Material",
+    # "failure to deliver", trade marks, personal data) however the
+    # keywords scored it: the R2 supply-01-c16 delivery tie (1-1)
+    # and the R2 franchise-01-c17 ip contest (indemnity 1 vs ip 2)
+    # are both decided here, as is every c19 (docs/m3/32 §2.2: the
+    # probe pattern fires on 8/8 indemnity and 0/455 other DEV
+    # clauses across both corpora). The verb must come BEFORE any
+    # secrecy-duty verb (a confidentiality clause whose first duty
+    # is secrecy and whose second sentence states a cover-promise
+    # stays confidentiality — taxonomy §4.1, one primary + rival)
+    # and BEFORE any cap statement (a cap-first clause is a cap,
+    # taxonomy §4.1 worked overlap; a cap AFTER the verb is the
+    # indemnity carrying its own cap, taxonomy §2.10). Placed after
+    # notices so a notice-method clause is not re-labelled, and
+    # before ip so an indemnity whose loss trigger names trade
+    # marks stays indemnity (taxonomy §2.11 exclusion).
+    if indemnity_test:
+        verb = _INDEMNITY_VERB_RE.search(text)
+        if verb is not None:
+            duty = duty_re.search(text)
+            cap = _INDEMNITY_CAP_GUARD_RE.search(text)
+            if (duty is None or verb.start() < duty.start()) and (
+                cap is None or verb.start() < cap.start()
+            ):
+                return "indemnity"
+    # 5. IP: an ownership statement, where the rival's score is a
     # topic word, not an operative duty (no "must deliver"). Same
     # winner guard as notices: the test rescues delivery / other /
     # termination winners, it does not re-label a clause whose
     # subject is already another type. And an ownership statement
     # in a change-of-control context ("ownership of the Distributor
-    # changes") is assignment, not IP — test 5 decides those.
+    # changes") is assignment, not IP — test 6 decides those.
     if (
         winner in ("delivery", "other", "termination")
         and _IP_OWNERSHIP_RE.search(text)
@@ -1407,7 +2274,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and not _CHANGE_OF_CONTROL_RE.search(text)
     ):
         return "ip"
-    # 5. Assignment: a change-of-control clause. Either it
+    # 6. Assignment: a change-of-control clause. Either it
     # expressly denies the exit right ("no right to end this
     # agreement", R1 DEV service-01 c15 / distribution-01 c26) or
     # the ending right is CONDITIONED on the ownership change
@@ -1422,7 +2289,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and (_ASSIGNMENT_NO_EXIT_RE.search(text) or _TERMINATION_OPERATIVE_RE.search(text))
     ):
         return "assignment"
-    # 6. Termination via carry-out: delivery's whole score is the
+    # 7. Termination via carry-out: delivery's whole score is the
     # "carry out" phrase, its object is a duty, and an operative
     # ending right is present ("fails to carry out an important
     # duty … right to terminate").
@@ -1433,7 +2300,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and _TERMINATION_OPERATIVE_RE.search(text)
     ):
         return "termination"
-    # 7. Delivery vs payment: the keyword winner is payment, but
+    # 8. Delivery vs payment: the keyword winner is payment, but
     # payment has no operative pattern (price / "payable" mention
     # only) while delivery does ("must deliver … to … by the
     # dates" — taxonomy §2.6 exclusion).
@@ -1443,7 +2310,7 @@ def _subject_override(text: str, winner: str, scored: list[dict[str, Any]]) -> s
         and _DELIVERY_OPERATIVE_RE.search(text)
     ):
         return "delivery"
-    # 8. Termination vs payment: the keyword winner is payment,
+    # 9. Termination vs payment: the keyword winner is payment,
     # but an operative ending right is present and payment has no
     # operative pattern — the ending right is the subject and the
     # payment words are the ground or the consequence. The ground
@@ -1470,7 +2337,10 @@ def _classify_v2(
     ),
 ) -> tuple[str, int, str | None, bool]:
     """(clause_type, keyword_winner_score, rival, overridden) under
-    ``m2c-rules-2``.
+    ``m2c-rules-2`` — and under ``m2c-rules-4`` when called with
+    ``_KEYWORD_PATTERNS_V4`` (docs/m3/35 §2) and under
+    ``m2c-rules-5`` when called with ``_KEYWORD_PATTERNS_V5``
+    (docs/m3/37 §2).
 
     Heading-once scoring (Task 3a): the body region is
     ``operative_text`` — the full text minus a genuine title
@@ -1489,16 +2359,80 @@ def _classify_v2(
     keyword matched); an override can therefore return a label
     with score 0, which the caller must not overwrite with label
     inheritance.
+
+    ``m2c-rules-4`` only: after keyword scoring, the
+    secrecy-duty gate (``_apply_v4_confidentiality_gate``) removes
+    the bare ``confidential`` stem's credit when the clause states
+    no secrecy duty, and the indemnity subject test
+    (``_subject_override`` with ``indemnity_test=True``) may
+    override the keyword winner. Both are gated on the v4
+    patterns object, so every older version keeps exactly its
+    recorded behaviour.
+
+    ``m2c-rules-5`` only: the same shape with the widened duty
+    list — ``_apply_v5_confidentiality_gate`` (``_SECRECY_DUTY_RE_V5``)
+    and the indemnity subject test reading the v5 regex for its
+    ordering guard — gated on the v5 patterns object. Keyword
+    arithmetic is identical under v4 and v5; only the duty regex
+    differs.
+
+    ``m2c-rules-7`` only: the same shape with the v6 gate
+    (``_apply_v7_confidentiality_gate``, same regex) PLUS the
+    prohibition-duty conjunction credit
+    (``_apply_v6_prohibition_credit``, preserved unchanged) PLUS
+    the paraphrase-duty credit (``_apply_v7_paraphrase_credit``)
+    — gated on the v7 patterns object. Keyword arithmetic is
+    identical under v6 and v7; only the credit step differs. M1
+    runs first, then M7; the two are disjoint by condition 2 (a
+    clause M1 credited has a non-empty matched list, so M7 does
+    not fire on it). When the label rests solely on either
+    credit, the return is ``(label, score, runner-up,
+    True)``: the ``True`` is a sole-credit flag, not a subject
+    override — it drives the medium cap in ``segment_document``
+    (which caps confidence whenever ``overridden`` is True) and
+    the runner-up is recorded as the rival even though its score
+    is below the usual rival threshold (docs/m3/41 §3.2).
     """
     body = operative_text(content, heading)
+    text = content.lower()
     rules = (
-        _KEYWORD_RULES_V2
+        _KEYWORD_RULES_V7
+        if patterns is _KEYWORD_PATTERNS_V7
+        else _KEYWORD_RULES_V6
+        if patterns is _KEYWORD_PATTERNS_V6
+        else _KEYWORD_RULES_V5
+        if patterns is _KEYWORD_PATTERNS_V5
+        else _KEYWORD_RULES_V4
+        if patterns is _KEYWORD_PATTERNS_V4
+        else _KEYWORD_RULES_V2
         if patterns is _KEYWORD_PATTERNS_V2
         else _KEYWORD_RULES_V1
         if patterns is _KEYWORD_PATTERNS_V1
         else _KEYWORD_RULES
     )
     scored = _score_types(heading, body, patterns, rules)
+    credit_fired = False
+    if patterns is _KEYWORD_PATTERNS_V7:
+        _apply_v7_confidentiality_gate(scored, heading, body, patterns, rules, text)
+        # After the v7 gate, before winner selection
+        # (docs/m3/41 §3.2, docs/m3/42 §2): the v6 conjunction
+        # credit runs first (M1, preserved unchanged), then the
+        # v7 paraphrase credit (M7). The two are disjoint by
+        # condition 2 — M1's marker makes the matched list
+        # non-empty, so M7 cannot stack on an M1-credited clause.
+        credit_fired = _apply_v6_prohibition_credit(scored, text)
+        if _apply_v7_paraphrase_credit(scored, text) is not None:
+            credit_fired = True
+    elif patterns is _KEYWORD_PATTERNS_V6:
+        _apply_v6_confidentiality_gate(scored, heading, body, patterns, rules, text)
+        # After the v6 gate, before winner selection
+        # (docs/m3/38 §3.2): the conjunction credit is the only
+        # v6 step that creates credit.
+        credit_fired = _apply_v6_prohibition_credit(scored, text)
+    elif patterns is _KEYWORD_PATTERNS_V5:
+        _apply_v5_confidentiality_gate(scored, heading, body, patterns, rules, text)
+    elif patterns is _KEYWORD_PATTERNS_V4:
+        _apply_v4_confidentiality_gate(scored, heading, body, patterns, rules, text)
     best_index = 0
     best_key: tuple[int, int, int] = (0, 0, 0)
     for index, row in enumerate(scored):
@@ -1508,8 +2442,24 @@ def _classify_v2(
             best_index = index
     winner = scored[best_index]["type"]
     winner_score = scored[best_index]["score"]
-    text = content.lower()
-    override = _subject_override(text, winner, scored)
+    override = _subject_override(
+        text,
+        winner,
+        scored,
+        indemnity_test=(
+            patterns is _KEYWORD_PATTERNS_V4
+            or patterns is _KEYWORD_PATTERNS_V5
+            or patterns is _KEYWORD_PATTERNS_V6
+            or patterns is _KEYWORD_PATTERNS_V7
+        ),
+        duty_re=(
+            _SECRECY_DUTY_RE_V5
+            if patterns is _KEYWORD_PATTERNS_V5
+            or patterns is _KEYWORD_PATTERNS_V6
+            or patterns is _KEYWORD_PATTERNS_V7
+            else _SECRECY_DUTY_RE
+        ),
+    )
     if override is not None and override != winner:
         return override, winner_score, winner, True
     label = override if override is not None else winner
@@ -1528,6 +2478,23 @@ def _classify_v2(
         rival = None
     elif runner is not None and (runner["score"] == winner_score or runner["score"] >= 2):
         rival = runner["type"]
+    if credit_fired and label == "confidentiality":
+        # Sole-credit win (docs/m3/38 §3.2 / docs/m3/41 §3.2
+        # confidence treatment): the label rests entirely on a
+        # credit (the v6 prohibition credit or the v7 paraphrase
+        # credit), so cap confidence at medium and record the
+        # runner-up as the rival. The cap is driven by returning True in the
+        # overridden position — ``segment_document`` caps at
+        # medium whenever it is True — and the rival is the best
+        # other row when it scored at least 1 (a 0-scoring row is
+        # no contest, so no rival is recorded for it, but the
+        # medium cap still applies). This branch is reached only
+        # when the subject test did NOT override to another
+        # label: a combined clause the indemnity test wins (H6)
+        # already returned above with the keyword winner as rival.
+        if runner is not None and runner["score"] >= 1:
+            rival = runner["type"]
+        return label, winner_score, rival, True
     return label, winner_score, rival, False
 
 
@@ -1569,17 +2536,26 @@ def _is_heading_like_block(block_text: str) -> bool:
 
 
 def _paragraph_blocks(
-    region_start: int, region_end: int, lines: list[tuple[int, int, str]]
+    region_start: int,
+    region_end: int,
+    lines: list[tuple[int, int, str]],
+    skip_blank_starts: frozenset[int] = frozenset(),
 ) -> list[tuple[int, int]]:
     """Blank-line-separated non-empty line blocks in
     ``[region_start, region_end)``. Each block is ``(start, end)``
     covering its non-blank lines (the caller trims whitespace at
-    the edges, so a trailing blank line in a block is harmless)."""
+    the edges, so a trailing blank line in a block is harmless).
+    A blank line whose start is in ``skip_blank_starts`` does not
+    end a block (``m2c-rules-3`` page-boundary guard: a blank line
+    that is only the ``join_pages`` artefact is not a paragraph
+    break — audit F4)."""
     blocks: list[tuple[int, int]] = []
     block_start: int | None = None
     block_end: int | None = None
     for line_start, line_end, line in lines:
         if line_start < region_start or line_start >= region_end:
+            continue
+        if not line.strip() and line_start in skip_blank_starts:
             continue
         if line.strip():
             if block_start is None:
@@ -1642,6 +2618,7 @@ def _expand_paragraph_regions(
     text: str,
     lines: list[tuple[int, int, str]],
     ambiguous_lines: set[int],
+    page_boundary_blank_starts: frozenset[int] = frozenset(),
 ) -> list[tuple[int, int, _Boundary | None]]:
     """Split a region into one clause per blank-line-separated
     paragraph (``m2c-rules-2`` only).
@@ -1694,7 +2671,7 @@ def _expand_paragraph_regions(
         ):
             expanded.append((region_start, region_end, boundary))
             continue
-        blocks = _paragraph_blocks(region_start, region_end, lines)
+        blocks = _paragraph_blocks(region_start, region_end, lines, page_boundary_blank_starts)
         if len(blocks) < 2 or all(_is_heading_like_block(text[s:e]) for s, e in blocks):
             expanded.append((region_start, region_end, boundary))
             continue
@@ -1764,6 +2741,282 @@ def _expand_paragraph_regions(
     return expanded
 
 
+#: Sentence terminators, for the sentence count (a terminator
+#: followed by whitespace or end of text).
+_SENTENCE_COUNT_RE = re.compile(r"[.!?]+(?=\s|$)")
+#: A leading clause number on one line (``1.``, ``1.1(a)``) — not
+#: a sentence, so it is stripped before counting.
+_NUMBERED_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)*(?:\([a-z]\))?[.)]\s*")
+#: U2 long-clause bar and minimum clause count (docs/m3/28 §5):
+#: a clause at least this many times the document median (length
+#: or sentence count), assessed only with at least this many
+#: clauses in the document.
+_U2_LONG_RATIO = 3.0
+_U2_MIN_CLAUSES = 4
+
+
+def _sentence_count(text: str) -> int:
+    """Sentence count by terminator: a ``.``/``!``/``?`` followed by
+    whitespace or end of text. A leading clause number (``1.``) is
+    not a sentence, so the numbered prefix of each line is stripped
+    before counting. Deterministic; abbreviations count as sentences,
+    which only ever over-counts. Identical to
+    ``segmentation_quality._sentence_count`` — the two must agree,
+    because the workstream-D diagnostic recomputes the same U2/U8
+    signals from the stored text."""
+    stripped = [_NUMBERED_PREFIX_RE.sub("", line) for line in text.splitlines()]
+    return len(_SENTENCE_COUNT_RE.findall("\n".join(stripped)))
+
+
+def _clause_text_blocks(clause_text: str, clause_start: int) -> list[tuple[int, str]]:
+    """Blank-line-separated blocks of one clause's text, as
+    ``(start_offset, text)`` in joined-text coordinates. Identical
+    to ``segmentation_quality._paragraph_blocks``: the same split
+    the D diagnostic uses for U9/U10, so the flags agree with it."""
+    blocks: list[tuple[int, str]] = []
+    offset = clause_start
+    for part in clause_text.split("\n\n"):
+        blocks.append((offset, part))
+        offset += len(part) + 2  # the "\n\n" separator
+    return blocks
+
+
+def _is_heading_shaped(line: str) -> bool:
+    """True for a line shaped like a heading: numbered (with a
+    capitalised or quoted rest — a lowercase rest is a wrapped
+    continuation, not a heading), ALL-CAPS, or a lettered marker
+    with a capitalised rest. The segmenter's own shape test, used
+    by ``unrecognised_heading_lines``; the D diagnostic mirrors
+    it as ``segmentation_quality._is_heading_shaped``."""
+    stripped = line.strip()
+    if not stripped:
+        return False
+    numbered = _NUMBERED_RE.match(stripped)
+    if numbered:
+        rest = numbered.group(2).strip()
+        return bool(rest) and (rest[0].isupper() or rest[0] in ('"', "'"))
+    if _UNNUMBERED_RE.match(stripped):
+        return True
+    sub = _SUBCLAUSE_RE.match(stripped)
+    return bool(sub and sub.group(3).strip() and sub.group(3).strip()[0].isupper())
+
+
+def _uncertainty_flags_for_clause(
+    clause: SegmentedClause,
+    text: str,
+    lines: list[tuple[int, int, str]],
+    ambiguous_lines: set[int],
+    page_start_set: set[int],
+    median_len: float,
+    median_sents: float,
+    clause_count: int,
+) -> tuple[str, ...]:
+    """The U1–U10 uncertainty flags (docs/m3/28 §5, audit §6) for
+    one clause, ``m2c-rules-3`` only. Every definition mirrors the
+    workstream-D diagnostic (``segmentation_quality.diagnose``)
+    signal-for-signal, so the segmenter's flags and the
+    diagnostic's recomputation agree clause-for-clause:
+
+    - U1: a clean-sentence single-newline joint inside the clause
+      (``_is_clean_paragraph_break`` on adjacent lines; a blank
+      line between the lines is a paragraph break, a next line
+      starting at a page start is a page break).
+    - U2: length or sentence count >= 3.0x the document median
+      (assessed only with >= 4 clauses).
+    - U3: an ALL-CAPS heading with U1 joints beneath it.
+    - U5: the clause spans a page break.
+    - U6: an ambiguous boundary inside the region
+      (``clause.ambiguous`` — the segmenter's own rule, identical
+      to the diagnostic's "weak line with more content after it").
+    - U7: a weak-boundary line inside the clause, with more
+      content after it, other than the clause's own opening line.
+    - U8: type ``other`` + low confidence + more than one
+      sentence.
+    - U9: a heading-like block after the first blank-line block
+      of the clause's text (blocks starting at a page start are
+      page continuations, not paragraphs).
+    - U10: a later blank-line block that stayed whole under the
+      same-label guard (clean joint, not a different provision).
+
+    Two deliberate deviations from the diagnostic, both
+    documented in docs/m3/28 §5: the flags use the segmenter's
+    own ``_is_heading_like_block`` (which strips a "Clause 1:"
+    prefix before testing for a sentence — the diagnostic's
+    mirror does not, so it misses a block like "Clause 1. General
+    Provisions"), and the U10 joint test guards empty blocks
+    (the diagnostic indexes ``splitlines()[-1]`` / ``[0]``
+    unguarded and raises on an empty interior block)."""
+    flags: list[str] = []
+    cls_lines = [
+        (start, end, line)
+        for start, end, line in lines
+        if clause.start_char <= start < clause.end_char
+    ]
+    has_u1 = False
+    for (prev_start, _pe, prev_line), (next_start, _ne, next_line) in zip(
+        cls_lines, cls_lines[1:], strict=False
+    ):
+        if next_start in page_start_set:
+            continue
+        gap = text[prev_start:next_start]
+        if "\n\n" in gap:
+            continue
+        if _is_clean_paragraph_break(prev_line, next_line):
+            has_u1 = True
+            break
+    if has_u1:
+        flags.append("U1")
+    if clause_count >= _U2_MIN_CLAUSES:
+        length = len(clause.text_content)
+        sents = _sentence_count(clause.text_content)
+        len_ratio = length / median_len if median_len else 0.0
+        sent_ratio = sents / median_sents if median_sents else 0.0
+        if max(len_ratio, sent_ratio) >= _U2_LONG_RATIO:
+            flags.append("U2")
+    heading = (clause.heading or "").strip()
+    if has_u1 and heading and _UNNUMBERED_RE.match(heading):
+        flags.append("U3")
+    if clause.end_page > clause.start_page:
+        flags.append("U5")
+    if clause.ambiguous:
+        flags.append("U6")
+    last_content_start = clause.start_char
+    for line_start, _le, line in cls_lines:
+        if line.strip():
+            last_content_start = line_start
+    if any(clause.start_char < ls < last_content_start for ls in ambiguous_lines):
+        flags.append("U7")
+    if (
+        clause.clause_type == "other"
+        and clause.classification_confidence == "low"
+        and _sentence_count(clause.text_content) > 1
+    ):
+        flags.append("U8")
+    blocks = _clause_text_blocks(clause.text_content, clause.start_char)
+    if any(
+        _is_heading_like_block(block_text)
+        for block_start, block_text in blocks[1:]
+        if block_start not in page_start_set
+    ):
+        flags.append("U9")
+    if len(blocks) >= 2:
+        first_label, _score, _rival, _overridden = _classify_v2(clause.heading, blocks[0][1])
+        for index in range(1, len(blocks)):
+            block_start, block_text = blocks[index]
+            if block_start in page_start_set:
+                continue
+            prev_lines = blocks[index - 1][1].splitlines()
+            block_lines = block_text.splitlines()
+            if not prev_lines or not block_lines:
+                continue
+            if _is_clean_paragraph_break(prev_lines[-1], block_lines[0]) and not (
+                _is_different_provision(block_text, clause.heading, first_label)
+            ):
+                flags.append("U10")
+                break
+    return tuple(flags)
+
+
+def _attach_uncertainty_flags(
+    clauses: list[SegmentedClause],
+    text: str,
+    lines: list[tuple[int, int, str]],
+    ambiguous_lines: set[int],
+    joined: JoinedDocument,
+) -> list[SegmentedClause]:
+    """Attach the U1–U10 flags to every clause (``m2c-rules-3``
+    only). Pure: returns new ``SegmentedClause`` rows with
+    ``uncertainty_flags`` set; the input rows are unchanged.
+    Document medians for U2 are computed once over all clauses."""
+    if not clauses:
+        return clauses
+    lengths = [len(clause.text_content) for clause in clauses]
+    sent_counts = [_sentence_count(clause.text_content) for clause in clauses]
+    median_len = statistics.median(lengths)
+    median_sents = statistics.median(sent_counts)
+    page_start_set = {start for _page, start in joined.page_starts}
+    return [
+        replace(
+            clause,
+            uncertainty_flags=_uncertainty_flags_for_clause(
+                clause,
+                text,
+                lines,
+                ambiguous_lines,
+                page_start_set,
+                median_len,
+                median_sents,
+                len(clauses),
+            ),
+        )
+        for clause in clauses
+    ]
+
+
+def summarize_uncertainty(clauses: list[SegmentedClause]) -> dict[str, list[int]]:
+    """Flag → clause ordinals carrying it, for one segmentation
+    (``m2c-rules-3`` rows; older versions carry no flags, so the
+    result is empty). Pure; the ordinals are sorted."""
+    summary: dict[str, list[int]] = {}
+    for clause in clauses:
+        for flag in clause.uncertainty_flags:
+            summary.setdefault(flag, []).append(clause.ordinal)
+    for ordinals in summary.values():
+        ordinals.sort()
+    return summary
+
+
+def unrecognised_heading_lines(text: str, clauses: list[SegmentedClause]) -> list[tuple[int, str]]:
+    """Heading-shaped lines that produced no clause boundary (U4,
+    docs/m3/28 §5), as ``(line_start_offset, line_text)``. The
+    document-level companion to the per-clause flags: U4 has no
+    clause to attach to, so it is exposed as a pure function over
+    the segmentation output. Mirrors the D diagnostic's U4:
+    heading-shaped lines (``_is_heading_shaped`` or
+    ``_is_title_like``) minus recognised boundary lines (a clause
+    starts there, or the line is the containing clause's own
+    boundary line — its number equals the clause's number, or its
+    lettered marker is the suffix of the clause's number), minus
+    the first-content ALL-CAPS title line (a document title, not
+    a section heading). Pure."""
+    lines = _line_spans(text)
+    first_content_idx = next(
+        (idx for idx, (_s, _e, line) in enumerate(lines) if line.strip()), None
+    )
+    clause_starts = {clause.start_char for clause in clauses}
+
+    def containing_clause(line_start: int) -> SegmentedClause | None:
+        for clause in clauses:
+            if clause.start_char <= line_start < clause.end_char:
+                return clause
+        return None
+
+    def is_recognised(line_start: int, line: str) -> bool:
+        if line_start in clause_starts:
+            return True
+        clause = containing_clause(line_start)
+        if clause is None or not clause.clause_number:
+            return False
+        numbered = _NUMBERED_RE.match(line.strip())
+        if numbered and numbered.group(1) == clause.clause_number:
+            return True
+        sub = _SUBCLAUSE_RE.match(line.strip())
+        if sub:
+            marker = f"({sub.group(1)})" if sub.group(1) else f"{sub.group(2)}."
+            if clause.clause_number.endswith(marker):
+                return True
+        return False
+
+    result: list[tuple[int, str]] = []
+    for idx, (start, _end, line) in enumerate(lines):
+        if idx == first_content_idx and _UNNUMBERED_RE.match(line.strip()):
+            continue
+        if _is_heading_shaped(line) or _is_title_like(line.strip()):
+            if not is_recognised(start, line):
+                result.append((start, line.strip()))
+    return result
+
+
 def _is_heading_only_region(boundary: _Boundary | None, content: str) -> bool:
     """True when a region is a lone heading line with no body under
     it (docs/m2/02 §3.4) — not a clause. A single-line region whose
@@ -1792,22 +3045,71 @@ def segment_document(
     (the default, FROZEN — every existing evaluation harness calls
     with no argument and keeps measuring the frozen baseline),
     ``"m2c-rules-1"`` (preserved — historical evaluations re-run
-    under it by name), or ``"m2c-rules-2"``
-    (``ACTIVE_CLASSIFIER_VERSION``; the production service passes
-    it explicitly). Any other value raises ValueError. The frozen
-    rule set is never edited: all m2c-rules-1 behaviour is branched
-    on ``new_rules``, all m2c-rules-2 behaviour on
-    ``new_rules_v2``.
+    under it by name), ``"m2c-rules-2"`` (preserved — historical
+    evaluations re-run under it by name), ``"m2c-rules-3"``
+    (preserved — historical evaluations re-run under it by name),
+    ``"m2c-rules-4"`` (preserved — historical evaluations re-run
+    under it by name), ``"m2c-rules-5"`` (preserved — historical
+    evaluations re-run under it by name), ``"m2c-rules-6"``
+    (preserved — historical evaluations re-run under it by name),
+    or ``"m2c-rules-7"`` (``ACTIVE_CLASSIFIER_VERSION``; the
+    production service passes it explicitly). Any other value raises
+    ValueError. The frozen rule set is never edited: all m2c-rules-1
+    behaviour is branched on ``new_rules``, all m2c-rules-2 behaviour
+    on ``new_rules_v2``, all m2c-rules-3 behaviour on ``new_rules_v3``,
+    all m2c-rules-4 behaviour on ``new_rules_v4``, all m2c-rules-5
+    behaviour on ``new_rules_v5``, all m2c-rules-6 behaviour on
+    ``new_rules_v6``, all m2c-rules-7 behaviour on ``new_rules_v7``.
     """
     if classifier_version not in KNOWN_CLASSIFIER_VERSIONS:
         raise ValueError(f"unknown classifier version: {classifier_version!r}")
     # v1 features (lettered headings, title-case headings,
     # section-body clauses, parent-first inheritance) are shared by
-    # v1 and v2; v2 adds its own behaviour on top. The frozen path
-    # (neither flag) is untouched.
-    new_rules = classifier_version in (CLASSIFIER_VERSION_V1, ACTIVE_CLASSIFIER_VERSION)
-    new_rules_v2 = classifier_version == ACTIVE_CLASSIFIER_VERSION
-    if new_rules_v2:
+    # v1, v2, v3, v4, v5, v6 and v7; v2 adds its own behaviour on top,
+    # v3 adds the page-boundary guard + uncertainty flags on top
+    # of v2, v4 adds the classification mechanisms (docs/m3/35 §2)
+    # on top of v3, v5 widens the v4 secrecy-duty list
+    # (docs/m3/37 §2) on top of v4, v6 adds the
+    # prohibition-duty conjunction credit (docs/m3/40 §2) on top
+    # of v5, and v7 adds the paraphrase-duty credit (docs/m3/42 §2)
+    # on top of v6. The frozen path (neither flag) is untouched.
+    new_rules = classifier_version in (
+        CLASSIFIER_VERSION_V1,
+        CLASSIFIER_VERSION_V2,
+        CLASSIFIER_VERSION_V3,
+        CLASSIFIER_VERSION_V4,
+        CLASSIFIER_VERSION_V5,
+        CLASSIFIER_VERSION_V6,
+        ACTIVE_CLASSIFIER_VERSION,
+    )
+    new_rules_v2 = classifier_version in (
+        CLASSIFIER_VERSION_V2,
+        CLASSIFIER_VERSION_V3,
+        CLASSIFIER_VERSION_V4,
+        CLASSIFIER_VERSION_V5,
+        CLASSIFIER_VERSION_V6,
+        ACTIVE_CLASSIFIER_VERSION,
+    )
+    new_rules_v3 = classifier_version in (
+        CLASSIFIER_VERSION_V3,
+        CLASSIFIER_VERSION_V4,
+        CLASSIFIER_VERSION_V5,
+        CLASSIFIER_VERSION_V6,
+        ACTIVE_CLASSIFIER_VERSION,
+    )
+    new_rules_v4 = classifier_version == CLASSIFIER_VERSION_V4
+    new_rules_v5 = classifier_version == CLASSIFIER_VERSION_V5
+    new_rules_v6 = classifier_version == CLASSIFIER_VERSION_V6
+    new_rules_v7 = classifier_version == ACTIVE_CLASSIFIER_VERSION
+    if new_rules_v7:
+        patterns = _KEYWORD_PATTERNS_V7
+    elif new_rules_v6:
+        patterns = _KEYWORD_PATTERNS_V6
+    elif new_rules_v5:
+        patterns = _KEYWORD_PATTERNS_V5
+    elif new_rules_v4:
+        patterns = _KEYWORD_PATTERNS_V4
+    elif new_rules_v2:
         patterns = _KEYWORD_PATTERNS_V2
     elif new_rules:
         patterns = _KEYWORD_PATTERNS_V1
@@ -1886,8 +3188,21 @@ def segment_document(
 
     # m2c-rules-2: split a region into one clause per blank-line
     # paragraph (R2 DEV corpus shape — see _expand_paragraph_regions).
+    # m2c-rules-3 adds the page-boundary guard (audit F4): a blank
+    # line whose end is a page start is only the ``join_pages``
+    # artefact, never a paragraph break. A genuine paragraph break
+    # coinciding with a page end is unknowable from the text, so v3
+    # under-segments there and flags the clause U5 instead.
     if new_rules_v2:
-        regions = _expand_paragraph_regions(regions, text, lines, ambiguous_lines)
+        boundary_blanks: frozenset[int] = frozenset()
+        if new_rules_v3:
+            page_start_set = {start for _page, start in joined.page_starts}
+            boundary_blanks = frozenset(
+                line_start
+                for line_start, line_end, line in lines
+                if not line.strip() and line_end in page_start_set
+            )
+        regions = _expand_paragraph_regions(regions, text, lines, ambiguous_lines, boundary_blanks)
 
     clauses: list[SegmentedClause] = []
     stack: list[tuple[int, int, bool]] = []  # (depth, ordinal, is_marker)
@@ -2064,6 +3379,9 @@ def segment_document(
             )
         )
         stack.append((depth, ordinal, is_marker))
+
+    if new_rules_v3:
+        clauses = _attach_uncertainty_flags(clauses, text, lines, ambiguous_lines, joined)
 
     return clauses
 

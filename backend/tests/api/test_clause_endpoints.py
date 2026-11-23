@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.services.segmentation import ACTIVE_CLASSIFIER_VERSION
 from tests.conftest import (
     CONTRACT_A_ID,
     USER_A_ID,
@@ -107,9 +108,12 @@ def test_segment_then_list_filter_paginate_and_read(client, token_a):
     body = resp.json()
     assert body["document_version_id"] == str(VERSION_A_ID)
     assert body["clause_count"] == 3
-    # M3-B-R2: the segment response reports the version actually used
-    # (m2c-rules-2, the active rules); m2c-rules-1 is frozen.
-    assert body["classifier_version"] == "m2c-rules-2"
+    # M3-C: the segment response reports the version actually used
+    # (the active rules — m2c-rules-3 since M3-C); m2c-rules-2 is
+    # frozen. Asserted against ACTIVE so the test tracks the
+    # registration surface without re-pinning the literal; the
+    # literal pin lives in test_segmentation_m2c_r2.py.
+    assert body["classifier_version"] == ACTIVE_CLASSIFIER_VERSION
 
     listed = client.get(f"/api/v1/documents/{VERSION_A_ID}/clauses", headers=_auth(token_a))
     assert listed.status_code == 200

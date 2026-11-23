@@ -1,5 +1,5 @@
-"""Unit tests for the deterministic risk-rules engine (M3-B-R2,
-``m3b-rules-3``, ``backend/app/services/risk_rules.py``).
+"""Unit tests for the deterministic risk-rules engine (M3-C-R3,
+``m3b-rules-4``, ``backend/app/services/risk_rules.py``).
 
 Pure-function tests only: no database, no network, no I/O. All
 fixture text is synthetic, invented for these tests. Clauses are
@@ -346,7 +346,9 @@ def test_registry_counts_and_dormant_rules() -> None:
     §2.11 lists 33 rules; governing_law-01 is dormant, so 32 are
     active — the brief's "33 active" over-counts by one; see
     docs/m3/11 §1)."""
-    assert RULE_SET_VERSION == "m3b-rules-3"
+    assert RULE_SET_VERSION == "m3b-rules-4"  # amended 2026-11-23
+    # (workstream C3, F-17): CS-01 partner selection only; registry
+    # counts unchanged.
     active = [d for d in RULE_REGISTRY if d.status == "active"]
     dormant = [d for d in RULE_REGISTRY if d.status == "dormant"]
     assert len(active) == 32
@@ -1119,8 +1121,10 @@ def test_x03_medium_with_rival_abstains_and_medium_without_rival_fires() -> None
 
 
 def test_x03_medium_with_non_rival_secondary_fires() -> None:
-    # A secondary_candidate that is not another rule's primary
-    # type is readable (design §3.3).
+    # A secondary_candidate naming a label outside the contested
+    # triangle (indemnity / confidentiality / liability_cap,
+    # M3-C-R1, docs/m3/36) is readable: the rival is a routine
+    # runner-up, not a contested triangle label.
     clause = _clause(
         "liability_cap",
         "The Supplier's liability under this agreement is limited.",
@@ -1415,6 +1419,9 @@ def test_abstention_reasons_are_known_codes() -> None:
         "A-05",
         "A-06",
         "A-07",
+        # M3-C-R3 workstream C3 (``m3b-rules-4``, 2026-11-23): no
+        # survival-labelled clause states a survival obligation.
+        "A-08",
     }
     for abstention in result.abstentions:
         assert abstention.reason in known, abstention.reason
@@ -2356,3 +2363,745 @@ def test_r1_is01_quoted_broad_trigger_fires() -> None:
     )
     found = _candidates(result, "m3b-indemnity_scope-01")
     assert len(found) == 1 and found[0].severity == "high"
+
+
+# ---------------------------------------------------------------------------
+# M3-C-R3 workstream C3 — CS-01 positive survival-evidence qualification
+# (``m3b-rules-4``, founder decision F-17 Option A, docs/m3/43 §6.3/§10.5).
+# A survival-labelled clause is a CS-01 partner candidate only when its
+# own operative text states a survival obligation through one of three
+# bounded per-sentence frames; when no candidate qualifies, CS-01
+# abstains with the NEW reason ``A-08`` instead of emitting a finding
+# with a wrong partner. All fixture text is invented for these tests
+# (invented parties, no corpus clause text copied).
+#
+# Confirmation point 2 (decided from evidence, see the C3 report):
+# the MINIMAL reading is implemented — the conf-only emission is
+# PRESERVED when zero survival-labelled clauses exist (pinned by the
+# pre-existing
+# ``test_confidentiality_survival_01_fires_and_negative_with_survival_clause``
+# positive fixture, which fires CS-01 with a confidentiality clause
+# alone). ``A-08`` fires only when >= 1 survival-labelled clause
+# exists and none qualifies. The uniform rule (abstain whenever no
+# qualified partner exists) would break that pinned fixture and
+# change behaviour beyond the defect, which is only about choosing
+# among existing survival-labelled candidates. DEV numbers are
+# identical either way (every DEV contract has a survival clause,
+# and the single-clause key is independently emitted by CS-03).
+#
+# Red-green: the helper battery and the discriminating partner
+# tests (decoy-last, decoy-only families, excluded/stale partner,
+# heading-only) fail under ``m3b-rules-3`` code and pass under
+# ``m3b-rules-4``. The preservation tests (single genuine partner,
+# two genuine partners, wrong-type clauses, listing, cross-document
+# / cross-tenant confinement) pin behaviour that is identical under
+# both versions and pass under both; they are marked as such.
+# ---------------------------------------------------------------------------
+
+#: The new abstention reason (``m3b-rules-4``, 2026-11-23): no
+#: survival-labelled clause states a survival obligation, so CS-01
+#: has no defensible partner and abstains instead of emitting an
+#: unsupported finding. Distinct from ``A-02`` (pattern-based
+#: abstention on the primary clause) and ``A-07`` (version-mismatch
+#: fail-closed check). Recorded in the abstention vocabulary test
+#: below; docs/m3/07 §5.1 still lists A-01–A-07 and needs an A-08
+#: row (coordinator follow-up, not a code change).
+CS01_NO_QUALIFIED_PARTNER = "A-08"
+
+_CS01 = "m3b-confidentiality_survival-01"
+
+
+def _cs01_partner_ids(result: Any) -> list:
+    """Clause ids cited as the second (partner) evidence span of
+    each CS-01 candidate, in candidate order. A conf-only
+    candidate has exactly one span, so it contributes nothing."""
+    out = []
+    for cand in _candidates(result, _CS01):
+        if len(cand.evidence) == 2:
+            out.append(cand.evidence[1].clause_id)
+    return out
+
+
+def _cs01_conf_only(result: Any) -> list:
+    """CS-01 candidates with a single (confidentiality-only) span."""
+    return [c for c in _candidates(result, _CS01) if len(c.evidence) == 1]
+
+
+# --- Helper battery: one case per docs/m3/43 §6.4 battery case (27). ---
+# (case id, operative text, expected). The import is deferred so the
+# red phase reports per-case errors (helper absent under v3) instead
+# of a collection error for the whole file.
+
+_CS01_HELPER_BATTERY: list[tuple[str, str, bool]] = [
+    # Genuine survival obligations (7).
+    (
+        "G1-survive-termination",
+        "The duties in Clause 3.1 shall survive termination of this Agreement.",
+        True,
+    ),
+    (
+        "G2-survive-plus-duration",
+        "The duties in Clause 3.1 shall survive termination of this Agreement for three years.",
+        True,
+    ),
+    (
+        "G3-stay-in-force",
+        "The duties in Clause 3.1 shall stay in force after this Agreement ends.",
+        True,
+    ),
+    (
+        "G4-continues-after",
+        "The duty of confidence continues after termination of this Agreement.",
+        True,
+    ),
+    (
+        "G5-remain-in-effect",
+        "The obligations in Clause 3.2 shall remain in effect after this Agreement expires.",
+        True,
+    ),
+    (
+        "G6-survive-plus-3-years",
+        "The duties in Clause 3.1 shall survive for 3 years after this Agreement ends.",
+        True,
+    ),
+    (
+        "G7-remain-binding",
+        "The duties in Clause 3.1 shall remain binding after the expiry of this Agreement.",
+        True,
+    ),
+    # Duration wording only (3) — a duration states how long
+    # something lasts, not that an obligation survives.
+    (
+        "D1-duration-only",
+        "The Recipient shall keep the price lists to itself for 6 months "
+        "after this Agreement ends.",
+        False,
+    ),
+    (
+        "D2-definition-duration",
+        "'Survival Period' means the period of 2 years after this Agreement ends.",
+        False,
+    ),
+    (
+        "D3-duration-only-payment",
+        "The payment duties apply for 12 months after this Agreement terminates.",
+        False,
+    ),
+    # Entire-agreement language (3).
+    (
+        "E1-entire-agreement",
+        "This Agreement is the entire agreement between the parties about its subject matter.",
+        False,
+    ),
+    (
+        "E2-supersedes-prior",
+        "This Agreement supersedes all prior talks and agreements on that subject.",
+        False,
+    ),
+    (
+        "E3-whole-bargain",
+        "The parties agree that this document alone records their bargain on its subject matter, "
+        "and that no earlier understanding has effect.",
+        False,
+    ),
+    # Mere mentions of survival (3). S-M3 is the known residual
+    # (docs/m3/43 §6.4/§11 R1): the continues-after arm fires on a
+    # listing sentence. Pinned as measured behaviour — the test
+    # documents it, it does not assert it correct.
+    (
+        "M1-mention-survival-section",
+        "Clause 13 (Survival) sets out the duties that apply after termination.",
+        False,
+    ),
+    (
+        "M2-mention-see-survival",
+        "See the Survival section for the duties that apply after this Agreement ends.",
+        False,
+    ),
+    (
+        "M3-listing-sentence-RESIDUAL",
+        "The Survival section lists the clauses that continue after the end of the term.",
+        True,
+    ),
+    # Definitions (2). S-F2: the defined-term guard.
+    (
+        "F1-definition-surviving-obligations",
+        "'Surviving Obligations' means Clauses 2, 5 and 9.",
+        False,
+    ),
+    (
+        "F2-definition-survival-period",
+        "'Survival Period' means the period of 2 years after this Agreement ends.",
+        False,
+    ),
+    # Exceptions / non-survival (4). S-X2: negation 31 chars
+    # before the frame (the 40-char window, widened from 20).
+    ("X1-do-not-survive", "Clauses 5 and 7 do not survive termination of this Agreement.", False),
+    (
+        "X2-no-duty-shall-survive",
+        "No duty under this clause shall survive the expiry of this Agreement.",
+        False,
+    ),
+    ("X3-does-not-apply", "This clause does not apply after termination of this Agreement.", False),
+    (
+        "X4-does-not-continue",
+        "This duty does not continue after termination of this Agreement.",
+        False,
+    ),
+    # Cross-references (2).
+    (
+        "C1-as-stated-in-clause",
+        "As stated in Clause 13, the duties in Clause 3.1 apply after this Agreement ends.",
+        False,
+    ),
+    (
+        "C2-subject-to-clause",
+        "Subject to Clause 13, the parties' duties are as stated there.",
+        False,
+    ),
+    # Term clauses, data protection (3).
+    (
+        "T1-term-end-date",
+        "This Agreement ends on 31 December 2027, unless ended earlier by notice.",
+        False,
+    ),
+    (
+        "T2-data-protection",
+        "The Supplier shall protect personal data under the data-protection laws.",
+        False,
+    ),
+    (
+        "T3-termination-notice",
+        "Either party may end this Agreement by giving 30 days' written notice.",
+        False,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "case_id,text,expected",
+    _CS01_HELPER_BATTERY,
+    ids=[case_id for case_id, _, _ in _CS01_HELPER_BATTERY],
+)
+def test_cs01_positive_survival_evidence_battery(case_id: str, text: str, expected: bool) -> None:
+    """docs/m3/43 §6.4: the 27-case qualification battery, one
+    case per parametrize id. ``M3-listing-sentence-RESIDUAL`` is
+    the known S-M3 residual (expected True = measured behaviour,
+    not asserted correct)."""
+    from app.services.risk_rules import _has_positive_survival_evidence
+
+    assert _has_positive_survival_evidence(text) is expected, case_id
+
+
+# --- CS-01 partner tests: invented parties/documents. ---
+# Confidentiality clause (no survival pattern in its own text, so
+# CS-01 reaches partner selection): the Recipient keeps the
+# Discloser's confidential information secret.
+
+_CONF_TEXT = "The Recipient shall keep the Discloser's confidential information secret."
+
+
+def _conf(number: str | None = None, ordinal: int = 1) -> Any:
+    return _clause("confidentiality", _CONF_TEXT, number=number, ordinal=ordinal)
+
+
+def _surv(text: str, **kwargs: Any) -> Any:
+    return _clause("survival", text, **kwargs)
+
+
+def test_cs01_p1_one_conf_one_genuine_survival() -> None:
+    """§7.1 family 1 (preservation: passes under v3 and v4) — one
+    confidentiality clause + one genuine survival clause: the
+    partner is that clause, severity medium, two spans."""
+    genuine = _surv(
+        "The obligations in Clause 3.1 and Clause 3.4 shall remain in force "
+        "after this Agreement ends, and shall bind the parties for the "
+        "periods stated in those provisions.",
+        number="13.1",
+        ordinal=2,
+    )
+    result = _run([_conf(number="2"), genuine])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1 and found[0].severity == "medium"
+    assert _cs01_partner_ids(result) == [genuine.id]
+    assert len(found[0].evidence) == 2
+
+
+def test_cs01_p2_numbered_true_survival_plus_inherited_decoy_last() -> None:
+    """§7.1 family 2 (DISCRIMINATING: fails under v3 — partner is
+    the decoy 13.2 — passes under v4) — numbered contract: the
+    genuine survival clause comes first, the entire-agreement
+    decoy (inherited ``survival`` label, no survival frame) comes
+    last. The fix is by content, not position: partner is 13.1."""
+    genuine = _surv(
+        "The obligations in Clause 3.1 and Clause 3.4 shall remain in force "
+        "after this Agreement ends, and shall bind the parties for the "
+        "periods stated in those provisions.",
+        number="13.1",
+        ordinal=2,
+    )
+    decoy = _surv(
+        "This Agreement is the entire agreement between the parties about "
+        "its subject matter. It supersedes all prior talks and agreements "
+        "on that subject.",
+        number="13.2",
+        ordinal=3,
+    )
+    result = _run([_conf(number="2"), genuine, decoy])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [genuine.id]
+
+
+def test_cs01_p2b_decoy_first_proves_fix_is_not_positional() -> None:
+    """§7.1 family 2, decoy-first variant (preservation under v3
+    — it passes there by last-wins luck — and a guard against
+    approach (A): a first-wins implementation, rejected in
+    docs/m3/43 §4, would pair with the decoy here. Under v4 the
+    content test decides) — the decoy precedes the genuine
+    survival clause: partner is still the genuine clause."""
+    decoy = _surv(
+        "This Agreement is the entire agreement between the parties about "
+        "its subject matter. It supersedes all prior talks and agreements "
+        "on that subject.",
+        number="13.1",
+        ordinal=2,
+    )
+    genuine = _surv(
+        "The obligations in Clause 3.1 shall stay in force after this Agreement ends.",
+        number="13.2",
+        ordinal=3,
+    )
+    result = _run([_conf(number="2"), decoy, genuine])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [genuine.id]
+
+
+def test_cs01_p3_two_genuine_survival_clauses_last_wins() -> None:
+    """§7.1 family 3 (preservation: passes under v3 and v4) — two
+    genuine survival clauses with distinguishable scope: last
+    among qualified wins, preserving CS-01's ordering convention."""
+    first = _surv(
+        "The duties in Clause 3.1 shall survive termination of this Agreement.",
+        number="13.1",
+        ordinal=2,
+    )
+    second = _surv(
+        "The duties in Clause 5.2 shall stay in force after this Agreement ends.",
+        number="13.2",
+        ordinal=3,
+    )
+    result = _run([_conf(number="2"), first, second])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [second.id]
+
+
+def test_cs01_p4_survival_in_alternative_drafting_language() -> None:
+    """§7.1 family 4 (preservation: passes under v3 and v4) —
+    survival stated in the continues-after drafting, not the
+    stay-in-force drafting: the clause qualifies (F2 arm)."""
+    genuine = _surv(
+        "The duty of confidence continues after termination of this Agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(), genuine])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [genuine.id]
+
+
+def test_cs01_p5_surviving_duty_split_across_sentences() -> None:
+    """§7.1 family 5 (preservation: passes under v3 and v4) — the
+    surviving duty is named in one sentence and the survival
+    frame sits in the next sentence of the same clause: the
+    per-sentence test qualifies the clause."""
+    genuine = _surv(
+        "The duties in Clause 3.1 are the surviving duties. They shall stay "
+        "in force after this Agreement ends.",
+        ordinal=2,
+    )
+    result = _run([_conf(), genuine])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [genuine.id]
+
+
+def test_cs01_p6_survival_referring_to_termination_or_expiry() -> None:
+    """§7.1 family 6 (preservation: passes under v3 and v4) —
+    survival referring to expiry: the remain-binding frame (F3)
+    qualifies."""
+    genuine = _surv(
+        "The duties in Clause 3.1 shall remain binding after the expiry of this Agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(), genuine])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [genuine.id]
+
+
+def test_cs01_p7_unnumbered_document_single_partner() -> None:
+    """§7.1 family 7 (preservation: passes under v3 and v4) —
+    unnumbered document: one genuine survival clause, no clause
+    numbers anywhere; partner is that clause."""
+    genuine = _surv(
+        "The confidentiality duties set out above shall stay in force after "
+        "this Agreement ends, and shall bind the parties for the periods "
+        "stated in those provisions.",
+        heading="SURVIVAL AND GENERAL",
+        ordinal=2,
+    )
+    result = _run([_conf(ordinal=1), genuine])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [genuine.id]
+
+
+def test_cs01_p8_multiple_sections_unrelated_survival_provisions() -> None:
+    """§7.1 family 8 (preservation: passes under v3 and v4) —
+    multiple sections carry unrelated survival provisions (a
+    confidentiality survival and an indemnity survival): both
+    qualify, last among qualified wins."""
+    conf_survival = _surv(
+        "The duties in Clause 3.1 shall survive termination of this Agreement.",
+        number="2.1",
+        ordinal=2,
+    )
+    indemnity_survival = _surv(
+        "The indemnity duties in Clause 9.2 shall stay in force after this Agreement ends.",
+        number="9.1",
+        ordinal=3,
+    )
+    result = _run([_conf(number="2"), conf_survival, indemnity_survival])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [indemnity_survival.id]
+
+
+def test_cs01_n1_entire_agreement_inheriting_survival_abstains() -> None:
+    """§7.2 family 1 (DISCRIMINATING: fails under v3 — emits with
+    the decoy as partner — passes under v4) — the only
+    survival-labelled clause is an entire-agreement clause: no
+    qualified partner, so CS-01 abstains ``A-08`` and emits
+    nothing."""
+    decoy = _surv(
+        "This Agreement is the entire agreement between the parties about "
+        "its subject matter. It supersedes all prior talks and agreements "
+        "on that subject.",
+        number="13.2",
+        ordinal=2,
+    )
+    result = _run([_conf(number="2"), decoy])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n2_definition_with_survival_vocabulary_abstains() -> None:
+    """§7.2 family 2 (DISCRIMINATING) — the only survival-labelled
+    clause is a definition using survival vocabulary: the
+    defined-term guard rejects it; ``A-08``, no candidate."""
+    definition = _surv(
+        "'Surviving Obligations' means Clauses 2, 5 and 9.",
+        ordinal=2,
+    )
+    result = _run([_conf(), definition])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n3_termination_clause_mentioning_duration_abstains() -> None:
+    """§7.2 family 3 (DISCRIMINATING) — the only survival-labelled
+    clause is a termination clause mentioning a duration: duration
+    wording alone is not qualifying evidence; ``A-08``."""
+    termination = _surv(
+        "Either party may end this Agreement by giving 30 days' written "
+        "notice. The notice period runs for 30 days after notice is given.",
+        ordinal=2,
+    )
+    result = _run([_conf(), termination])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n4_notice_clause_with_time_period_abstains() -> None:
+    """§7.2 family 4 (DISCRIMINATING) — the only survival-labelled
+    clause is a notice clause carrying a time period: no survival
+    frame; ``A-08``."""
+    notice = _surv(
+        "A notice is deemed received 45 days after sending. Notices must be given in writing.",
+        ordinal=2,
+    )
+    result = _run([_conf(), notice])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n5_liability_clause_with_survival_reference_not_a_partner() -> None:
+    """§7.2 family 5 (preservation: passes under v3 and v4) — a
+    liability clause mentions survival (noun only) but is labelled
+    ``liability``, not ``survival``: it never enters partner
+    selection. With zero survival-labelled clauses the conf-only
+    emission is preserved (confirmation point 2, minimal reading);
+    the liability clause is cited nowhere."""
+    liability = _clause(
+        "liability",
+        "Any claim under this clause is subject to the Survival section of this Agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(), liability])
+    conf_only = _cs01_conf_only(result)
+    assert len(conf_only) == 1
+    assert _cs01_partner_ids(result) == []
+    assert all(ev.clause_id != liability.id for cand in result.candidates for ev in cand.evidence)
+
+
+def test_cs01_n6_indemnity_clause_stating_liabilities_survive_not_a_partner() -> None:
+    """§7.2 family 6 (preservation: passes under v3 and v4) — an
+    indemnity clause states that its liabilities survive, but it
+    is labelled ``indemnity``, not ``survival``: it never enters
+    partner selection. Conf-only emission preserved; the indemnity
+    clause is cited nowhere as a CS-01 partner."""
+    indemnity = _clause(
+        "indemnity",
+        "The Supplier's liabilities under this clause shall survive termination of this Agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(), indemnity])
+    conf_only = _cs01_conf_only(result)
+    assert len(conf_only) == 1
+    assert _cs01_partner_ids(result) == []
+    assert all(
+        ev.clause_id != indemnity.id for cand in _candidates(result, _CS01) for ev in cand.evidence
+    )
+
+
+def test_cs01_n7_clause_with_no_operative_survival_duty_abstains() -> None:
+    """§7.2 family 7 (DISCRIMINATING) — a survival-labelled clause
+    with no operative survival duty: ``A-08``, no candidate."""
+    empty = _surv(
+        "This clause records the parties' general duties under this Agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(), empty])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n8_exception_without_affirmative_duty_abstains() -> None:
+    """§7.2 family 8 (DISCRIMINATING) — a survival-labelled clause
+    stating an exception, not an affirmative duty: the negation
+    guard rejects it; ``A-08``."""
+    exception = _surv(
+        "Clauses 5 and 7 do not survive termination of this Agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(), exception])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n9_unsupported_cross_reference_abstains() -> None:
+    """§7.2 family 9 (DISCRIMINATING) — a survival-labelled clause
+    that only cross-refers, with no survival frame of its own:
+    ``A-08``."""
+    xref = _surv(
+        "As stated in Clause 13, the duties in Clause 3.1 apply after this Agreement ends.",
+        ordinal=2,
+    )
+    result = _run([_conf(), xref])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_n10_identical_text_different_offsets_last_wins() -> None:
+    """§7.2 family 10 (preservation: passes under v3 and v4) —
+    two survival-labelled clauses with IDENTICAL qualifying text
+    but different source offsets: selection is deterministic and
+    by identity, not by text — last wins, and the partner is the
+    later clause exactly."""
+    text = "The duties in Clause 3.1 shall survive termination of this Agreement."
+    first = _surv(text, ordinal=2)
+    second = _surv(text, ordinal=3)
+    assert first.id != second.id
+    assert first.start_char != second.start_char
+    result = _run([_conf(), first, second])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [second.id]
+
+
+def test_cs01_n11_stale_source_clause_never_cited_as_partner() -> None:
+    """§7.2 family 11 (DISCRIMINATING: fails under v3 — emits a
+    conf-only candidate — passes under v4) — the only
+    survival-labelled clause states survival but is excluded
+    (low confidence, X-02): the engine-level analogue of a stale
+    / superseded row is an excluded row, and an excluded row can
+    never be cited as the partner. ``A-08``, no candidate."""
+    stale = _surv(
+        "The duties in Clause 3.1 shall survive termination of this Agreement.",
+        confidence="low",
+        ordinal=2,
+    )
+    result = _run([_conf(), stale])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+    assert all(ev.clause_id != stale.id for cand in result.candidates for ev in cand.evidence)
+
+
+def test_cs01_n12_cross_document_clause_never_cited_as_partner() -> None:
+    """§7.2 family 12 (preservation: passes under v3 and v4) —
+    partner selection is confined to the clause list passed for
+    this document version: a genuine survival clause belonging
+    to another document is never an input, so it can never be
+    cited. Each run cites only its own document's partner (and
+    no global state leaks between runs)."""
+    doc_a_conf = _conf(ordinal=1)
+    doc_a_surv = _surv(
+        "The duties in Clause 3.1 shall stay in force after this Agreement ends.",
+        ordinal=2,
+    )
+    doc_b_surv = _surv(
+        "The duties in Clause 7.2 shall survive termination of this Agreement.",
+        ordinal=2,
+    )
+    result_a = _run([doc_a_conf, doc_a_surv])
+    assert _cs01_partner_ids(result_a) == [doc_a_surv.id]
+    result_b = _run([_conf(ordinal=1), doc_b_surv])
+    assert _cs01_partner_ids(result_b) == [doc_b_surv.id]
+    assert doc_a_surv.id not in _cs01_partner_ids(result_b)
+    assert doc_b_surv.id not in _cs01_partner_ids(result_a)
+
+
+def test_cs01_n13_cross_tenant_clause_never_cited_as_partner() -> None:
+    """§7.2 family 13 (preservation: passes under v3 and v4) —
+    same input confinement as family 12, tenant-flavoured: two
+    separate evaluations (one per tenant's clause set) each cite
+    only their own survival clause. DB-level tenant isolation is
+    covered by the gate's ``test_m3c_r3_cross_tenant_isolated``
+    scenario; this pins the engine-level boundary."""
+    tenant_a_conf = _conf(ordinal=1)
+    tenant_a_surv = _surv(
+        "The duties in Clause 3.1 shall survive termination of this Agreement.",
+        ordinal=2,
+    )
+    tenant_b_surv = _surv(
+        "The duties in Clause 4.4 shall stay in force after this Agreement ends.",
+        ordinal=2,
+    )
+    result_a = _run([tenant_a_conf, tenant_a_surv])
+    assert _cs01_partner_ids(result_a) == [tenant_a_surv.id]
+    result_b = _run([_conf(ordinal=1), tenant_b_surv])
+    assert _cs01_partner_ids(result_b) == [tenant_b_surv.id]
+    assert tenant_a_surv.id not in _cs01_partner_ids(result_b)
+    assert tenant_b_surv.id not in _cs01_partner_ids(result_a)
+
+
+def test_cs01_heading_only_survival_signal_does_not_qualify() -> None:
+    """docs/m3/43 §10.5.1 (DISCRIMINATING: fails under v3 — emits
+    with the heading-only clause as partner — passes under v4) —
+    a clause whose ONLY survival signal is its heading
+    (``Survival``, a genuine title, stripped by ``_operative_text``)
+    does not qualify: ``A-08``, no candidate."""
+    heading_only = _surv(
+        "This clause records the parties' general duties under this Agreement.",
+        heading="Survival",
+        ordinal=2,
+    )
+    result = _run([_conf(), heading_only])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {CS01_NO_QUALIFIED_PARTNER}
+
+
+def test_cs01_listing_survival_clause_still_abstains_a02() -> None:
+    """docs/m3/43 §10.5.2 (preservation: passes under v3 and v4) —
+    the cross-reference listing loop is unchanged: a genuine
+    survival clause that lists the confidentiality clause still
+    abstains ``A-02`` (listing takes precedence over
+    qualification)."""
+    listing = _surv(
+        "The duties in Clause 2 shall survive termination of this agreement.",
+        ordinal=2,
+    )
+    result = _run([_conf(number="2"), listing])
+    assert _candidates(result, _CS01) == []
+    assert _abstention_reasons(result, _CS01) == {"A-02"}
+
+
+def test_cs01_genuine_inherited_partner_qualifies() -> None:
+    """docs/m3/43 §10.5.2 (preservation: passes under v3 and v4) —
+    the case approach (B) would get wrong: a survival sub-clause
+    whose label comes from inheritance (medium confidence, child
+    of a section clause) but whose own text states survival
+    qualifies on its text and is selected as the partner."""
+    parent = _clause(
+        "other",
+        "General provisions.",
+        number="13",
+        ordinal=2,
+    )
+    inherited = _surv(
+        "The duties in Clause 3.1 shall survive termination of this Agreement.",
+        confidence="medium",
+        parent_id=parent.id,
+        number="13.1",
+        ordinal=3,
+    )
+    result = _run([_conf(number="2"), parent, inherited])
+    found = _candidates(result, _CS01)
+    assert len(found) == 1
+    assert _cs01_partner_ids(result) == [inherited.id]
+
+
+def test_cs01_cp2_no_survival_clause_preserves_conf_only_emission() -> None:
+    """Confirmation point 2, minimal reading (preservation: passes
+    under v3 and v4) — with ZERO survival-labelled clauses, CS-01
+    still emits the conf-only candidate and records NO ``A-08``
+    abstention. ``A-08`` fires only when >= 1 survival-labelled
+    clause exists and none qualifies (see N1–N4, N7–N9, N11).
+    This is the existing pinned behaviour of
+    ``test_confidentiality_survival_01_fires_and_negative_with_survival_clause``,
+    restated here so the CP2 decision is itself tested."""
+    result = _run([_conf()])
+    conf_only = _cs01_conf_only(result)
+    assert len(conf_only) == 1 and conf_only[0].severity == "medium"
+    assert CS01_NO_QUALIFIED_PARTNER not in _abstention_reasons(result, _CS01)
+
+
+def test_cs01_abstention_reason_a08_is_a_known_code() -> None:
+    """The new ``A-08`` reason must be admitted by the abstention
+    vocabulary: run the positive fixtures plus a decoy-only CS-01
+    document and assert every recorded reason is known."""
+    clauses: list[Any] = []
+    for fixture in POSITIVE_FIXTURES.values():
+        clauses.extend(fixture)
+    clauses.append(_conf(number="2", ordinal=500))
+    clauses.append(
+        _surv(
+            "This Agreement is the entire agreement between the parties about its subject matter.",
+            number="13.2",
+            ordinal=501,
+        )
+    )
+    result = _run(clauses)
+    known = {
+        "A-01/X-01",
+        "A-01/X-02",
+        "A-01/X-03",
+        "A-01/X-07",
+        "A-01/X-08",
+        "A-01/X-09",
+        "A-02",
+        "A-03",
+        "A-04",
+        "A-05",
+        "A-06",
+        "A-07",
+        # M3-C-R3 workstream C3 (``m3b-rules-4``, 2026-11-23): no
+        # survival-labelled clause states a survival obligation.
+        "A-08",
+    }
+    for abstention in result.abstentions:
+        assert abstention.reason in known, abstention.reason
+    assert CS01_NO_QUALIFIED_PARTNER in {a.reason for a in result.abstentions if a.rule_id == _CS01}

@@ -606,7 +606,7 @@ it would read:
 |---|---|---|
 | X-01 | The clause's `clause_type` is `other`. | `other` means "fits no type" (02 §6). A risk rule that reads an `other` clause would be guessing at its subject. |
 | X-02 | The clause's `classification_confidence` is `low`. | Low confidence is the segmenter's statement of doubt (01 §4). A risk candidate built on a doubtful label inherits the doubt and presents it as a finding. The rule abstains instead. |
-| X-03 | The clause's `classification_confidence` is `medium` AND the clause has a recorded `secondary_candidate` that is the primary type of a different risk rule that would also fire. | The label is genuinely contested between two types (02 §4.1; the seven rival cases in 05 §6.1). Firing on a contested label risks a candidate for the wrong subject. The rule abstains and records the rival. (If the medium-confidence clause has no rival, the rule may fire — medium is not excluded by itself.) |
+| X-03 | The clause's `classification_confidence` is `medium` AND the clause has a recorded `secondary_candidate` naming one of the contested triangle labels: `indemnity`, `confidentiality`, or `liability_cap`. | The label is genuinely contested toward the indemnity / confidentiality / liability-cap distinction (02 §4.1) — the distinction whose mislabelling failed the M3-C gate. Firing on a contested label risks a candidate for the wrong subject. The rule abstains and records the rival. (If the medium-confidence clause has no rival, the rule may fire — medium is not excluded by itself.) **M3-C-R1 amendment (2026-11-21, docs/m3/36):** the trigger was narrowed from "rival is any other rule family's primary type" to "rival names a triangle label". The old trigger suppressed 38 genuine findings across the three DEV corpora, all on correctly labelled clauses with routine runner-up rivals (`notices`, `term`, `payment`, `delivery`, `ip`), and redirected cross-clause pairing into 4 wrong-pair false positives; the narrowed trigger fires on DEV exactly 4 times, all on the one genuinely mislabelled clause. A `secondary_candidate` naming any other label is a routine runner-up, not a contest — see §3.3. |
 | X-04 | The clause span is an ambiguous region: the segmenter marked the region ambiguous (a whole region kept as one clause, `other`/low — 01 §3) or the clause's boundary is recorded as uncertain in its notes. | An ambiguous boundary means the evidence span itself is uncertain; a candidate citing it cannot be verified cleanly (§4). |
 | X-05 | The clause's evidence cannot be reconstructed: `text_content != concatenated[start_char:end_char]` for the clause's own span (the 01 §1 invariant). | The clause row itself fails the span invariant. No candidate may cite a span that does not reconstruct. The run records this as a data-integrity failure, not an abstention (§6.3). |
 | X-06 | A cross-clause rule's second clause is excluded by X-01–X-05. | A combination candidate is only as sound as its weakest span. If the second span is excluded, the combination rule abstains (it does not fire on one span alone — and for `critical`, a single span is forbidden anyway, §1.3). |
@@ -621,9 +621,11 @@ it would read:
   X-03). Medium means "fits, with some doubt recorded" (02 §5.3),
   and the doubt is carried into the candidate (the candidate
   records the source clause's confidence).
-- A clause with a `secondary_candidate` that is NOT the primary
-  type of a competing rule is readable; the rival is recorded on
-  the candidate for the reviewer.
+- A clause with a `secondary_candidate` naming a label outside
+  the contested triangle (indemnity / confidentiality /
+  liability_cap) is readable; the rival is a routine runner-up,
+  not a contest (M3-C-R1, docs/m3/36 §3). The persisted rival
+  stays visible on the clause (API `ClauseOut`) for the reviewer.
 - A `high`-confidence clause is readable even if its boundary was
   once uncertain and later resolved — what matters is the stored
   row's confidence and span, not its history.
@@ -833,6 +835,7 @@ cleanly. The abstention triggers, in priority order:
 | A-05 | A `critical` assignment would rest on one span. | Any rule whose severity logic yields `critical` with fewer than two verified spans. |
 | A-06 | The rule's numeric threshold cannot be applied (unparseable number, missing currency token, mixed units). | "Fees payable in due course" — no number to compare against the 30-day threshold. |
 | A-07 | The taxonomy/rubric version the rule was written against is not the version recorded for the run (P-05). | A rule written for rubric v0.1 run against a rubric v0.2 that changed a category meaning. |
+| A-08 | No survival-labelled clause states a survival obligation. | A confidentiality clause's section siblings are all survival-labelled, but none of their operative text states a survival obligation — e.g. an entire-agreement clause that inherited the survival label (CS-01, `m3b-rules-4`, docs/m3/43 §6.3). |
 
 ### 5.2 What is recorded for an abstention
 
@@ -843,7 +846,7 @@ Each abstention records (content-free — no contract text):
 - `rule_id` and `rule_version` (`m3b-rules-1`)
 - `clause_id`(s) the rule considered (or NULL for an absence
   rule that abstained)
-- `abstention_reason`: one of the A-01–A-07 codes above, plus a
+- `abstention_reason`: one of the A-01–A-08 codes above, plus a
   short machine-readable sub-code (e.g. `A-01/X-02` for a
   low-confidence exclusion, `A-01/X-01` for `other`)
 - `candidate_category` (the category the rule would have
@@ -1262,7 +1265,7 @@ This table does not exist in DATABASE.md §4; it is new.
 | `outcome` | `TEXT NOT NULL` — CHECK in (`candidate`, `abstained`, `rejected_verification`) | `candidate` = persisted; `abstained` = §5; `rejected_verification` = §6.2 (candidate produced, verification failed, not persisted). |
 | `finding_id` | `UUID NULL FK → risk_findings.id` | Set only when `outcome = 'candidate'`. NULL otherwise — an abstention has no finding. |
 | `candidate_category` | `TEXT NOT NULL` | The category the rule would have produced (so per-category abstention rates are measurable even when no candidate exists). |
-| `abstention_reason` | `TEXT NULL` — CHECK in (`A-01`…`A-07`, §5.1) + sub-code | Set only when `outcome = 'abstained'`. |
+| `abstention_reason` | `TEXT NULL` — CHECK in (`A-01`…`A-08`, §5.1) + sub-code | Set only when `outcome = 'abstained'`. |
 | `verification_failure_code` | `TEXT NULL` | Set only when `outcome = 'rejected_verification'` (§6.2 codes). |
 | `created_at` | `TIMESTAMPTZ NOT NULL` | |
 

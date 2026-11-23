@@ -231,6 +231,21 @@ class Clause(Base):
             "classification_confidence IN ('high', 'medium', 'low')",
             name="ck_clauses_confidence",
         ),
+        CheckConstraint(
+            # X-03 Option A (M3-C-R1, migration 010): the classifier's
+            # runner-up label, or NULL. Mirrors ck_clauses_clause_type
+            # verbatim — a rival is a taxonomy label or NULL, nothing
+            # else. NULL means "no rival recorded" (pre-R1 rows) or
+            # "the classifier produced no rival" — never "proven
+            # unambiguous". Valid only under the row's
+            # classifier_version; no second version column exists.
+            "secondary_candidate IN ('definitions', 'confidentiality', 'term', 'termination', "
+            "'renewal', 'payment', 'delivery', 'warranties', 'liability_cap', "
+            "'indemnity', 'ip', 'governing_law', 'dispute_resolution', 'assignment', "
+            "'force_majeure', 'data_protection', 'non_solicitation', 'notices', "
+            "'entire_agreement', 'survival', 'other')",
+            name="ck_clauses_secondary_candidate",
+        ),
         Index("ix_clauses_version_ordinal", "document_version_id", "ordinal"),
         Index("ix_clauses_version_type", "document_version_id", "clause_type"),
     )
@@ -256,6 +271,15 @@ class Clause(Base):
     ordinal: Mapped[int] = mapped_column(nullable=False)
     classification_confidence: Mapped[str | None] = mapped_column(Text)
     classifier_version: Mapped[str | None] = mapped_column(Text)
+    # X-03 Option A (M3-C-R1, migration 010): the classifier's
+    # runner-up taxonomy label (tie / close contest / subject-test
+    # override), or NULL. Set ONLY by the server-side persist path
+    # from ``SegmentedClause.secondary_candidate`` — never from
+    # client input, never fabricated. Valid only under this row's
+    # ``classifier_version``; re-segmentation overwrites it (rows
+    # are deleted and re-inserted). NULL on a pre-R1 row means "not
+    # recorded", not "no rival existed".
+    secondary_candidate: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
 
 
@@ -561,7 +585,7 @@ class RiskRuleOutcome(Base):
 
     Content-free by construction: no contract text in any column.
     ``finding_id`` is set iff ``outcome = 'candidate'``;
-    ``abstention_reason`` (an A-01…A-07 code plus a sub-code,
+    ``abstention_reason`` (an A-01…A-08 code plus a sub-code,
     e.g. ``A-01/X-02``) is set iff ``outcome = 'abstained'``;
     ``verification_failure_code`` is set iff ``outcome =
     'rejected_verification'``. Outcome rows are immutable run

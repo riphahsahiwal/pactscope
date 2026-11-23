@@ -177,7 +177,7 @@ class ParsedDocument:
     pages: list[ExtractedPage]
     page_count: int
     warnings: list[str]
-    pipeline_version: str        # "m1-extraction-1"
+    pipeline_version: str        # "m3c-extraction-1" (M3-C; was "m1-extraction-1" for M1)
 ```
 
 ### 4.2 PDF path
@@ -268,7 +268,11 @@ with `"\n\n"`.
 - `pipeline_version` is `"m1-extraction-1"` for M1. It bumps when
   any of these change: parser library or its version, the
   normalization policy, the quality thresholds (§5), or the DOCX
-  flattening rules (§4.3).
+  flattening rules (§4.3). M3-C (2026-11-21) bumped it to
+  `"m3c-extraction-1"`: the PDF extractor now inserts blank
+  lines at layout-detected paragraph breaks (docs/m3/28 §2), a
+  change to the PDF extraction behaviour, so the same bump rule
+  applies — see docs/m3/30 §2 for the full site list.
 - Every finished version records in `extraction_metadata`
   (proposed, document 04): `pipeline_version`, parser library name
   + version, duration in milliseconds, warning counts by code.

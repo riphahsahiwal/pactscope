@@ -1,4 +1,4 @@
-"""Deterministic risk-rules engine (M3-B-R2, ``m3b-rules-3``).
+"""Deterministic risk-rules engine (M3-C-R3, ``m3b-rules-4``).
 
 Pure functions only: no I/O, no database, no network, no model, no
 randomness, no wall-clock. Standard library only (``re``,
@@ -62,7 +62,18 @@ from uuid import UUID
 
 from app.services.risk_text import operative_text
 
-RULE_SET_VERSION = "m3b-rules-3"
+#: ``m3b-rules-4`` (2026-11-23, M3-C-R3 workstream C3, founder
+#: decision F-17 Option A, docs/m3/43): the CS-01 partner-selection
+#: change ONLY — a survival-labelled clause is a partner candidate
+#: only when its own operative text states a survival obligation
+#: (:func:`_has_positive_survival_evidence`); when survival-labelled
+#: clauses exist but none qualifies, CS-01 abstains with the new
+#: reason ``A-08`` instead of emitting a finding with a wrong
+#: partner. ``m3b-rules-3`` is preserved as the behaviour the
+#: pre-C3 code implemented; one version string never means two
+#: behaviours. Every other rule, severity, threshold and exclusion
+#: is unchanged.
+RULE_SET_VERSION = "m3b-rules-4"
 TAXONOMY_VERSION = "0.2"
 RUBRIC_VERSION = "0.1"
 
@@ -73,7 +84,32 @@ RUBRIC_VERSION = "0.1"
 #: it is the active classifier version (``segmentation.
 #: ACTIVE_CLASSIFIER_VERSION``); without this registration
 #: ``analysis.run_analysis`` rejects its clauses at P-02.
-KNOWN_CLASSIFIER_VERSIONS = ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")
+#: ``m2c-rules-3`` registered 2026-11-21 (M3-C workstream C):
+#: it was then the active classifier version; ``m2c-rules-2``
+#: stays registered (preserved, runnable, selectable).
+#: ``m2c-rules-4`` registered 2026-11-21 (M3-C-R1 workstream C):
+#: it was then the active classifier version; ``m2c-rules-3``
+#: stays registered (preserved, runnable, selectable).
+#: ``m2c-rules-5`` registered 2026-11-22 (M3-C-R2 workstream C):
+#: it was then the active classifier version; ``m2c-rules-4``
+#: stays registered (preserved, runnable, selectable).
+#: ``m2c-rules-6`` registered 2026-11-22 (M3-C-R3 workstream C):
+#: it was then the active classifier version; ``m2c-rules-5``
+#: stays registered (preserved, runnable, selectable).
+#: ``m2c-rules-7`` registered 2026-11-22 (M3-C-R3 workstream C2):
+#: it is now the active classifier version (``segmentation.
+#: ACTIVE_CLASSIFIER_VERSION``); ``m2c-rules-6`` stays registered
+#: (preserved, runnable, selectable).
+KNOWN_CLASSIFIER_VERSIONS = (
+    "m2a-rules-2",
+    "m2c-rules-1",
+    "m2c-rules-2",
+    "m2c-rules-3",
+    "m2c-rules-4",
+    "m2c-rules-5",
+    "m2c-rules-6",
+    "m2c-rules-7",
+)
 
 #: Fixed numeric thresholds, part of the rule definitions
 #: (design §2.5 rule -02, §2.7 rule -02; OQ-05). Recorded here
@@ -121,10 +157,7 @@ CATEGORIES = (
 
 SEVERITIES = ("critical", "high", "medium", "low", "informational", "unrated")
 
-#: Primary clause type each category reads (design §1.1). Used by
-#: the X-03 rival check: a medium-confidence clause whose
-#: ``secondary_candidate`` is another category's primary type is
-#: contested between two rule families.
+#: Primary clause type each category reads (design §1.1).
 PRIMARY_TYPE_BY_CATEGORY = {
     "liability_cap": "liability_cap",
     "indemnity_scope": "indemnity",
@@ -158,8 +191,8 @@ class RuleCandidate:
     title: str  # "Potential issue: <category in plain words>"
     explanation: str  # "This clause appears to ... Review priority: <severity>." + reason
     severity_rationale: str
-    detection_basis: str  # always "pattern" for m3b-rules-3
-    interpretation_status: str  # always "provisional" for m3b-rules-3
+    detection_basis: str  # always "pattern" for m3b-rules-4
+    interpretation_status: str  # always "provisional" for m3b-rules-4
     evidence: tuple[RuleEvidence, ...]  # 1 span, or 2-3; critical MUST have >= 2
     source_confidence: str  # primary clause's classification_confidence
 
@@ -973,9 +1006,20 @@ def _abstain(rule_id: str, category: str, clause: Any | None, reason: str) -> Ru
 # readable. Priority order follows design §5.1 (A-01 first).
 # ---------------------------------------------------------------------------
 
-#: Clause types that are the primary type of some risk rule
-#: family — used by the X-03 rival check.
-_RIVAL_PRIMARY_TYPES = frozenset(PRIMARY_TYPE_BY_CATEGORY.values())
+#: Clause types whose appearance as a rival makes the label
+#: contested for X-03 (M3-C-R1, docs/m3/36): the indemnity /
+#: confidentiality / liability-cap triangle. A medium-confidence
+#: clause whose ``secondary_candidate`` names one of these three is
+#: treated as uncertain for label-dependent findings — whichever
+#: family the clause itself belongs to. A rival naming any other
+#: label (``notices``, ``term``, ``payment``, ``delivery``, ``ip``,
+#: ...) is a routine runner-up, not a contested triangle label:
+#: on DEV it is always carried by a correctly labelled clause, and
+#: the old any-primary-type trigger suppressed 38 genuine findings
+#: across the three DEV corpora while preventing no false positive
+#: on them. The rival is the classifier's statement that the clause
+#: might be one of these three; the check trusts exactly that.
+_X03_CONTESTED_RIVALS = frozenset({"indemnity", "confidentiality", "liability_cap"})
 
 
 def _exclusion_reason(clause: Any, ctx: _Ctx, own_category: str) -> str | None:
@@ -996,7 +1040,7 @@ def _exclusion_reason(clause: Any, ctx: _Ctx, own_category: str) -> str | None:
         return "A-01/X-02"
     if confidence == "medium":
         rival = getattr(clause, "secondary_candidate", None)
-        if rival in _RIVAL_PRIMARY_TYPES and rival != PRIMARY_TYPE_BY_CATEGORY.get(own_category):
+        if rival in _X03_CONTESTED_RIVALS and rival != clause.clause_type:
             return "A-01/X-03"
     # X-07: a parent clause whose text still carries sub-clause
     # listing markers — the operative content lives in the
@@ -2408,6 +2452,58 @@ def _rule_payment_terms_04(ctx: _Ctx) -> Outcome:
     return candidates, abstentions
 
 
+# Positive survival-evidence qualification (M3-C-R3 workstream C3,
+# ``m3b-rules-4``, founder decision F-17 Option A, docs/m3/43 §6.3):
+# a survival-labelled clause is a CS-01 partner candidate only when
+# its own operative text states a survival obligation. Duration
+# wording alone is NOT evidence; the noun "survival" is NOT
+# evidence. The sentence split is defined locally here
+# (deliberately — do not import the segmenter's split and do not
+# import ``segmentation``); the 40-char windows are the measured
+# values from docs/m3/43 §6.3 (negation widened 20 → 40 on the
+# S-X2 battery case; definition guard 40 on S-F2). Do not widen any
+# window without a fresh attested gap and a re-run of the battery +
+# census. Known residual S-M3 (docs/m3/43 §6.4/§11 R1): the
+# continues-after arm fires on a listing sentence ("The Survival
+# section lists the clauses that continue after the end of the
+# term"); pinned as measured behaviour in the unit battery.
+_POSITIVE_SURVIVAL_FRAMES = (
+    re.compile(r"\b(survive|survives|survived|surviving)\b", re.IGNORECASE),
+    re.compile(r"\bcontinues?\s+after\b", re.IGNORECASE),
+    re.compile(
+        r"\b(stay|stays|remain|remains|continue|continues)\b[^.;]{0,50}?"
+        r"\b(in\s+force|in\s+effect|binding)\b[^.;]{0,60}?"
+        r"\bafter\b[^.;]{0,50}?\b(ends?|terminat\w*|expir\w*)\b",
+        re.IGNORECASE,
+    ),
+)
+_POSITIVE_SURVIVAL_NEGATION = re.compile(r"\b(not|never|no)\b", re.IGNORECASE)
+_POSITIVE_SURVIVAL_DEFINED_TERM = re.compile(
+    r"\b(survive|survives|survived|surviving)\b[^.;]{0,40}\bmeans\b", re.IGNORECASE
+)
+_SENTENCE_SPLIT_RE_CS01 = re.compile(r"(?<=[.!?])\s+")
+
+
+def _has_positive_survival_evidence(operative_text: str) -> bool:
+    """True when one sentence of `operative_text` states a survival
+    obligation through a bounded frame (docs/m3/43 §6.3). A heading
+    is never evidence: callers pass `_operative_text(clause)`,
+    which strips a genuine title heading."""
+    for sentence in _SENTENCE_SPLIT_RE_CS01.split(operative_text):
+        if _POSITIVE_SURVIVAL_DEFINED_TERM.search(sentence):
+            continue
+        for frame in _POSITIVE_SURVIVAL_FRAMES:
+            match = frame.search(sentence)
+            if match is None:
+                continue
+            if _POSITIVE_SURVIVAL_NEGATION.search(
+                sentence[max(0, match.start() - 40) : match.start()]
+            ):
+                continue
+            return True
+    return False
+
+
 def _rule_confidentiality_survival_01(ctx: _Ctx) -> Outcome:
     candidates: list[RuleCandidate] = []
     abstentions: list[RuleAbstention] = []
@@ -2442,6 +2538,36 @@ def _rule_confidentiality_survival_01(ctx: _Ctx) -> Outcome:
             abstentions.append(
                 _abstain(
                     "m3b-confidentiality_survival-01", "confidentiality_survival", clause, "A-02"
+                )
+            )
+            continue
+        # M3-C-R3 workstream C3 (``m3b-rules-4``, F-17 Option A,
+        # docs/m3/43 §6.3): a survival-labelled clause is a partner
+        # candidate only when its own operative text states a
+        # survival obligation. Last among qualified wins (the
+        # existing ordering convention). When survival-labelled
+        # clauses exist but none qualifies, abstain with the new
+        # reason A-08 instead of emitting a finding with a wrong
+        # partner — never fall back to the last survival-labelled
+        # clause. When NO survival-labelled clause exists at all,
+        # the conf-only emission below is preserved (confirmation
+        # point 2, minimal reading: the pre-existing positive
+        # fixture pins it, and CS-03 independently emits the
+        # single-clause key on DEV).
+        qualified = [
+            survival
+            for survival in survivals
+            if _exclusion_reason(survival, ctx, "confidentiality_survival") is None
+            and _has_positive_survival_evidence(_operative_text(survival))
+        ]
+        checked = qualified[-1] if qualified else None
+        if checked is None and survivals:
+            abstentions.append(
+                _abstain(
+                    "m3b-confidentiality_survival-01",
+                    "confidentiality_survival",
+                    clause,
+                    "A-08",
                 )
             )
             continue
@@ -3946,7 +4072,7 @@ def evaluate_rules(
     taxonomy_version: str = TAXONOMY_VERSION,
     rubric_version: str = RUBRIC_VERSION,
 ) -> RuleEvaluation:
-    """Evaluate every active ``m3b-rules-3`` rule over one document
+    """Evaluate every active ``m3b-rules-4`` rule over one document
     version's clause rows.
 
     Fail-closed validation (design §3.1 P-02/P-05, §5.1 A-07):

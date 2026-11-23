@@ -133,6 +133,30 @@ Before use, record dataset title/version, source URL, license, access date, term
 - Use qualified domain reviewers for gold labels where possible.
 - Report limitations if the test set is small or jurisdictionally narrow.
 
+### M3-C evaluation corpus (`m3c-eval-1`)
+
+The M3-C corpus (`backend/tests/fixtures/m3c-eval/`, generator
+`scripts/generate-m3c-eval-dataset.py`, harness
+`backend/tests/evaluation/test_m3c_eval.py`, full record
+`docs/m3/27`) is the eighth independent voice (Ireland: Irish Ltd
+companies, EUR with USD as second currency, 2031 dates, Irish
+governing law): 12 contracts, 531 clauses, 387 risk annotations, 236
+hard negatives, DEV/TEST split by contract (6 + 6). PDFs are typeset
+with real layout signals (three paragraph-gap / heading-styling
+families); every PDF contract has a clause spanning a page break.
+Thresholds are unchanged from M3-B (overall precision ≥ 0.80, recall
+≥ 0.60, overall FDP ≤ 0.20, per-category FDP ≤ 0.30, rejection ≤
+0.05, three zero-invariants) plus the prospective M3-C structural
+gate (no adequately supported TEST contract with zero end-to-end
+recall; targeted unnumbered-PDF family exact-boundary F1 ≥ 0.90).
+TEST is gated behind `PACTSCOPE_RUN_M3C_EVAL=1` and was evaluated
+once + verification re-run with zero code changes (identical numbers):
+gold P=R=F1 1.000; end-to-end P 0.902 / R 0.808 / FDP 0.098;
+segmentation exact F1 0.979; targeted family F1 0.936; structural
+gate passes — but per-category FDP FAILS (`confidentiality_survival`
+0.400 vs ≤0.30, 12/12 FPs upstream). Verdict NOT COMPLETE. The TEST
+split is spent: no tuning on it, no re-evaluation for a fix round.
+
 ### Metrics
 
 | Component | Metrics |

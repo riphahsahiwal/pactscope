@@ -57,7 +57,7 @@ def test_pdf_two_pages_real_numbering():
     assert "Page one text, long enough" in result.pages[0].text
     assert "Page two text, long enough" in result.pages[1].text
     assert all(p.quality == "good" for p in result.pages)
-    assert result.pipeline_version == "m1-extraction-1"
+    assert result.pipeline_version == "m3c-extraction-1"
 
 
 def test_pdf_unicode_nfc_preserved():

@@ -21,6 +21,9 @@ from app.services.segmentation import (
     ACTIVE_CLASSIFIER_VERSION,
     CLASSIFIER_VERSION,
     CLASSIFIER_VERSION_V1,
+    CLASSIFIER_VERSION_V2,
+    CLASSIFIER_VERSION_V3,
+    CLASSIFIER_VERSION_V4,
     KNOWN_CLASSIFIER_VERSIONS,
     _classify,
     join_pages,
@@ -202,10 +205,31 @@ def _joined_text(pages: list[ExtractedPage]) -> str:
 
 
 def test_version_constants():
-    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-2"
+    # M3-C-R3 workstream C2: m2c-rules-7 is active; m2c-rules-6 stays listed as
+    # known/frozen (never edited, still runnable and selectable),
+    # alongside the older frozen versions. This pins the
+    # registration surface (docs/m2/01 §15.1a): ACTIVE and the
+    # KNOWN tuple must move together, in segmentation.py and in
+    # risk_rules.py.
+    from app.services.segmentation import CLASSIFIER_VERSION_V5
+
+    assert ACTIVE_CLASSIFIER_VERSION == "m2c-rules-7"
     assert CLASSIFIER_VERSION == "m2a-rules-2"  # frozen, never edited
     assert CLASSIFIER_VERSION_V1 == "m2c-rules-1"  # preserved, runnable
-    assert KNOWN_CLASSIFIER_VERSIONS == ("m2a-rules-2", "m2c-rules-1", "m2c-rules-2")
+    assert CLASSIFIER_VERSION_V2 == "m2c-rules-2"  # frozen since M3-C
+    assert CLASSIFIER_VERSION_V3 == "m2c-rules-3"  # frozen since M3-C-R1
+    assert CLASSIFIER_VERSION_V4 == "m2c-rules-4"  # frozen since M3-C-R2
+    assert CLASSIFIER_VERSION_V5 == "m2c-rules-5"  # frozen since M3-C-R3
+    assert KNOWN_CLASSIFIER_VERSIONS == (
+        "m2a-rules-2",
+        "m2c-rules-1",
+        "m2c-rules-2",
+        "m2c-rules-3",
+        "m2c-rules-4",
+        "m2c-rules-5",
+        "m2c-rules-6",
+        "m2c-rules-7",
+    )
 
 
 def test_unknown_classifier_version_rejected():
@@ -216,8 +240,8 @@ def test_unknown_classifier_version_rejected():
 def test_default_is_still_frozen_old_version():
     """The ``segment_document`` default stays ``m2a-rules-2`` so the
     existing evaluation harnesses keep measuring the frozen baseline
-    unchanged; the production service passes ``m2c-rules-2``
-    explicitly (docs/m2/01 §15)."""
+    unchanged; the production service passes the active version
+    explicitly (docs/m2/01 §16)."""
     pages = _pages('A. Definitions\nA.1 "Widget" means a thing.\n\nB. Fees\nB.1 Pay the fee.')
     old_default = segment_document(pages)
     old_explicit = segment_document(pages, classifier_version=OLD)
@@ -926,16 +950,20 @@ def test_wrapped_date_line_is_not_a_section_heading():
 # --- Task 3: structural fixes --------------------------------------------
 
 
-def test_secondary_candidate_is_in_memory_only():
-    """The rival is a first-class output of the new classifier
-    (``SegmentedClause.secondary_candidate``) — but there is no
-    ``secondary_candidate`` column on the persisted ``clauses``
-    table, so it is NOT stored: X-03 still cannot fire on a
-    persisted row. That residual is documented in docs/m3/20 §4,
-    not hidden by this test."""
+def test_secondary_candidate_is_persisted():
+    """The rival is a first-class output of the classifier
+    (``SegmentedClause.secondary_candidate``) and — since migration
+    010 (M3-C-R1, X-03 Option A, docs/m3/34) — it IS stored on the
+    persisted ``clauses`` table, bound to the row's
+    ``classifier_version``. This replaces the M3-C pin that asserted
+    the residual (no column, X-03 unable to fire on persisted rows);
+    the residual is closed by the authorized migration, so the pin
+    now asserts the closure. Persistence itself is covered by
+    ``test_x03_persistence.py``; this pins the model + in-memory
+    agreement."""
     from app.models.tables import Clause
 
-    assert not hasattr(Clause, "secondary_candidate")
+    assert hasattr(Clause, "secondary_candidate")
     assert _one(FM_R1, NEW).secondary_candidate == "termination"
     assert _one(FM_R1, V1).secondary_candidate is None
 
