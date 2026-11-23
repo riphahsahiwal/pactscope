@@ -62,6 +62,20 @@ class MatchResult:
     severity_disagreements: list[tuple[GoldKey, tuple[str, ...]]] = field(default_factory=list)
 
 
+def _clause_sort_key(clause_id: str | None) -> tuple[int, str]:
+    """Sort key for clause ids that may include ``None``.
+
+    A live segment whose ``(start_char, end_char)`` matches no manifest
+    clause maps to ``None`` (an upstream-boundary miss, not a rule
+    match), so a clause-id set can contain ``None`` alongside real ids
+    and plain ``sorted`` raises ``TypeError`` comparing ``str`` with
+    ``NoneType``. ``None`` sorts first, deterministically; it is never
+    dropped or reclassified — it stays in the frozenset, so the key
+    can never match gold.
+    """
+    return (0, "") if clause_id is None else (1, clause_id)
+
+
 def dedup_emitted(
     candidates: list[tuple[str, frozenset, str, str]],
 ) -> list[EmittedKey]:
@@ -84,7 +98,14 @@ def dedup_emitted(
             severities=tuple(sorted(set(info["sevs"]))),
         )
         for (category, clause_ids), info in sorted(
-            grouped.items(), key=lambda kv: (kv[0][0], sorted(kv[0][1]))
+            grouped.items(),
+            # Sort on the (int, str) sort keys, not the raw ids: the
+            # sorted ids themselves still contain None, which cannot
+            # be compared with str when two keys share a category.
+            key=lambda kv: (
+                kv[0][0],
+                tuple(sorted(_clause_sort_key(c) for c in kv[0][1])),
+            ),
         )
     ]
 

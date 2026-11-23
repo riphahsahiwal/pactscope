@@ -20,7 +20,7 @@ import {
 
 const UNCERTAIN: SegmentationQuality = {
   document_version_id: "v1",
-  classifier_version: "m2c-rules-3",
+  classifier_version: "m2c-rules-7",
   clause_count: 15,
   quality_band: "uncertain",
   limitation_statement:
@@ -156,7 +156,7 @@ describe("SegmentationQualityWarning", () => {
     expect(region).toHaveTextContent("1 heading with a single clause beneath it");
     // The zero-count signal is not listed.
     expect(region).not.toHaveTextContent("sentence joint");
-    expect(region).toHaveTextContent("Classifier version: m2c-rules-3");
+    expect(region).toHaveTextContent("Classifier version: m2c-rules-7");
     expect(region).toHaveTextContent("Clauses: 15");
   });
 

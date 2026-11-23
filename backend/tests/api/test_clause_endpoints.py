@@ -109,7 +109,7 @@ def test_segment_then_list_filter_paginate_and_read(client, token_a):
     assert body["document_version_id"] == str(VERSION_A_ID)
     assert body["clause_count"] == 3
     # M3-C: the segment response reports the version actually used
-    # (the active rules — m2c-rules-3 since M3-C); m2c-rules-2 is
+    # (the active rules — m2c-rules-7 since M3-C-R3); m2c-rules-2 is
     # frozen. Asserted against ACTIVE so the test tracks the
     # registration surface without re-pinning the literal; the
     # literal pin lives in test_segmentation_m2c_r2.py.
