@@ -119,7 +119,7 @@ def test_clean_segmented_version_is_ok(client, token_a):
     seg = client.post(f"/api/v1/documents/{VERSION_A_ID}/segment", headers=_auth(token_a))
     assert seg.status_code == 200
     # The segment response reports the version actually used (the
-    # active rules — m2c-rules-3 since M3-C; the test follows the
+    # active rules — m2c-rules-7 since M3-C-R3; the test follows the
     # active version rather than hard-coding it).
     assert seg.json()["classifier_version"] == ACTIVE_CLASSIFIER_VERSION
 
