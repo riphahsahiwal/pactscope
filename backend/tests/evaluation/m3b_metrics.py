@@ -26,7 +26,9 @@ module computes the founder's §5 metrics exactly as specified in
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -196,6 +198,173 @@ class CategoryMetrics:
     @property
     def hard_negative_emission_rate(self) -> float | None:
         return safe_div(self.hard_negatives_emitted, self.hard_negatives_total)
+
+
+def _clause_id_sort_value(clause_ids: Iterable[Any]) -> tuple[str, ...]:
+    """Sortable form of a clause-id set (ids may be ``None`` for
+    unmapped end-to-end spans — sort by string form, never fail)."""
+    return tuple(sorted(str(c) for c in clause_ids))
+
+
+def sorted_gold_keys(keys: Iterable[Any]) -> list[Any]:
+    """Deterministically order gold keys (the false-negative list).
+
+    ``MatchResult.fn_keys`` is a ``set``; iterating it yields
+    hash order, which varies between interpreter runs
+    (``PYTHONHASHSEED``). Sort on stable identification fields
+    only — category, clause ids, annotation id — so the same
+    logical inputs always produce the same ordered records.
+    Works on any gold-key-like object with ``category``,
+    ``clause_ids`` and ``annotation_id`` attributes (the
+    ``m3b_metrics`` / ``m3b_r1_metrics`` / ``m3b_r2_metrics``
+    classes and the inline copies in the m3c harnesses share
+    those fields). No diagnostic information is dropped: this
+    only orders, it never filters.
+    """
+    return sorted(
+        keys,
+        key=lambda k: (
+            k.category,
+            _clause_id_sort_value(k.clause_ids),
+            k.annotation_id,
+        ),
+    )
+
+
+def sorted_emitted_keys(keys: Iterable[Any]) -> list[Any]:
+    """Deterministically order emitted keys (the false-positive list).
+
+    Same set-iteration defect as :func:`sorted_gold_keys`, same
+    fix: sort on category, clause ids, then rule ids.
+    """
+    return sorted(
+        keys,
+        key=lambda k: (
+            k.category,
+            _clause_id_sort_value(k.clause_ids),
+            tuple(sorted(k.rule_ids)),
+        ),
+    )
+
+
+def tally_abstentions(records: Iterable[Any]) -> dict[str, dict[str, int]]:
+    """Count abstention rows by reason and by risk category.
+
+    ``records`` is an iterable of abstention rows, each either a
+    ``(reason, category)`` tuple or an object with ``.reason`` /
+    ``.category`` attributes (``RuleAbstention`` or a persisted
+    ``RiskRuleOutcome`` row). Returns
+    ``{"by_reason": {...}, "by_category": {...}}`` with keys
+    sorted, so the output is deterministic.
+
+    Counting semantics (design §5.1/§5.2, F-19 workstream B):
+
+    - The unit counted is one abstention ROW (one rule outcome
+      with ``outcome = 'abstained'``). Every row carries exactly
+      one reason string and exactly one category, so
+      ``by_reason`` and ``by_category`` are two alternative
+      partitions of the SAME row total: each sums to the total
+      abstention count. They must never be added together.
+    - The two partitions are exclusive per row but NOT per
+      (rule, clause): one rule may record two rows for the same
+      clause under different reasons (e.g. ``A-01/X-08`` and
+      ``A-06`` on one unparseable number), so a by-reason count
+      is a ROW count, not a distinct-clause count. Do not sum
+      across reasons to claim distinct abstained clauses.
+    - Reasons a rule never emits (``A-03``, ``A-04`` — defined
+      in the taxonomy but with no emitting rule; ``A-07`` —
+      raised as a fail-closed ``ValueError``, never recorded as
+      a row) simply do not appear. Absent reasons are never
+      invented: only reasons present in the records are listed.
+    """
+    by_reason: dict[str, int] = {}
+    by_category: dict[str, int] = {}
+    for record in records:
+        if isinstance(record, tuple):
+            reason, category = record
+        else:
+            reason, category = record.reason, record.category
+        by_reason[reason] = by_reason.get(reason, 0) + 1
+        by_category[category] = by_category.get(category, 0) + 1
+    return {
+        "by_reason": dict(sorted(by_reason.items())),
+        "by_category": dict(sorted(by_category.items())),
+    }
+
+
+def build_abstention_report(
+    *,
+    raw_candidates: int,
+    emitted_findings: int,
+    rejected_verification: int,
+    abstention_records: Iterable[Any],
+    rule_version: str,
+    classifier_version: str,
+    analysis_run_ids: Iterable[Any] = (),
+    source: str,
+    total_abstentions: int | None = None,
+    attempted_candidates: int | None = None,
+) -> dict[str, Any]:
+    """Structured per-run abstention report (F-19 workstream B).
+
+    Grounded fields for one analyzed run: raw candidate count,
+    emitted finding count, abstention count, verification-
+    rejection count, abstentions by reason
+    (``abstentions_by_reason``), abstentions by category
+    (``abstentions_by_category``), version provenance, and
+    analysis-run identity.
+
+    - ``raw_candidates``: engine candidates before dedup at the
+      gold level; at the end-to-end level the harness's
+      ``overall.raw_candidates`` (persisted ``candidate`` outcome
+      rows — post-gate). ``attempted_candidates`` (end-to-end
+      only) is the engine count reaching the gate
+      (candidates + rejected); pass it when known so the two
+      definitions are never confused.
+    - ``emitted_findings``: distinct emitted keys (TP + FP) at
+      the gold level; findings persisted at the end-to-end level.
+    - ``abstention_records``: the abstention rows themselves
+      (engine ``RuleAbstention`` objects at the gold level;
+      persisted ``abstained`` outcome rows at the end-to-end
+      level). The abstention count is ``len`` of these rows.
+    - ``source``: ``"engine"`` (in-memory engine abstentions,
+      not persisted — gold level) or ``"persisted_outcomes"``
+      (reconciled against persisted outcome rows — end-to-end).
+    - ``total_abstentions``: when given, the report is
+      reconciled against it (the harness's
+      ``overall.abstentions``) and a mismatch raises
+      ``ValueError`` instead of silently reporting two totals.
+    - ``analysis_run_ids``: sorted run ids (empty at the gold
+      level — no analysis run exists there).
+
+    No score semantics change: this only reports what the run
+    already produced.
+    """
+    records = list(abstention_records)
+    tally = tally_abstentions(records)
+    abstentions = len(records)
+    if total_abstentions is not None and total_abstentions != abstentions:
+        raise ValueError(
+            f"abstention reconciliation failed: {abstentions} abstention "
+            f"rows but overall.abstentions={total_abstentions}"
+        )
+    report: dict[str, Any] = {
+        "source": source,
+        "raw_candidates": raw_candidates,
+        "emitted_findings": emitted_findings,
+        "abstentions": abstentions,
+        "rejected_verification": rejected_verification,
+        "abstentions_by_reason": tally["by_reason"],
+        "abstentions_by_category": tally["by_category"],
+        "versions": {
+            "rule_version": rule_version,
+            "classifier_version": classifier_version,
+        },
+        "analysis_run_ids": sorted({str(r) for r in analysis_run_ids}),
+    }
+    if attempted_candidates is not None:
+        report["attempted_candidates"] = attempted_candidates
+    return report
 
 
 def fmt(value: float | None) -> str:

@@ -166,7 +166,14 @@ scratch, not a deliverable.
 This file is self-contained (workstream D owns only this harness
 file): the manifest loader, the dataset-integrity + determinism
 tests, and the pure metrics helpers live here rather than in a
-separate dataset-test or metrics module. The metric definitions are
+separate dataset-test or metrics module — EXCEPT the F-19
+workstream B abstention-reporting helpers
+(``sorted_gold_keys`` / ``sorted_emitted_keys`` /
+``build_abstention_report``), which are imported from
+``tests.evaluation.m3b_metrics`` (the shared pure metrics
+module; ``tally_abstentions`` lives there too, used inside
+``build_abstention_report`` — see ``docs/m3/44`` for the
+counting semantics). The metric definitions are
 the same as ``m3b_r2_metrics.py`` (founder §5, design §9.2); the
 segmentation metric functions are imported from
 ``tests.evaluation.test_segmentation_eval`` (the shared M2
@@ -209,6 +216,11 @@ from tests.conftest import (
     USER_B_EMAIL,
     USER_B_ID,
     _super_conn,
+)
+from tests.evaluation.m3b_metrics import (
+    build_abstention_report,
+    sorted_emitted_keys,
+    sorted_gold_keys,
 )
 from tests.evaluation.test_segmentation_eval import (
     TAXONOMY_LABELS,
@@ -822,6 +834,36 @@ def _assemble_metrics(
     return rows, overall, detail
 
 
+def _fn_list_sort_key(item: dict) -> tuple:
+    """Deterministic order for a false-negative record (F-19 B).
+
+    Mirrors ``m3b_metrics.sorted_gold_keys`` on the stored dict
+    form: contract, category, clause ids, annotation id. Clause
+    ids may be ``None`` (unmapped end-to-end spans) — compare by
+    string form, never fail.
+    """
+    return (
+        item["contract"],
+        item["category"],
+        tuple(str(c) for c in item["clause_ids"]),
+        item["annotation"],
+    )
+
+
+def _fp_list_sort_key(item: dict) -> tuple:
+    """Deterministic order for a false-positive record (F-19 B).
+
+    Mirrors ``m3b_metrics.sorted_emitted_keys`` on the stored
+    dict form: contract, category, clause ids, rule ids.
+    """
+    return (
+        item["contract"],
+        item["category"],
+        tuple(str(c) for c in item["clause_ids"]),
+        tuple(item["rule_ids"]),
+    )
+
+
 def _print_and_store(split: str, level: str, rows, overall, extra: dict) -> None:
     title = (
         f"M3-C-R3 {level} — {split.upper()}  "
@@ -838,6 +880,16 @@ def _print_and_store(split: str, level: str, rows, overall, extra: dict) -> None
         f"severity agreements: {extra.get('severity_agreements')} "
         f"of {overall.tp} TPs"
     )
+    report = extra.get("abstention_report")
+    if report is not None:
+        # Per-reason breakdown (F-19 workstream B): rows only, keys
+        # sorted by the report builder. Each breakdown sums to the
+        # same abstention total — never add the two together.
+        print(
+            "abstentions by reason: "
+            + ", ".join(f"{r}={n}" for r, n in report["abstentions_by_reason"].items())
+            + f"  (total {report['abstentions']}, source {report['source']})"
+        )
     RESULTS_JSON.parent.mkdir(exist_ok=True)
     stored = {}
     if RESULTS_JSON.exists():
@@ -1077,6 +1129,11 @@ def _evaluate_gold_split(split: str) -> dict:
     sev_agree = 0
     sev_disagree: list[dict] = []
     double_fires: list[dict] = []
+    # Abstention rows for the per-reason report (F-19 B): one
+    # (reason, category) pair per engine abstention, in contract
+    # order. The gold level never persists outcomes, so these are
+    # in-memory engine rows (source "engine"), not DB rows.
+    abst_records: list[tuple[str, str]] = []
     for contract_id in manifest["splits"][split]:
         contract = manifest["contracts"][contract_id]
         clauses, pages = _gold_inputs(contract)
@@ -1115,12 +1172,18 @@ def _evaluate_gold_split(split: str) -> dict:
             raw_by_cat[cand.category] += 1
         for abst in result.abstentions:
             abst_by_cat[abst.category] += 1
+            abst_records.append((abst.reason, abst.category))
         tp_cat = {c: 0 for c in ACTIVE_CATEGORIES}
         fp_cat = {c: 0 for c in ACTIVE_CATEGORIES}
         fn_cat = {c: 0 for c in ACTIVE_CATEGORIES}
         for key in match.tp_keys:
             tp_cat[key.category] += 1
-        for key in match.fp_keys:
+        # F-19 workstream B: fn_keys / fp_keys are SETS — iterating
+        # them yields hash order, which varies between runs. Sort
+        # on stable identification fields so the same logical
+        # inputs always produce the same ordered lists. Scores are
+        # untouched: this only orders the diagnostic lists.
+        for key in sorted_emitted_keys(match.fp_keys):
             fp_cat[key.category] += 1
             fp_list.append(
                 {
@@ -1131,7 +1194,7 @@ def _evaluate_gold_split(split: str) -> dict:
                     "severities": sorted(key.severities),
                 }
             )
-        for key in match.fn_keys:
+        for key in sorted_gold_keys(match.fn_keys):
             fn_cat[key.category] += 1
             fn_list.append(
                 {
@@ -1161,6 +1224,12 @@ def _evaluate_gold_split(split: str) -> dict:
                 "hn_emitted": _hn_emitted_for_contract(contract, emitted),
             }
         )
+    # F-19 workstream B: belt-and-braces — the per-contract lists
+    # are already built in sorted-key order; sort the combined
+    # lists once more so the stored order depends on record
+    # content alone, never on iteration order.
+    fp_list.sort(key=_fp_list_sort_key)
+    fn_list.sort(key=_fn_list_sort_key)
     rows, overall, _detail = _assemble_metrics(
         split,
         "gold",
@@ -1176,6 +1245,21 @@ def _evaluate_gold_split(split: str) -> dict:
         "false_positives": fp_list,
         "false_negatives": fn_list,
         "double_fires": double_fires,
+        # F-19 workstream B: structured per-reason abstention
+        # report (engine rows — the gold level persists nothing).
+        # Reconciled: the builder raises if the row count disagrees
+        # with overall.abstentions.
+        "abstention_report": build_abstention_report(
+            raw_candidates=overall.raw_candidates,
+            emitted_findings=overall.tp + overall.fp,
+            rejected_verification=overall.rejected,
+            abstention_records=abst_records,
+            rule_version=RULE_VERSION,
+            classifier_version=CLASSIFIER,
+            analysis_run_ids=(),
+            source="engine",
+            total_abstentions=overall.abstentions,
+        ),
     }
     _print_and_store(split, "gold", rows, overall, extra)
     return {"rows": rows, "overall": overall, "extra": extra}
@@ -1413,7 +1497,11 @@ def _run_e2e_contract(contract: dict) -> dict:
                     finding.severity,
                 )
             )
-        outcome_rows = [(o.outcome, o.candidate_category) for o in outcomes]
+        # F-19 workstream B: snapshot the abstention reason with
+        # each outcome row (persisted ``risk_rule_outcomes`` rows
+        # are the reconciliation source for the e2e report — the
+        # reason is read here, while the session is open).
+        outcome_rows = [(o.outcome, o.candidate_category, o.abstention_reason) for o in outcomes]
         run_id = str(run.id)
         run_status = run.status
         findings_count = len(findings)
@@ -1440,7 +1528,7 @@ def _run_e2e_contract(contract: dict) -> dict:
         return "rule-error"
 
     fp_list: list[dict] = []
-    for key in match.fp_keys:
+    for key in sorted_emitted_keys(match.fp_keys):
         # key=str: a key may contain None (unmapped span).
         clause_ids = sorted(key.clause_ids, key=str)
         fp_list.append(
@@ -1458,7 +1546,7 @@ def _run_e2e_contract(contract: dict) -> dict:
             }
         )
     fn_list: list[dict] = []
-    for key in match.fn_keys:
+    for key in sorted_gold_keys(match.fn_keys):
         clause_ids = sorted(key.clause_ids)
         fn_list.append(
             {
@@ -1496,9 +1584,22 @@ def _run_e2e_contract(contract: dict) -> dict:
     rej_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
     att_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
     cand_by_cat = {c: 0 for c in ACTIVE_CATEGORIES}
-    for outcome_name, outcome_cat in outcome_rows:
+    # F-19 workstream B: one (reason, category) pair per PERSISTED
+    # abstained outcome row — the e2e report reconciles against
+    # these rows, not against in-memory engine output.
+    abst_records: list[tuple[str, str]] = []
+    for outcome_name, outcome_cat, outcome_reason in outcome_rows:
         if outcome_name == "abstained":
             abst_by_cat[outcome_cat] += 1
+            # The outcome CHECK constraint guarantees a reason on
+            # abstained rows (tables.py ck_risk_rule_outcomes_
+            # abstention); assert rather than silently counting a
+            # reason-less row.
+            assert outcome_reason is not None, (
+                f"persisted abstained outcome for run {run_id} "
+                f"category {outcome_cat} has no abstention_reason"
+            )
+            abst_records.append((outcome_reason, outcome_cat))
         elif outcome_name == "rejected_verification":
             rej_by_cat[outcome_cat] += 1
             att_by_cat[outcome_cat] += 1
@@ -1525,6 +1626,7 @@ def _run_e2e_contract(contract: dict) -> dict:
         "severity_agreements": match.severity_agreements,
         "severity_disagreements": sev_disagree,
         "abstentions": abst_by_cat,
+        "abstention_records": abst_records,
         "rejected": rej_by_cat,
         "attempted": att_by_cat,
         "candidates": cand_by_cat,
@@ -1554,10 +1656,16 @@ def _evaluate_e2e_split(split: str) -> dict:
     sev_agree = 0
     sev_disagree: list[dict] = []
     upstream_fp = upstream_fn = rule_fp = rule_fn = 0
+    # F-19 workstream B: persisted abstention rows + run identity,
+    # aggregated across contracts for the per-run report.
+    abst_records: list[tuple[str, str]] = []
+    run_ids: list[str] = []
     for contract_id in manifest["splits"][split]:
         contract = manifest["contracts"][contract_id]
         detail = _run_e2e_contract(contract)
         per_contract.append(detail)
+        abst_records.extend(detail["abstention_records"])
+        run_ids.append(detail["run_id"])
         for cat in ACTIVE_CATEGORIES:
             raw_by_cat[cat] += detail["candidates"][cat]
             abst_by_cat[cat] += detail["abstentions"][cat]
@@ -1577,6 +1685,13 @@ def _evaluate_e2e_split(split: str) -> dict:
                 upstream_fn += 1
             else:
                 rule_fn += 1
+    # F-19 workstream B: the per-contract FP/FN lists are already
+    # built in sorted-key order, but the split-level lists are an
+    # EXTEND of per-contract lists — sort once more on the stored
+    # dict form so the combined list is deterministic regardless
+    # of contract iteration order.
+    fp_list.sort(key=_fp_list_sort_key)
+    fn_list.sort(key=_fn_list_sort_key)
     rows, overall, _detail = _assemble_metrics(
         split,
         "end-to-end",
@@ -1591,6 +1706,23 @@ def _evaluate_e2e_split(split: str) -> dict:
         "severity_disagreements": sev_disagree,
         "false_positives": fp_list,
         "false_negatives": fn_list,
+        # F-19 workstream B: structured per-reason abstention
+        # report, reconciled against PERSISTED outcome rows
+        # (abstention_records carry the persisted reason of every
+        # abstained row; the builder raises if the row count
+        # disagrees with overall.abstentions).
+        "abstention_report": build_abstention_report(
+            raw_candidates=overall.raw_candidates,
+            emitted_findings=sum(d["findings_persisted"] for d in per_contract),
+            rejected_verification=overall.rejected,
+            abstention_records=abst_records,
+            rule_version=RULE_VERSION,
+            classifier_version=CLASSIFIER,
+            analysis_run_ids=run_ids,
+            source="persisted_outcomes",
+            total_abstentions=overall.abstentions,
+            attempted_candidates=overall.attempted,
+        ),
         "upstream_attribution": {
             "fp_upstream": upstream_fp,
             "fp_rule": rule_fp,
