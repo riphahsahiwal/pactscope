@@ -270,7 +270,15 @@ test("PQ-06: a clause whose API row carries a secondary candidate shows it as an
     // The rival is not presented as a finding or a second candidate.
     await expect(first).not.toContainText(/potential issue/i);
   } finally {
-    await page.unrouteAll({ behavior: "wait" });
+    // No { behavior: "wait" }: it waits for every in-flight route
+    // handler to finish, and under VM contention a second clauses
+    // fetch can still be in flight when the test ends — the cleanup
+    // then hangs past the test timeout (observed 2026-11-23, run 2:
+    // all assertions already satisfied per the failure snapshot, the
+    // 120 s timeout was hit inside unrouteAll). The route is
+    // test-scoped and the page is discarded after the test, so
+    // dropping the wait loses nothing.
+    await page.unrouteAll();
   }
 });
 
