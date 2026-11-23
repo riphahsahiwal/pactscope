@@ -1057,9 +1057,7 @@ def _assert_gate_bars(
     for bar_id, passed, message in bars:
         print(f"gate bar {bar_id}: {'PASS' if passed else 'FAIL'} — {message}")
     failed = [message for _bar_id, passed, message in bars if not passed]
-    assert not failed, (
-        f"{level} gate FAILED on {len(failed)} bar(s):\n" + "\n".join(failed)
-    )
+    assert not failed, f"{level} gate FAILED on {len(failed)} bar(s):\n" + "\n".join(failed)
 
 
 # ---------------------------------------------------------------------------
@@ -2461,7 +2459,6 @@ def test_m3c_r3_dataset_integrity() -> None:
             prev_end = clause["end_char"]
             total_clauses += 1
             clauses_per_split[split] += 1
-        by_id = {c["id"]: c for c in contract["clauses"]}
         seen_annotations: set[tuple[str, frozenset]] = set()
         positive_clauses: dict[str, set[str]] = {}
         for ann in contract["risk_annotations"]:
@@ -2528,9 +2525,7 @@ def test_m3c_r3_dataset_integrity() -> None:
     shapes = manifest["clause_shapes"]
     for split in ("dev", "test"):
         duty = shapes["confidentiality_duty_shapes"][split]
-        token_less = {
-            shape for shape in duty if shape != "regard-as-confidential"
-        }
+        token_less = {shape for shape in duty if shape != "regard-as-confidential"}
         assert len(token_less) >= 10, f"{split} has {len(token_less)} token-less duty shapes"
         assert sum(duty.values()) == 24, f"{split} duty-shape clauses: {sum(duty.values())}"
         misleading = shapes["misleading_prohibition_hard_negatives"][split]
@@ -2541,7 +2536,7 @@ def test_m3c_r3_dataset_integrity() -> None:
     # Recompute both shape tables from the manifest clauses / HNs.
     recomputed_duty: dict[str, dict[str, int]] = {"dev": {}, "test": {}}
     recomputed_misleading: dict[str, dict[str, int]] = {"dev": {}, "test": {}}
-    for contract_id, contract in manifest["contracts"].items():
+    for _contract_id, contract in manifest["contracts"].items():
         split = contract["split"]
         for clause in contract["clauses"]:
             if clause["label"] == "confidentiality":
