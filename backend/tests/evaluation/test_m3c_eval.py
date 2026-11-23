@@ -55,11 +55,13 @@ VERSION SELECTION (parameterized, never hard-coded): the classifier
 version and the rule-set version are read from the environment at
 import time — ``PACTSCOPE_M3C_CLASSIFIER_VERSION`` (default
 ``m2c-rules-7``) and ``PACTSCOPE_M3C_RULE_VERSION`` (default
-``m3b-rules-3``). The defaults are the versions in force when this
-harness was written: ``m2c-rules-7`` is the M3-C-R3 fix version (the
+``m3b-rules-4``). The defaults follow the versions installed on this
+branch (see the amendment note at ``RULE_VERSION`` below):
+``m2c-rules-7`` is the M3-C-R3 fix version (the
 paraphrase-duty credit of docs/m3/42; it is the installed
-ACTIVE classifier version), and
-``m3b-rules-3`` is the rule set the corpus was authored against.
+ACTIVE classifier version), and ``m3b-rules-4`` is the installed
+rule version on this branch; ``m3b-rules-3`` is the rule set the
+corpus was authored against (manifest pin, unchanged).
 ``m2c-rules-2`` remains selectable via the env var for comparison
 runs — it is also the version the generator recorded the manifest's
 ``segmented_label`` fields and upstream-error labels against — but
@@ -189,12 +191,20 @@ EVAL_NS = uuid.UUID("5b3b0000-0000-4000-8000-0000000000f4")
 
 # Version selection (see the module docstring): env vars, never
 # hard-coded. Defaults are the versions installed on this branch
-# (m2c-rules-7 / m3b-rules-3); the gate sets them explicitly via the
+# (m2c-rules-7 / m3b-rules-4); the gate sets them explicitly via the
 # env vars, so the gate run is unaffected by these defaults. CI runs
 # without env vars, so the defaults MUST match the installed versions
 # or the ungated DEV / scenario tests fail the version guard below.
+# Amendment 2026-11-23 (F-17 coordinator): rule default
+# ``m3b-rules-3`` -> ``m3b-rules-4`` to follow the installed version
+# (precedent: commit afe1658, "harness defaults follow the installed
+# versions"). The manifest pin (``rule_set_version == "m3b-rules-3"``)
+# is the authored-against version and is NOT amended. Note: the
+# risk-rules engine has no version dispatch (unlike the classifier),
+# so a harness cannot select the historical ``m3b-rules-3`` behaviour
+# — it is preserved in git history, not as runnable code.
 CLASSIFIER = os.environ.get("PACTSCOPE_M3C_CLASSIFIER_VERSION", "m2c-rules-7")
-RULE_VERSION = os.environ.get("PACTSCOPE_M3C_RULE_VERSION", "m3b-rules-3")
+RULE_VERSION = os.environ.get("PACTSCOPE_M3C_RULE_VERSION", "m3b-rules-4")
 
 # Gate env var: TEST tests run ONLY when this is set to "1"
 # (coordinator's gate run). Same pattern as PACTSCOPE_RUN_M3B_R2_EVAL.
